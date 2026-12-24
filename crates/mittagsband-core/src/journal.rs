@@ -255,7 +255,9 @@ fn private_file(path: &Path) -> Result<()> {
     {
         #[cfg(unix)]
         let permissions = std::os::unix::fs::PermissionsExt::from_mode(0o600);
+        // Die Warnung gilt nur für Unix. Unter Windows entfällt hier bloß der Schreibschutz.
         #[cfg(not(unix))]
+        #[allow(clippy::permissions_set_readonly_false)]
         let permissions = {
             let mut permissions = known.permissions();
             permissions.set_readonly(false);

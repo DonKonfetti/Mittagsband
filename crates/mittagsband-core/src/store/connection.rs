@@ -1,0 +1,95 @@
+//! Private database files with cancellation and time limits.
+use super::permissions;
+use crate::context::Context;
+use anyhow::{Context as _, Result, bail};
+use rusqlite::{Connection, TransactionBehavior};
+use std::{path::Path, sync::Mutex, time::Duration};
+
+pub struct Database {
+    db: Mutex<Connection>,
+}
+impl Database {
+    pub fn lock(&self, ctx: &Context) -> Result<std::sync::MutexGuard<'_, Connection>> {
+        loop {
+            ctx.check()?;
+            match self.db.try_lock() {
+                Ok(db) => return Ok(db),
+                Err(std::sync::TryLockError::Poisoned(_)) => bail!("Datenbanksperre beschädigt"),
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    std::thread::sleep(
+                        ctx.remaining()
+                            .unwrap_or(Duration::from_millis(5))
+                            .min(Duration::from_millis(5)),
+                    );
+                }
+            }
+        }
+    }
+    pub fn open(ctx: &Context, path: &Path) -> Result<Self> {
+        ctx.check()?;
+        let absolute = std::path::absolute(path).context("Datenbankpfad auflösen")?;
+        let path = absolute.as_path();
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            permissions::private_directory(parent)?;
+        }
+        permissions::prepare(path)?;
+        let mut db = Connection::open(path).context("SQLite-Datenbank öffnen")?;
+        Self::configure(&mut db, ctx)?;
+        db.execute_batch("PRAGMA foreign_keys=ON; PRAGMA synchronous=EXTRA;")?;
+        #[cfg(windows)]
+        db.execute_batch("PRAGMA journal_mode=PERSIST;")?;
+        permissions::sidecars(path)?;
+        Ok(Self { db: Mutex::new(db) })
+    }
+    /// Stop waiting and running statements when this context ends.
+    pub fn configure(db: &mut Connection, ctx: &Context) -> Result<()> {
+        let cancellation = ctx.clone();
+        db.progress_handler(1000, Some(move || cancellation.check().is_err()))?;
+        let cancellation = ctx.clone();
+        let mut started = std::time::Instant::now();
+        db.busy_handler(Some(move |attempt| {
+            if attempt == 0 {
+                started = std::time::Instant::now();
+            }
+            if cancellation.check().is_err() || started.elapsed() >= Duration::from_secs(5) {
+                return false;
+            }
+            let delay = cancellation
+                .remaining()
+                .unwrap_or(Duration::from_millis(10))
+                .min(Duration::from_millis(10));
+            std::thread::sleep(delay);
+            cancellation.check().is_ok()
+        }))?;
+        ctx.check()
+    }
+}
+
+/// Replace everything in the database atomically. The caller must explicitly authorize deletion.
+pub fn recreate(ctx: &Context, path: &Path, schema: &str) -> Result<()> {
+    let database = Database::open(ctx, path)?;
+    let mut db = database.lock(ctx)?;
+    db.execute_batch("PRAGMA foreign_keys=OFF")?;
+    let result = (|| -> Result<()> {
+        Database::configure(&mut db, ctx)?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let objects = {
+            let mut q=tx.prepare("SELECT type,name FROM sqlite_schema WHERE type IN ('view','table') AND name NOT GLOB 'sqlite_*' ORDER BY CASE WHEN type='view' THEN 0 WHEN rootpage=0 THEN 1 ELSE 2 END")?;
+            let rows = q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            rows.collect::<std::result::Result<Vec<_>, _>>()?
+        };
+        for (kind, name) in objects {
+            ctx.check()?;
+            tx.execute_batch(&format!(
+                "DROP {kind} IF EXISTS \"{}\"",
+                name.replace('"', "\"\"")
+            ))?;
+        }
+        tx.execute_batch(schema)?;
+        ctx.check()?;
+        tx.commit()?;
+        Ok(())
+    })();
+    db.execute_batch("PRAGMA foreign_keys=ON")?;
+    result
+}

@@ -1,0 +1,485 @@
+//! Use cases of the CLI and the desktop interface.
+use crate::{
+    context::Context,
+    model::{self, Dataset, Participation},
+    store::{Effects, PreparedChange, Snapshot, Store},
+};
+use anyhow::{Context as _, Result};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+mod backup;
+mod calculation;
+mod drafts;
+mod error;
+mod files;
+mod lock;
+#[cfg(test)]
+mod tests;
+pub use backup::{Current, read_backup};
+pub use calculation::{LocalBackend, WishChoice, WishOptions, solver_status};
+pub use drafts::{OfferDraft, PeriodDraft, SchoolYearDraft, SchoolYearRow};
+pub use error::{Error, describe};
+pub use lock::acquire_allocation_lock;
+use lock::acquire_creation_lock;
+
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Notice {
+    pub code: String,
+    pub student_id: String,
+    pub period_id: String,
+    pub message: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct Review {
+    change: PreparedChange,
+    notices: Vec<Notice>,
+}
+impl Review {
+    pub fn effects(&self) -> &Effects {
+        self.change.effects()
+    }
+    pub fn notices(&self) -> &[Notice] {
+        &self.notices
+    }
+    pub fn snapshot(&self) -> &Snapshot {
+        self.change.snapshot()
+    }
+}
+
+/// Marks databases created from a backup because the previous one was unreadable.
+const DATABASE: &str = "mittagsband.sqlite";
+const RESTORED: &str = "-wiederhergestellt-";
+const LAST: u32 = 999_999;
+
+pub struct Service {
+    pub directory: PathBuf,
+    /// The first database. Locks always refer to it; the data is in [`Service::active_path`].
+    pub db_path: PathBuf,
+}
+
+/// Name of the database created from a backup as number `number` next to `base`.
+fn restored(base: &Path, number: u32) -> PathBuf {
+    let mut name = base.file_stem().unwrap_or_default().to_os_string();
+    name.push(format!("{RESTORED}{number}"));
+    // Otherwise `plan.db` and `plan.sqlite` would share their restored databases.
+    if let Some(extension) = base.extension() {
+        name.push(".");
+        name.push(extension);
+    }
+    base.with_file_name(name)
+}
+
+fn parent(path: &Path) -> &Path {
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty());
+    parent.unwrap_or(Path::new("."))
+}
+
+/// Databases created from backups next to `base`, oldest first. The names in the directory only
+/// tell which numbers to look for: file systems differ in what they consider the same name.
+fn generations(base: &Path) -> Result<Vec<(u32, PathBuf)>> {
+    let entries = match std::fs::read_dir(parent(base)) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+        entries => entries?,
+    };
+    let mut numbers = std::collections::BTreeSet::new();
+    for entry in entries {
+        numbers.extend(numbers_in(&entry?.file_name()));
+    }
+    // Links are not ours and could lead to another plan.
+    let found = numbers.into_iter().map(|n| (n, restored(base, n)));
+    let regular = |path: &Path| path.symlink_metadata().is_ok_and(|meta| meta.is_file());
+    Ok(found.filter(|(_, path)| regular(path)).collect())
+}
+
+/// All numbers that may belong to a restored database; the original name can contain the marker too.
+fn numbers_in(name: &std::ffi::OsStr) -> Vec<u32> {
+    let name = name.to_string_lossy().to_ascii_lowercase();
+    let number = |rest: &str| {
+        let digits = rest.split('.').next()?;
+        let number: u32 = digits.parse().ok()?;
+        let valid = (1..=LAST).contains(&number) && number.to_string() == digits;
+        valid.then_some(number)
+    };
+    name.split(RESTORED).skip(1).filter_map(number).collect()
+}
+
+impl Service {
+    pub fn new(directory: impl Into<PathBuf>, db_path: Option<PathBuf>) -> Self {
+        let directory = directory.into();
+        let db_path = db_path.unwrap_or_else(|| directory.join(DATABASE));
+        Self { directory, db_path }
+    }
+
+    /// The first database itself, wherever a link leads, so that everyone finds the same ones
+    /// next to it.
+    fn base(&self) -> Result<PathBuf> {
+        let link = self.db_path.symlink_metadata();
+        let base = if link.is_ok_and(|meta| meta.is_symlink()) {
+            self.db_path.canonicalize()
+        } else {
+            Ok(self.db_path.clone())
+        };
+        let base = base.map_err(|cause| {
+            anyhow::Error::new(cause).context(Error::new(
+                "database_unreadable",
+                "Die Planung liegt an einem Ort, der gerade nicht erreichbar ist. Prüfen Sie, ob das Laufwerk verbunden ist.",
+            ))
+        })?;
+        // Otherwise there would be two views of the same plan, each with its own lock.
+        if base
+            .file_name()
+            .is_some_and(|name| !numbers_in(name).is_empty())
+        {
+            return Err(Error::new(
+                "database_restored",
+                "Diese Datei entstand aus einer Sicherung und gehört zu einer anderen Planungsdatei. Bitte deren Namen ohne den Zusatz „-wiederhergestellt-…“ angeben; Mittagsband verwendet dann von selbst die neueste.",
+            )
+            .into());
+        }
+        Ok(base)
+    }
+
+    /// The database in use: the latest one created from a backup, otherwise the first one.
+    pub fn active_path(&self) -> Result<PathBuf> {
+        let base = self.base()?;
+        let latest = generations(&base)?.pop();
+        Ok(latest.map_or(base, |(_, path)| path))
+    }
+
+    /// Whether there is a plan, readable or not.
+    pub fn has_database(&self) -> Result<bool> {
+        self.remove_leftovers();
+        Ok(self.active_path()?.try_exists()?)
+    }
+
+    /// Check an export destination against all files of this plan.
+    pub fn export_target(&self, destination: &Path) -> Result<PathBuf> {
+        let mut target = files::export_target(&self.directory, &self.db_path, destination)?;
+        let base = self.base()?;
+        for (_, database) in generations(&base)? {
+            target = files::export_target(&self.directory, &database, &target)?;
+        }
+        let name = target.file_name().unwrap_or_default();
+        let json = target
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("json"));
+        anyhow::ensure!(
+            json || numbers_in(name).is_empty(),
+            "Dieser Dateiname ist für wiederhergestellte Planungen vorgesehen"
+        );
+        Ok(target)
+    }
+
+    pub fn init(&self, ctx: &Context) -> Result<()> {
+        ctx.check()?;
+        self.base()?;
+        crate::config::init(&self.directory)?;
+        // A backup may be about to appear here.
+        let _lock = if self.has_database()? {
+            None
+        } else {
+            Some(acquire_creation_lock(&self.db_path)?)
+        };
+        Store::open(ctx, &self.active_path()?)?;
+        Ok(())
+    }
+    pub fn reinitialize(&self, ctx: &Context) -> Result<()> {
+        ctx.check()?;
+        self.base()?;
+        crate::config::init(&self.directory)?;
+        let _lock = acquire_creation_lock(&self.db_path)?;
+        crate::store::reinitialize(ctx, &self.active_path()?)
+    }
+    pub fn configuration(&self) -> Result<crate::config::Config> {
+        crate::config::load(&self.directory)
+    }
+    pub fn open(&self, ctx: &Context) -> Result<Store> {
+        ctx.check()?;
+        if !self.has_database()? {
+            return Err(Error::new(
+                "not_initialized",
+                "Datenbank fehlt; bitte zuerst initialisieren.",
+            )
+            .into());
+        }
+        Store::open(ctx, &self.active_path()?)
+    }
+    pub fn snapshot(&self, ctx: &Context) -> Result<Snapshot> {
+        self.open(ctx)?.export(ctx)
+    }
+
+    pub fn prepare_change(
+        &self,
+        ctx: &Context,
+        expected: &Snapshot,
+        proposed: Dataset,
+    ) -> Result<Review> {
+        let change = self
+            .open(ctx)?
+            .prepare(ctx, expected, proposed)
+            .map_err(invalid)?;
+        let notices = notices(expected, change.snapshot());
+        Ok(Review { change, notices })
+    }
+    pub fn prepare_import(
+        &self,
+        ctx: &Context,
+        expected: &Snapshot,
+        source: impl std::io::Read,
+        strict: bool,
+    ) -> Result<Review> {
+        let input = model::decode_import(ctx, source).map_err(invalid)?;
+        let change = self
+            .open(ctx)?
+            .prepare_import(ctx, expected, &input, strict)
+            .map_err(invalid)?;
+        let notices = notices(expected, change.snapshot());
+        Ok(Review { change, notices })
+    }
+    /// A committed change remains committed if cancellation arrives during readback.
+    pub fn commit(&self, ctx: &Context, review: &Review) -> Result<Snapshot> {
+        let db = self.open(ctx)?;
+        db.commit(ctx, &review.change)?;
+        db.export(&Context::background().with_timeout(Duration::from_secs(5)))
+    }
+    pub fn prepare_wishes(
+        &self,
+        ctx: &Context,
+        expected: &Snapshot,
+        student: &str,
+        day: &str,
+        wishes: Vec<model::Wish>,
+    ) -> Result<Review> {
+        if wishes
+            .iter()
+            .any(|w| w.student_id != student || w.day_id != day)
+        {
+            return Err(
+                Error::new("invalid", "Wunschliste passt nicht zu Schüler und Tag.").into(),
+            );
+        }
+        let mut input = expected.input.clone();
+        input
+            .wishes
+            .retain(|w| w.student_id != student || w.day_id != day);
+        input.wishes.extend(wishes);
+        let review = self.prepare_change(ctx, expected, input)?;
+        if !review.effects().rejected_wishes.is_empty() {
+            return Err(Error::new("invalid", "Wunschliste enthält unzulässige Wünsche.").into());
+        }
+        Ok(review)
+    }
+    pub fn prepare_participation(
+        &self,
+        ctx: &Context,
+        expected: &Snapshot,
+        period: &str,
+        student: &str,
+        included: bool,
+    ) -> Result<Review> {
+        let mut input = expected.input.clone();
+        let year = input
+            .periods
+            .iter()
+            .find(|p| p.id == period)
+            .ok_or_else(|| Error::new("not_found", "Periode nicht gefunden."))?
+            .start_year;
+        if !input
+            .student_years
+            .iter()
+            .any(|y| y.start_year == year && y.student_id == student)
+        {
+            return Err(Error::new(
+                "not_found",
+                "Schüler ist in diesem Schuljahr nicht erfasst.",
+            )
+            .into());
+        }
+        input
+            .participations
+            .retain(|p| p.period_id != period || p.student_id != student);
+        if included {
+            input.participations.push(Participation {
+                period_id: period.into(),
+                student_id: student.into(),
+            });
+        }
+        self.prepare_change(ctx, expected, input)
+    }
+    pub fn prepare_delete_period(
+        &self,
+        ctx: &Context,
+        expected: &Snapshot,
+        period: &str,
+    ) -> Result<Review> {
+        let mut input = expected.input.clone();
+        if !input.periods.iter().any(|p| p.id == period) {
+            return Err(Error::new("not_found", "Periode nicht gefunden.").into());
+        }
+        input.periods.retain(|p| p.id != period);
+        self.prepare_change(ctx, expected, input)
+    }
+    pub fn prepare_delete_school_year(
+        &self,
+        ctx: &Context,
+        expected: &Snapshot,
+        year: i16,
+    ) -> Result<Review> {
+        let mut input = expected.input.clone();
+        if !input.school_years.iter().any(|y| y.start_year == year) {
+            return Err(Error::new("not_found", "Schuljahr nicht gefunden.").into());
+        }
+        input.school_years.retain(|y| y.start_year != year);
+        self.prepare_change(ctx, expected, input)
+    }
+    pub fn export_backup(&self, ctx: &Context, destination: &Path) -> Result<()> {
+        self.export(ctx, destination, true)
+    }
+    /// Like [`Self::export_backup`], but fails if the destination exists.
+    pub fn export_new_backup(&self, ctx: &Context, destination: &Path) -> Result<()> {
+        self.export(ctx, destination, false)
+    }
+    fn export(&self, ctx: &Context, destination: &Path, overwrite: bool) -> Result<()> {
+        use std::io::Write;
+        let target = self.export_target(destination)?;
+        let snapshot = self.snapshot(ctx)?;
+        let parent = target.parent().context("Exportverzeichnis fehlt")?;
+        let mut file = tempfile::NamedTempFile::with_prefix_in(".mittagsband-export-", parent)?;
+        crate::store::encode_backup(ctx, &mut file, &snapshot)?;
+        backup::verify(ctx, &mut file, &snapshot)?;
+        file.flush()?;
+        // Backups often go to removable media that are unplugged right afterwards.
+        file.as_file().sync_all()?;
+        ctx.check()?;
+        if overwrite {
+            file.persist(&target)?;
+        } else {
+            backup::persist_new(file, &target)?;
+        }
+        backup::sync_directory(parent)
+    }
+}
+
+fn invalid(error: anyhow::Error) -> anyhow::Error {
+    if describe(&error).code != "internal" {
+        error
+    } else {
+        let message = error.to_string();
+        error.context(Error::new("invalid", &message))
+    }
+}
+
+fn notices(old: &Snapshot, next: &Snapshot) -> Vec<Notice> {
+    use model::StudentStatus;
+    let mut notices = vec![];
+    let old_years: HashMap<_, _> = old
+        .input
+        .student_years
+        .iter()
+        .map(|y| ((y.start_year, &y.student_id), y))
+        .collect();
+    for year in &next.input.student_years {
+        let previous = old_years.get(&(year.start_year, &year.student_id));
+        if previous.is_some_and(|p| p.status == year.status) {
+            continue;
+        }
+        for period in next.input.periods.iter().filter(|p| {
+            p.start_year == year.start_year && old.input.periods.iter().any(|old| old.id == p.id)
+        }) {
+            let included = next
+                .input
+                .participations
+                .iter()
+                .any(|p| p.period_id == period.id && p.student_id == year.student_id);
+            let note = if previous.is_none() || year.status == StudentStatus::Active {
+                if included && previous.is_none() {
+                    None
+                } else if included {
+                    Some((
+                        "participation_present",
+                        "Der Schüler ist bereits in der gespeicherten Teilnehmerliste. Diese wurde nicht automatisch geändert.",
+                    ))
+                } else {
+                    Some((
+                        "participation_missing",
+                        "Die bestehende Teilnehmerliste wurde nicht automatisch ergänzt. Bei Bedarf den Schüler manuell hinzufügen.",
+                    ))
+                }
+            } else if previous.is_some() && year.status != StudentStatus::Active && included {
+                Some((
+                    "participation_retained",
+                    "Die bestehende Periodenteilnahme bleibt erhalten. Bei Bedarf ausdrücklich entfernen.",
+                ))
+            } else {
+                None
+            };
+            if let Some((code, message)) = note {
+                notices.push(Notice {
+                    code: code.into(),
+                    student_id: year.student_id.clone(),
+                    period_id: period.id.clone(),
+                    message: message.into(),
+                });
+            }
+        }
+    }
+    notices
+}
+
+/// Stable revision of a loaded snapshot for stateless adapter requests.
+pub fn revision(snapshot: &Snapshot) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    let text = crate::domain::canonical_json(snapshot)?;
+    Ok(format!("{:x}", Sha256::digest(text)))
+}
+
+/// Build saved results from a single consistent snapshot, including stale partial runs.
+pub fn result_report(
+    ctx: &Context,
+    snapshot: &Snapshot,
+    period: &str,
+) -> Result<crate::results::Report> {
+    snapshot.validate(ctx)?;
+    if !snapshot.input.periods.iter().any(|p| p.id == period) {
+        return Err(Error::new("not_found", "Periode nicht gefunden.").into());
+    }
+    crate::results::build(snapshot, period).map_err(|cause| {
+        cause.context(Error::new(
+            "not_found",
+            "Für diese Periode liegen keine gespeicherten Ergebnisse vor.",
+        ))
+    })
+}
+
+/// Count records needed for a complete report using the saved participant list.
+pub fn report_coverage(
+    snapshot: &Snapshot,
+    report: &crate::results::Report,
+) -> (usize, usize, bool) {
+    let participants = snapshot
+        .input
+        .participations
+        .iter()
+        .filter(|p| p.period_id == report.period_id)
+        .count();
+    let days = snapshot
+        .input
+        .days
+        .iter()
+        .filter(|d| d.period_id == report.period_id)
+        .count();
+    let partial = report.allocations.len() != participants * days
+        || report.period_results.len() != participants;
+    (participants, days, partial)
+}
+
+pub fn new_id() -> Result<String> {
+    let mut bytes = [0u8; 16];
+    getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("Kennung erzeugen: {e}"))?;
+    Ok(bytes.iter().map(|v| format!("{v:02x}")).collect())
+}

@@ -1,0 +1,34 @@
+[package]
+name = "mittagsband-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Gemeinsamer Anwendungskern der lokalen Mittagsband-Kursplanung"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+num-bigint.workspace = true
+num-rational.workspace = true
+num-traits.workspace = true
+num-integer.workspace = true
+jiff.workspace = true
+rusqlite.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+flate2.workspace = true
+tar.workspace = true
+zip.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+getrandom.workspace = true
+same-file.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true

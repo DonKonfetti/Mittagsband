@@ -1,0 +1,38 @@
+[package]
+name = "mittagsband-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Desktop-Oberfläche der lokalen Mittagsband-Kursplanung"
+
+[features]
+default = ["custom-protocol"]
+# Oberfläche ins Programm einbetten, statt sie von einem Entwicklungsserver zu laden.
+custom-protocol = ["tauri/custom-protocol"]
+
+[build-dependencies]
+tauri-build = { version = "2.6", features = [] }
+
+[dependencies]
+mittagsband-core = { path = "../mittagsband-core" }
+tauri = { version = "2.13", default-features = false, features = ["wry", "x11", "compression", "common-controls-v6"] }
+anyhow.workspace = true
+serde.workspace = true
+tempfile.workspace = true
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
+rfd = { version = "0.17", default-features = false }
+
+# Das GTK von rfd passt nicht zu dem von Tauri; das Portal zeigt den Dateidialog des Desktops.
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal", "wayland"] }
+log = "0.4"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Com", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+serde_json.workspace = true
+tauri = { version = "2.13", default-features = false, features = ["test"] }

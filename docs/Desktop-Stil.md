@@ -1,0 +1,23 @@
+# Desktop-Stil
+
+Gestaltungsregeln der Tauri-Oberfläche. Alle Farben und Maße stehen in [`ui/style.css`](../crates/mittagsband-desktop/ui/style.css), das Verhalten in [`ui/app.js`](../crates/mittagsband-desktop/ui/app.js). Bedienung und Bau beschreibt die [README des Desktop-Crates](../crates/mittagsband-desktop/README.md).
+
+## Aufbau
+
+- Links stehen die Schuljahre mit ihren Perioden, darüber „Neue Periode“. Rechts führen fünf Schritte durch die geöffnete Periode: Schüler, Kurse, Wünsche, Verteilen und Listen. Jeder Schritt zeigt seinen Stand als Text und nicht nur als Farbe; bis 900 Pixel Fensterbreite entfällt dieser Text.
+- Alle Ansichten bleiben bis 800 Pixel Fensterbreite ohne seitlichen Überlauf bedienbar; breite Tabellen scrollen für sich.
+- Bearbeitet wird in Dialogen. Titel und Schalter bleiben sichtbar, der Inhalt scrollt.
+
+## Farben und Schrift
+
+- Farben sind als Variablen unter `:root` festgelegt. Blau kennzeichnet Hauptaktion, Auswahl und Fokus, Grün Erledigtes, Ocker Warnungen und Rot Fehler und Löschen.
+- Je Dialog gibt es höchstens eine blaue Hauptaktion. In den Ansichten ist zusätzlich der Schalter zum nächsten Schritt blau. Lösch-Schalter haben dieselbe Form wie andere Schalter, dazu eine hellrote Fläche und in Dialogen einen Papierkorb; kräftiges Rot bestätigt das Löschen erst in der Rückfrage.
+- Die Oberfläche verwendet installierte Schriften: Liberation Sans, sonst Arial oder Helvetica. Eine Schriftdatei wird nicht mitgeliefert.
+- Es gibt nur die helle Darstellung.
+
+## Formulare
+
+- Beschriftungen stehen dicht über ihrer Eingabe. Ein roter Stern markiert Pflichtfelder. Einzeilige Felder sind 38 Pixel hoch und richten Text, Platzhalter und Cursor vertikal mittig aus.
+- Neue Eingaben verwenden `field`, `group` und `dialog` aus `ui/app.js`. Damit stehen Fehler am Feld, das erste fehlerhafte Feld erhält den Fokus, und die Meldung verschwindet bei der nächsten Eingabe.
+- Die Oberfläche prüft nur, was ohne Datenbestand erkennbar ist, etwa leere Pflichtfelder. Fachregeln, Folgen und Revisionsschutz prüft der Kern. Schlägt das Speichern fehl, bleiben Datenbestand und Eingaben erhalten. Nur wenn der Stand inzwischen an anderer Stelle geändert wurde oder unklar ist, ob gespeichert wurde, lädt die Oberfläche neu und schließt das veraltete Formular.
+- Rückmeldungen gehören zur auslösenden Aktion. Vor Verlusten nennt eine Rückfrage die Folgen; der Fokus liegt dabei zuerst auf „Abbrechen“.

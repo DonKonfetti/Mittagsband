@@ -1,0 +1,36 @@
+[workspace]
+members = ["crates/mittagsband-core", "crates/mittagsband-cli", "crates/mittagsband-desktop"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "MIT"
+
+[workspace.dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["arbitrary_precision", "raw_value"] }
+num-bigint = "0.4"
+num-rational = { version = "0.4", features = ["num-bigint"] }
+num-traits = "0.2"
+num-integer = "0.1"
+jiff = { version = "0.2", default-features = false, features = ["std"] }
+rusqlite = { version = "0.43", features = ["bundled", "hooks"] }
+sha2 = "0.10"
+tempfile = "3"
+flate2 = "1"
+tar = "0.4"
+zip = { version = "9", default-features = false, features = ["deflate"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+tokio = { version = "1", features = ["rt", "time", "macros"] }
+libc = "0.2"
+ctrlc = "3"
+same-file = "1"
+getrandom = "0.4"
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_Memory", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_IO", "Win32_System_Pipes"] }
+
+[profile.release]
+lto = "thin"
+strip = true

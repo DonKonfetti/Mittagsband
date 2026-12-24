@@ -1,0 +1,2 @@
+Lizenztexte aus dem Hauptpaket winapi 0.3.9 desselben Projekts: https://raw.githubusercontent.com/retep998/winapi-rs/0.3.9/LICENSE-APACHE
+Lizenztexte aus dem Hauptpaket winapi 0.3.9 desselben Projekts: https://raw.githubusercontent.com/retep998/winapi-rs/0.3.9/LICENSE-MIT

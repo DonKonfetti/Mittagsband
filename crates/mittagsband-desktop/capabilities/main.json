@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Nur die eigenen Befehle; kein Zugriff auf Dateien, Shell oder Netz.",
+  "windows": ["main"],
+  "permissions": []
+}

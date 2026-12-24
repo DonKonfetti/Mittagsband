@@ -1,0 +1,387 @@
+{
+  "input": {
+    "schema_version": 1,
+    "school_years": [
+      {
+        "start_year": 2024
+      },
+      {
+        "start_year": 2026
+      }
+    ],
+    "students": [
+      {
+        "id": "anna",
+        "first_name": "Anna",
+        "last_name": "Synthetisch",
+        "gender": "female"
+      },
+      {
+        "id": "ben",
+        "first_name": "Ben",
+        "last_name": "Synthetisch",
+        "gender": "female"
+      },
+      {
+        "id": "clara",
+        "first_name": "Clara",
+        "last_name": "Synthetisch",
+        "gender": "female"
+      }
+    ],
+    "student_years": [
+      {
+        "start_year": 2026,
+        "student_id": "anna",
+        "grade": 4,
+        "status": "active",
+        "attributes": {
+          "haus": 1
+        }
+      },
+      {
+        "start_year": 2026,
+        "student_id": "ben",
+        "grade": 4,
+        "status": "active",
+        "attributes": {
+          "haus": 1
+        }
+      },
+      {
+        "start_year": 2026,
+        "student_id": "clara",
+        "grade": 4,
+        "status": "active",
+        "attributes": {
+          "haus": 1
+        }
+      },
+      {
+        "start_year": 2024,
+        "student_id": "anna",
+        "grade": 3,
+        "status": "active",
+        "attributes": {
+          "haus": 1
+        }
+      },
+      {
+        "start_year": 2024,
+        "student_id": "ben",
+        "grade": 3,
+        "status": "active",
+        "attributes": {
+          "haus": 1
+        }
+      },
+      {
+        "start_year": 2024,
+        "student_id": "clara",
+        "grade": 3,
+        "status": "active",
+        "attributes": {
+          "haus": 1
+        }
+      }
+    ],
+    "periods": [
+      {
+        "id": "current",
+        "name": "Synthetische Bewertungsperiode",
+        "start": "2026-10-01",
+        "end": "2027-01-31",
+        "max_wishes": 2,
+        "scores": [
+          "1",
+          "1/2"
+        ],
+        "start_year": 2026
+      },
+      {
+        "id": "previous",
+        "name": "Synthetische Vorperiode",
+        "start": "2025-07-01",
+        "end": "2025-12-31",
+        "max_wishes": 2,
+        "scores": [
+          "1",
+          "1/2"
+        ],
+        "start_year": 2024
+      }
+    ],
+    "participations": [
+      {
+        "period_id": "current",
+        "student_id": "anna"
+      },
+      {
+        "period_id": "current",
+        "student_id": "ben"
+      },
+      {
+        "period_id": "current",
+        "student_id": "clara"
+      },
+      {
+        "period_id": "previous",
+        "student_id": "anna"
+      },
+      {
+        "period_id": "previous",
+        "student_id": "ben"
+      },
+      {
+        "period_id": "previous",
+        "student_id": "clara"
+      }
+    ],
+    "courses": [
+      {
+        "id": "a",
+        "name": "Robotik"
+      },
+      {
+        "id": "b",
+        "name": "Kreativwerkstatt"
+      }
+    ],
+    "days": [
+      {
+        "id": "d0",
+        "period_id": "current",
+        "weekday": 2
+      },
+      {
+        "id": "previous-mon",
+        "period_id": "previous",
+        "weekday": 1
+      },
+      {
+        "id": "previous-wed",
+        "period_id": "previous",
+        "weekday": 3
+      }
+    ],
+    "offers": [
+      {
+        "id": "d0-a",
+        "day_id": "d0",
+        "course_id": "a"
+      },
+      {
+        "id": "d0-b",
+        "day_id": "d0",
+        "course_id": "b"
+      },
+      {
+        "id": "previous-mon-a",
+        "day_id": "previous-mon",
+        "course_id": "a"
+      },
+      {
+        "id": "previous-mon-b",
+        "day_id": "previous-mon",
+        "course_id": "b"
+      },
+      {
+        "id": "previous-wed-a",
+        "day_id": "previous-wed",
+        "course_id": "a"
+      },
+      {
+        "id": "previous-wed-b",
+        "day_id": "previous-wed",
+        "course_id": "b"
+      }
+    ],
+    "restrictions": [
+      {
+        "offer_id": "d0-a",
+        "condition": {
+          "max_participants": {
+            "value": 1
+          }
+        }
+      },
+      {
+        "offer_id": "d0-b",
+        "condition": {
+          "max_participants": {
+            "value": 3
+          }
+        }
+      },
+      {
+        "offer_id": "previous-mon-a",
+        "condition": {
+          "max_participants": {
+            "value": 1
+          }
+        }
+      },
+      {
+        "offer_id": "previous-mon-b",
+        "condition": {
+          "max_participants": {
+            "value": 3
+          }
+        }
+      },
+      {
+        "offer_id": "previous-wed-a",
+        "condition": {
+          "max_participants": {
+            "value": 1
+          }
+        }
+      },
+      {
+        "offer_id": "previous-wed-b",
+        "condition": {
+          "max_participants": {
+            "value": 3
+          }
+        }
+      }
+    ],
+    "wishes": [
+      {
+        "student_id": "ben",
+        "day_id": "previous-mon",
+        "priority": 1,
+        "offer_id": "previous-mon-a"
+      },
+      {
+        "student_id": "clara",
+        "day_id": "previous-mon",
+        "priority": 1,
+        "offer_id": "previous-mon-a"
+      },
+      {
+        "student_id": "clara",
+        "day_id": "previous-wed",
+        "priority": 1,
+        "offer_id": "previous-wed-a"
+      },
+      {
+        "student_id": "anna",
+        "day_id": "d0",
+        "priority": 1,
+        "offer_id": "d0-a"
+      },
+      {
+        "student_id": "ben",
+        "day_id": "d0",
+        "priority": 1,
+        "offer_id": "d0-a"
+      },
+      {
+        "student_id": "clara",
+        "day_id": "d0",
+        "priority": 1,
+        "offer_id": "d0-a"
+      }
+    ]
+  },
+  "allocations": [
+    {
+      "student_id": "anna",
+      "day_id": "previous-mon",
+      "offer_id": "previous-mon-b",
+      "priority": null,
+      "score": "0"
+    },
+    {
+      "student_id": "ben",
+      "day_id": "previous-mon",
+      "offer_id": "previous-mon-a",
+      "priority": 1,
+      "score": "1"
+    },
+    {
+      "student_id": "clara",
+      "day_id": "previous-mon",
+      "offer_id": "previous-mon-b",
+      "priority": null,
+      "score": "0"
+    },
+    {
+      "student_id": "anna",
+      "day_id": "previous-wed",
+      "offer_id": "previous-wed-b",
+      "priority": null,
+      "score": "0"
+    },
+    {
+      "student_id": "ben",
+      "day_id": "previous-wed",
+      "offer_id": "previous-wed-b",
+      "priority": null,
+      "score": "0"
+    },
+    {
+      "student_id": "clara",
+      "day_id": "previous-wed",
+      "offer_id": "previous-wed-a",
+      "priority": 1,
+      "score": "1"
+    }
+  ],
+  "period_results": [
+    {
+      "period_id": "previous",
+      "student_id": "anna",
+      "score": "0"
+    },
+    {
+      "period_id": "previous",
+      "student_id": "ben",
+      "score": "1/2"
+    },
+    {
+      "period_id": "previous",
+      "student_id": "clara",
+      "score": "1/2"
+    }
+  ],
+  "allocation_runs": [
+    {
+      "period_id": "previous",
+      "objective_policy": "coverage-history-score-v2",
+      "result_state": "valid",
+      "max_wishes": 2,
+      "scores": [
+        "1",
+        "1/2"
+      ],
+      "status": "feasible",
+      "timed_out": false,
+      "proven_stages": [],
+      "stage_statuses": [],
+      "value": {
+        "students_without_fulfilled_wish": 1,
+        "total_score": "2",
+        "weighted_fairness": "0"
+      },
+      "history": [
+        {
+          "student_id": "anna",
+          "mean": null,
+          "weight": "0"
+        },
+        {
+          "student_id": "ben",
+          "mean": null,
+          "weight": "0"
+        },
+        {
+          "student_id": "clara",
+          "mean": null,
+          "weight": "0"
+        }
+      ]
+    }
+  ]
+}

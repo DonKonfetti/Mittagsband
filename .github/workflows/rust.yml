@@ -1,0 +1,263 @@
+name: Rust CLI und Desktop
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-and-build:
+    name: Rust ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            executable: mittagsband
+            archive: mittagsband-rust-linux-amd64.tar.gz
+          - runner: windows-2022
+            target: x86_64-pc-windows-msvc
+            executable: mittagsband.exe
+            archive: mittagsband-rust-windows-amd64.exe
+          - runner: macos-15
+            target: aarch64-apple-darwin
+            executable: mittagsband
+            archive: mittagsband-rust-darwin-arm64.tar.gz
+    defaults:
+      run:
+        shell: bash
+    env:
+      # The desktop dependencies in two profiles otherwise fill the disk of the Linux runner.
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Install WebKitGTK development packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev
+      - name: Install Rust from rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Check native architecture
+        run: |
+          rustc -vV | grep -Fx 'host: ${{ matrix.target }}'
+      - name: Fetch locked dependencies
+        run: cargo fetch --locked
+      - name: Formatting
+        run: cargo fmt --all -- --check
+      - name: Unit and integration tests without solver download
+        run: cargo test --workspace --locked --offline --no-fail-fast
+      - name: Static analysis
+        run: cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+      - name: Verify license notices
+        run: python3 scripts/rust-notices.py --check
+      - name: Build standalone CLI
+        run: cargo build --release --locked --offline -p mittagsband-cli
+      - name: Verify fresh CLI starts
+        run: target/release/${{ matrix.executable }} help
+      - name: Independent acceptance oracle regression tests
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - name: Offline CLI backups, reports and SQLite roundtrips
+        run: python3 scripts/check-cli.py --binary target/release/${{ matrix.executable }}
+      - name: Explicitly approved native HiGHS installation
+        run: |
+          solver_data="$RUNNER_TEMP/mittagsband-rust-highs"
+          if target/release/${{ matrix.executable }} --no-color --no-progress --data-dir "$solver_data" solver install </dev/null; then
+            echo 'Installation without explicit consent unexpectedly succeeded'
+            exit 1
+          fi
+          test ! -d "$solver_data/solvers"
+          target/release/${{ matrix.executable }} --no-color --no-progress --data-dir "$solver_data" solver install --accept-download
+          HTTP_PROXY=http://127.0.0.1:1 HTTPS_PROXY=http://127.0.0.1:1 ALL_PROXY=http://127.0.0.1:1 NO_PROXY= \
+            target/release/${{ matrix.executable }} --no-color --no-progress --data-dir "$solver_data" solver install </dev/null
+          solver_path="$(target/release/${{ matrix.executable }} --data-dir "$solver_data" solver status | tr -d '\r')"
+          test -f "$solver_path"
+          printf 'MITTAGSBAND_HIGHS_TEST_PATH=%s\n' "$solver_path" >> "$GITHUB_ENV"
+      - name: Real solver tests and independent native CLI acceptance
+        run: |
+          # The desktop job runs its own real solver test.
+          cargo test --workspace --exclude mittagsband-desktop --locked --offline -- --ignored
+          mkdir -p dist
+          python3 scripts/acceptance.py --binary "$GITHUB_WORKSPACE/target/release/${{ matrix.executable }}" --solver-path "$MITTAGSBAND_HIGHS_TEST_PATH" --work-dir "$RUNNER_TEMP/mittagsband-rust-native" --output "$GITHUB_WORKSPACE/dist/native-acceptance.json"
+      - name: Package CLI preserving executable permissions
+        run: |
+          mkdir -p dist
+          if [ '${{ runner.os }}' = Windows ]; then
+            cp target/release/mittagsband.exe dist/${{ matrix.archive }}
+          else
+            tar -czf dist/${{ matrix.archive }} -C target/release mittagsband
+          fi
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: mittagsband-rust-${{ matrix.target }}
+          path: dist/${{ matrix.archive }}
+          if-no-files-found: error
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: ${{ always() }}
+        with:
+          name: mittagsband-rust-native-${{ matrix.target }}
+          path: dist/native-acceptance.json
+          if-no-files-found: warn
+
+  desktop:
+    name: Desktop ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            target: x86_64-pc-windows-msvc
+            executable: mittagsband-desktop.exe
+          # The oldest supported system: an AppImage needs at least the glibc it was built with.
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            executable: mittagsband-desktop
+            screenshots: mittagsband-desktop-linux-amd64-screenshots
+            bundle: appimage
+            tauri_cli: cargo-tauri-x86_64-unknown-linux-gnu.tgz
+            tauri_cli_sha256: a7ce5f42f83c7c6d943b64497969a36d496ca7a10f5be1c4e231e4c29684a245
+          - runner: macos-15
+            target: aarch64-apple-darwin
+            executable: mittagsband-desktop
+            screenshots: mittagsband-desktop-darwin-arm64-screenshots
+            bundle: app
+            tauri_cli: cargo-tauri-aarch64-apple-darwin.zip
+            tauri_cli_sha256: 226c0e0983c7f94df459997f673a8a118c63771b0175f6acf5a21b9307f2f468
+    defaults:
+      run:
+        shell: bash
+        working-directory: crates/mittagsband-desktop
+    env:
+      EXECUTABLE: ../../target/release/${{ matrix.executable }}
+      SCREENSHOTS: ${{ github.workspace }}/screenshots
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - name: Install WebKitGTK and window test dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev webkit2gtk-driver xvfb xauth dbus openbox xdotool imagemagick file
+      - name: Install Rust from rust-toolchain.toml
+        run: rustup toolchain install
+      - name: Check native architecture
+        run: |
+          rustc -vV | grep -Fx 'host: ${{ matrix.target }}'
+      - name: Fetch locked dependencies
+        run: cargo fetch --locked
+      - name: Build standalone executable
+        if: runner.os == 'Windows'
+        run: cargo build --release --locked --offline
+      - name: Install verified Tauri CLI
+        if: runner.os != 'Windows'
+        run: |
+          mkdir "$RUNNER_TEMP/tauri-cli"
+          cd "$RUNNER_TEMP/tauri-cli"
+          curl --fail --silent --show-error --location --retry 3 --remote-name \
+            'https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.1/${{ matrix.tauri_cli }}'
+          echo '${{ matrix.tauri_cli_sha256 }}  ${{ matrix.tauri_cli }}' | shasum -a 256 --check
+          tar -xf '${{ matrix.tauri_cli }}'
+          test -x cargo-tauri
+          pwd >> "$GITHUB_PATH"
+      - name: Build executable and bundle
+        if: runner.os != 'Windows'
+        env:
+          # The runner has no FUSE; the packaging tools are AppImages themselves.
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: cargo tauri build --bundles ${{ matrix.bundle }} -- --locked --offline
+      - name: Desktop tests on the oldest supported system
+        if: runner.os == 'Linux'
+        run: cargo test --release --locked --offline --no-fail-fast
+      - name: Explicitly approved HiGHS installation and real allocation
+        env:
+          MITTAGSBAND_ACCEPT_HIGHS_DOWNLOAD: '1'
+        run: cargo test --release --locked --offline echtes_highs -- --ignored --nocapture
+      - name: Verify executable starts
+        run: |
+          "$EXECUTABLE" --help | grep -F 'Mittagsband – Kursplanung'
+      - name: Verify executable needs no Visual C++ runtime
+        if: runner.os == 'Windows'
+        run: |
+          if grep -aiq 'vcruntime140' "$EXECUTABLE"; then
+            echo 'Executable depends on the Visual C++ runtime'
+            exit 1
+          fi
+      - name: Verify window opens and closes without creating data
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $data = Join-Path $env:RUNNER_TEMP 'fenstertest'
+          $process = Start-Process -FilePath (Resolve-Path $env:EXECUTABLE) -ArgumentList '--data-dir', "`"$data`"" -PassThru
+          $null = $process.Handle # Without the handle, ExitCode stays empty.
+          try {
+            # The title tells the window apart from the error dialog of a failed start.
+            $shown = $false
+            for ($i = 0; $i -lt 60 -and -not $shown -and -not $process.HasExited; $i++) {
+              Start-Sleep -Milliseconds 500
+              $process.Refresh()
+              $shown = -not $process.HasExited -and $process.MainWindowTitle -eq 'Mittagsband'
+            }
+            if (-not $shown) { throw 'No application window found' }
+            Start-Sleep -Seconds 5
+            $process.Refresh()
+            if ($process.HasExited) { throw 'Application exited after opening its window' }
+            if (-not $process.CloseMainWindow()) { throw 'Window does not accept closing' }
+            if (-not $process.WaitForExit(20000)) { throw 'Application did not exit after closing its window' }
+            if ($process.ExitCode -ne 0) { throw "Exit code $($process.ExitCode)" }
+            if (Test-Path $data) { throw 'Data created without consent' }
+          } finally {
+            if (-not $process.HasExited) { $process.Kill() }
+          }
+      - name: Real window tests
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --release --locked --offline -p mittagsband-cli
+          cli=../../target/release/mittagsband
+          failed=
+          for test in ablauf planung; do
+            echo "--- $test"
+            bash tests/xvfb.sh node "tests/$test.mjs" "$EXECUTABLE" "$SCREENSHOTS/$test" || failed+=" $test"
+          done
+          for test in erststart sicherung; do
+            echo "--- $test"
+            bash tests/xvfb.sh node "tests/$test.mjs" "$EXECUTABLE" "$cli" "$SCREENSHOTS/$test" || failed+=" $test"
+          done
+          if [ -n "$failed" ]; then
+            echo "Failed:$failed"
+            exit 1
+          fi
+      # The desktop programs are built and tested but not uploaded: on a public repository that
+      # would distribute them, and the license obligations are still open (T5 in docs/Aufgabenpakete.md).
+      - name: Verify the window of the AppImage
+        if: runner.os == 'Linux'
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: |
+          mkdir -p dist
+          cp ../../target/release/bundle/appimage/*.AppImage dist/Mittagsband.AppImage
+          bash tests/xvfb.sh bash tests/start.sh dist/Mittagsband.AppImage "$SCREENSHOTS/start.png"
+      - name: Verify signature and window of the app
+        if: runner.os == 'macOS'
+        run: |
+          app=../../target/release/bundle/macos/Mittagsband.app
+          codesign --verify --deep --strict --verbose=2 "$app"
+          bash tests/start.sh "$app/Contents/MacOS/mittagsband-desktop" "$SCREENSHOTS/start.png"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: ${{ always() && runner.os != 'Windows' }}
+        with:
+          name: ${{ matrix.screenshots }}
+          path: screenshots
+          if-no-files-found: warn

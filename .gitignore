@@ -1,0 +1,10 @@
+/target/
+/dist/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+Highs.log
+/.mittagsband/
+/.vscode/settings.json
+/.agents/skills
+__pycache__/

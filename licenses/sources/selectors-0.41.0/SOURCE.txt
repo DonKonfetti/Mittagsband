@@ -1,0 +1,1 @@
+Standardtext der im Original angegebenen MPL-2.0: https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/MPL-2.0.txt

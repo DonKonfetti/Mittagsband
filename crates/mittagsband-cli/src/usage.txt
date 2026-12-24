@@ -1,0 +1,43 @@
+Mittagsband – lokale Kursplanung mit Schuljahren
+Aufruf: mittagsband [globale Optionen] <Befehl>
+
+  --data-dir VERZEICHNIS         Datenverzeichnis
+  --db DATEI                    Abweichende Datenbankdatei
+  --no-color --no-progress      Terminaldekoration abschalten
+
+  init [--force]                Datenbank anlegen; --force erteilt Löschfreigabe
+  import --input DATEI [--strict] [--yes] [--dry-run]
+                                Planungseingaben zusammenführen
+  export --output DATEI [--input-only]
+                                Backup oder Planungseingaben exportieren (-: stdout)
+  restore --input BACKUP [--yes] [--dry-run]
+                                Gesamten Bestand aus einem Backup wiederherstellen
+  school-year create --year JAHR [--copy-previous] [--rows DATEI]
+  school-year delete --year JAHR
+  period create --year JAHR --name TEXT --start YYYY-MM-DD --end YYYY-MM-DD
+    [--source ID] [--days 2,4] [--max-wishes N] [--scores 1,1/2] [--offers DATEI]
+  period delete --period ID
+  participant add|remove --period ID --student ID
+  replace-input --input DATEI    Vollständige Planungseingaben ersetzen
+  apply --input PLAN            Einen zuvor ausgegebenen Plan anwenden
+
+  Änderungsbefehle: --dry-run gibt einen JSON-Plan aus, ohne zu speichern.
+    --yes bestätigt die angezeigten Folgen; sonst interaktive Rückfrage.
+    --json gibt die Bestätigung maschinenlesbar aus.
+    --revision HASH schützt gegen Änderungen seit einer vorherigen Vorschau.
+    Ein Plan bindet Daten und Revision; apply verwendet dessen feste IDs.
+
+  analyze --period ID [--json]   Zuteilbarkeit prüfen; kein Solverdownload
+  allocate --period ID [--json]  Mit vorhandenem HiGHS verteilen und speichern
+    --time-budget SEKUNDEN       Gemeinsames Zeitbudget; Standard aus config.json
+  results --period ID [--json]   Gespeicherte Ergebnisse laden
+  solver status                 Lokalen Solver prüfen; kein Download
+  solver install [--accept-download]
+                                HiGHS ausschließlich mit ausdrücklicher Zustimmung laden
+  help                          Diese Hilfe anzeigen
+  licenses                      Drittanbieter-Lizenzhinweise anzeigen
+
+Ein Schuljahr wird als Startjahr eingegeben (2026 → 2026/27).
+init --force löscht alle Planungsdaten.
+Vorhandene leere Dateien werden ebenfalls erst mit init --force initialisiert.
+Standardablage: <Benutzer-Home>/.mittagsband

@@ -1,0 +1,26 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Mittagsband – Desktop",
+      "type": "lldb",
+      "request": "launch",
+      "cargo": {
+        "args": [
+          "build",
+          "--locked",
+          "--package",
+          "mittagsband-desktop",
+          "--bin",
+          "mittagsband-desktop"
+        ],
+        "cwd": "${workspaceFolder}"
+      },
+      "args": [
+        "--data-dir",
+        "${workspaceFolder}/.mittagsband"
+      ],
+      "cwd": "${workspaceFolder}"
+    }
+  ]
+}

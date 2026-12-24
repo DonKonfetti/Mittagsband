@@ -1,0 +1,255 @@
+[
+  {
+    "id": "01-abdeckung",
+    "name": "Mindestens ein Wunsch vor höherer Gesamtpunktzahl",
+    "period_id": "current",
+    "expected": {
+      "unfulfilled": 0,
+      "score": "2",
+      "average": "1/2",
+      "lowest": "1/2",
+      "student_scores": {
+        "anna": "1/2",
+        "ben": "1/2"
+      },
+      "warnings": 0,
+      "fairness": "0",
+      "history": {
+        "anna": {
+          "mean": null,
+          "weight": "0"
+        },
+        "ben": {
+          "mean": null,
+          "weight": "0"
+        }
+      },
+      "without_valid_wishes": 0,
+      "with_valid_wishes_none_fulfilled": 0
+    }
+  },
+  {
+    "id": "02-historie-vor-score",
+    "name": "Historische Wunschabdeckung vor Gesamtpunktzahl",
+    "period_id": "current",
+    "expected": {
+      "unfulfilled": 1,
+      "score": "1",
+      "fairness": "1/2",
+      "average": "1/2",
+      "lowest": "0",
+      "student_scores": {
+        "anna": "1",
+        "ben": "0"
+      },
+      "history": {
+        "anna": {
+          "mean": "0",
+          "weight": "1/2"
+        },
+        "ben": {
+          "mean": "1",
+          "weight": "-1/2"
+        }
+      },
+      "warnings": 0,
+      "without_valid_wishes": 0,
+      "with_valid_wishes_none_fulfilled": 1
+    }
+  },
+  {
+    "id": "03-historischer-ausgleich",
+    "name": "Historie entscheidet bei gleichwertigen Wünschen",
+    "period_id": "current",
+    "expected": {
+      "unfulfilled": 1,
+      "score": "1",
+      "fairness": "1/2",
+      "average": "1/2",
+      "lowest": "0",
+      "student_scores": {
+        "anna": "1",
+        "ben": "0"
+      },
+      "history": {
+        "anna": {
+          "mean": "0",
+          "weight": "1/2"
+        },
+        "ben": {
+          "mean": "1",
+          "weight": "-1/2"
+        }
+      },
+      "warnings": 0,
+      "without_valid_wishes": 0,
+      "with_valid_wishes_none_fulfilled": 1
+    }
+  },
+  {
+    "id": "04-neue-schuelerin",
+    "name": "Alle Vorperioden und neutrale Behandlung ohne Historie",
+    "period_id": "current",
+    "expected": {
+      "unfulfilled": 1,
+      "score": "2",
+      "fairness": "1/8",
+      "average": "2/3",
+      "lowest": "0",
+      "student_scores": {
+        "anna": "1",
+        "ben": "0",
+        "clara": "1"
+      },
+      "history": {
+        "anna": {
+          "mean": "1/2",
+          "weight": "1/8"
+        },
+        "ben": {
+          "mean": "3/4",
+          "weight": "-1/8"
+        },
+        "clara": {
+          "mean": null,
+          "weight": "0"
+        }
+      },
+      "warnings": 0,
+      "without_valid_wishes": 0,
+      "with_valid_wishes_none_fulfilled": 1
+    }
+  },
+  {
+    "id": "05-berechtigungen",
+    "name": "Schüler- und Gruppenbedingungen mit Wunschbereinigung",
+    "period_id": "current",
+    "expected": {
+      "warnings": 3,
+      "unfulfilled": 0,
+      "score": "3",
+      "average": "1",
+      "lowest": "1",
+      "student_scores": {
+        "anna": "1",
+        "ben": "1",
+        "clara": "1"
+      },
+      "fairness": "0",
+      "history": {
+        "anna": {
+          "mean": null,
+          "weight": "0"
+        },
+        "ben": {
+          "mean": null,
+          "weight": "0"
+        },
+        "clara": {
+          "mean": null,
+          "weight": "0"
+        }
+      },
+      "without_valid_wishes": 0,
+      "with_valid_wishes_none_fulfilled": 0
+    }
+  },
+  {
+    "id": "06-engpass",
+    "name": "Genug Gesamtplätze, aber zu wenige zulässige Plätze",
+    "period_id": "current",
+    "expected": {
+      "infeasible": true,
+      "missing_seats": 1,
+      "warnings": 0
+    }
+  },
+  {
+    "id": "07-ohne-wuensche",
+    "name": "Score null ohne eingegebene Wünsche",
+    "period_id": "current",
+    "expected": {
+      "unfulfilled": 1,
+      "score": "1",
+      "average": "1/2",
+      "lowest": "0",
+      "student_scores": {
+        "anna": "1",
+        "ben": "0"
+      },
+      "warnings": 0,
+      "fairness": "0",
+      "history": {
+        "anna": {
+          "mean": null,
+          "weight": "0"
+        },
+        "ben": {
+          "mean": null,
+          "weight": "0"
+        }
+      },
+      "without_valid_wishes": 1,
+      "with_valid_wishes_none_fulfilled": 0
+    }
+  },
+  {
+    "id": "08-gleichstand",
+    "name": "Gleichwertige Lösungen ohne zusätzliche Auswahlregel",
+    "period_id": "current",
+    "expected": {
+      "unfulfilled": 1,
+      "score": "1",
+      "average": "1/2",
+      "lowest": "0",
+      "warnings": 0,
+      "fairness": "0",
+      "history": {
+        "anna": {
+          "mean": null,
+          "weight": "0"
+        },
+        "ben": {
+          "mean": null,
+          "weight": "0"
+        }
+      },
+      "without_valid_wishes": 0,
+      "with_valid_wishes_none_fulfilled": 1
+    }
+  },
+  {
+    "id": "09-tage-ohne-wunsch",
+    "name": "Nur Tage mit Wunsch zählen zur Historie",
+    "period_id": "current",
+    "expected": {
+      "unfulfilled": 2,
+      "score": "1",
+      "fairness": "1/4",
+      "average": "1/3",
+      "lowest": "0",
+      "student_scores": {
+        "anna": "0",
+        "ben": "0",
+        "clara": "1"
+      },
+      "history": {
+        "anna": {
+          "mean": null,
+          "weight": "0"
+        },
+        "ben": {
+          "mean": "1",
+          "weight": "-1/4"
+        },
+        "clara": {
+          "mean": "1/2",
+          "weight": "1/4"
+        }
+      },
+      "warnings": 0,
+      "without_valid_wishes": 0,
+      "with_valid_wishes_none_fulfilled": 2
+    }
+  }
+]

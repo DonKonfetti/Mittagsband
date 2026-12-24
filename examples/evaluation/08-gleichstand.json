@@ -1,0 +1,127 @@
+{
+  "schema_version": 1,
+  "school_years": [
+    {
+      "start_year": 2026
+    }
+  ],
+  "students": [
+    {
+      "id": "anna",
+      "first_name": "Anna",
+      "last_name": "Synthetisch",
+      "gender": "female"
+    },
+    {
+      "id": "ben",
+      "first_name": "Ben",
+      "last_name": "Synthetisch",
+      "gender": "female"
+    }
+  ],
+  "student_years": [
+    {
+      "start_year": 2026,
+      "student_id": "anna",
+      "grade": 4,
+      "status": "active",
+      "attributes": {
+        "haus": 1
+      }
+    },
+    {
+      "start_year": 2026,
+      "student_id": "ben",
+      "grade": 4,
+      "status": "active",
+      "attributes": {
+        "haus": 1
+      }
+    }
+  ],
+  "periods": [
+    {
+      "id": "current",
+      "name": "Synthetische Bewertungsperiode",
+      "start": "2026-10-01",
+      "end": "2027-01-31",
+      "max_wishes": 2,
+      "scores": [
+        "1",
+        "1/2"
+      ],
+      "start_year": 2026
+    }
+  ],
+  "participations": [
+    {
+      "period_id": "current",
+      "student_id": "anna"
+    },
+    {
+      "period_id": "current",
+      "student_id": "ben"
+    }
+  ],
+  "courses": [
+    {
+      "id": "a",
+      "name": "Robotik"
+    },
+    {
+      "id": "b",
+      "name": "Kreativwerkstatt"
+    }
+  ],
+  "days": [
+    {
+      "id": "d0",
+      "period_id": "current",
+      "weekday": 2
+    }
+  ],
+  "offers": [
+    {
+      "id": "d0-a",
+      "day_id": "d0",
+      "course_id": "a"
+    },
+    {
+      "id": "d0-b",
+      "day_id": "d0",
+      "course_id": "b"
+    }
+  ],
+  "restrictions": [
+    {
+      "offer_id": "d0-a",
+      "condition": {
+        "max_participants": {
+          "value": 1
+        }
+      }
+    },
+    {
+      "offer_id": "d0-b",
+      "condition": {
+        "max_participants": {
+          "value": 2
+        }
+      }
+    }
+  ],
+  "wishes": [
+    {
+      "student_id": "anna",
+      "day_id": "d0",
+      "priority": 1,
+      "offer_id": "d0-a"
+    },
+    {
+      "student_id": "ben",
+      "day_id": "d0",
+      "priority": 1,
+      "offer_id": "d0-a"
+    }
+  ]
+}

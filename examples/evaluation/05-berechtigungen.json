@@ -1,0 +1,214 @@
+{
+  "schema_version": 1,
+  "school_years": [
+    {
+      "start_year": 2026
+    }
+  ],
+  "students": [
+    {
+      "id": "anna",
+      "first_name": "Anna",
+      "last_name": "Synthetisch",
+      "gender": "female",
+      "attributes": {
+        "basketball_member": true
+      }
+    },
+    {
+      "id": "ben",
+      "first_name": "Ben",
+      "last_name": "Synthetisch",
+      "gender": "female",
+      "attributes": {
+        "basketball_member": false
+      }
+    },
+    {
+      "id": "clara",
+      "first_name": "Clara",
+      "last_name": "Synthetisch",
+      "gender": "female",
+      "attributes": {
+        "basketball_member": false
+      }
+    }
+  ],
+  "student_years": [
+    {
+      "start_year": 2026,
+      "student_id": "anna",
+      "grade": 4,
+      "status": "active",
+      "attributes": {
+        "haus": 1
+      }
+    },
+    {
+      "start_year": 2026,
+      "student_id": "ben",
+      "grade": 4,
+      "status": "active",
+      "attributes": {
+        "haus": 1
+      }
+    },
+    {
+      "start_year": 2026,
+      "student_id": "clara",
+      "grade": 4,
+      "status": "active",
+      "attributes": {
+        "haus": 2
+      }
+    }
+  ],
+  "periods": [
+    {
+      "id": "current",
+      "name": "Synthetische Bewertungsperiode",
+      "start": "2026-10-01",
+      "end": "2027-01-31",
+      "max_wishes": 2,
+      "scores": [
+        "1",
+        "1/2"
+      ],
+      "start_year": 2026
+    }
+  ],
+  "participations": [
+    {
+      "period_id": "current",
+      "student_id": "anna"
+    },
+    {
+      "period_id": "current",
+      "student_id": "ben"
+    },
+    {
+      "period_id": "current",
+      "student_id": "clara"
+    }
+  ],
+  "courses": [
+    {
+      "id": "a",
+      "name": "Basketball"
+    },
+    {
+      "id": "b",
+      "name": "Kreativwerkstatt"
+    },
+    {
+      "id": "c",
+      "name": "Schach"
+    }
+  ],
+  "days": [
+    {
+      "id": "d0",
+      "period_id": "current",
+      "weekday": 2
+    }
+  ],
+  "offers": [
+    {
+      "id": "d0-a",
+      "day_id": "d0",
+      "course_id": "a"
+    },
+    {
+      "id": "d0-b",
+      "day_id": "d0",
+      "course_id": "b"
+    },
+    {
+      "id": "d0-c",
+      "day_id": "d0",
+      "course_id": "c"
+    }
+  ],
+  "restrictions": [
+    {
+      "offer_id": "d0-a",
+      "condition": {
+        "max_participants": {
+          "value": 1
+        }
+      }
+    },
+    {
+      "offer_id": "d0-b",
+      "condition": {
+        "max_participants": {
+          "value": 1
+        }
+      }
+    },
+    {
+      "offer_id": "d0-c",
+      "condition": {
+        "max_participants": {
+          "value": 3
+        }
+      }
+    },
+    {
+      "offer_id": "d0-a",
+      "condition": {
+        "attribute": {
+          "value": true,
+          "attribute": "basketball_member"
+        }
+      }
+    },
+    {
+      "offer_id": "d0-b",
+      "condition": {
+        "attribute": {
+          "value": 2,
+          "attribute": "haus"
+        }
+      }
+    }
+  ],
+  "wishes": [
+    {
+      "student_id": "anna",
+      "day_id": "d0",
+      "priority": 1,
+      "offer_id": "d0-a"
+    },
+    {
+      "student_id": "anna",
+      "day_id": "d0",
+      "priority": 2,
+      "offer_id": "d0-b"
+    },
+    {
+      "student_id": "ben",
+      "day_id": "d0",
+      "priority": 1,
+      "offer_id": "d0-a"
+    },
+    {
+      "student_id": "ben",
+      "day_id": "d0",
+      "priority": 2,
+      "offer_id": "d0-c"
+    },
+    {
+      "student_id": "clara",
+      "day_id": "d0",
+      "priority": 1,
+      "offer_id": "d0-b"
+    },
+    {
+      "student_id": "clara",
+      "day_id": "d0",
+      "priority": 2,
+      "offer_id": "d0-a"
+    }
+  ]
+}

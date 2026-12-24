@@ -1,0 +1,2 @@
+https://raw.githubusercontent.com/madsmtm/objc2/7b1abfd750a2cacaea71d6a56ecfb83cb7de560b/LICENSE.md
+Standardtext der im Original angegebenen MIT-Lizenz: https://raw.githubusercontent.com/spdx/license-list-data/v3.27.0/text/MIT.txt

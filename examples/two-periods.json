@@ -1,0 +1,566 @@
+{
+  "input": {
+    "schema_version": 1,
+    "school_years": [
+      {
+        "start_year": 2025
+      },
+      {
+        "start_year": 2026
+      }
+    ],
+    "students": [
+      {
+        "id": "student-a",
+        "first_name": "Beispielkind",
+        "last_name": "A",
+        "gender": "female"
+      },
+      {
+        "id": "student-b",
+        "first_name": "Beispielkind",
+        "last_name": "B",
+        "gender": "male"
+      }
+    ],
+    "student_years": [
+      {
+        "start_year": 2025,
+        "student_id": "student-a",
+        "grade": 3,
+        "status": "active",
+        "attributes": {
+          "basketball_member": true,
+          "haus": 2
+        }
+      },
+      {
+        "start_year": 2025,
+        "student_id": "student-b",
+        "grade": 2,
+        "status": "active",
+        "attributes": {
+          "basketball_member": false,
+          "haus": 2
+        }
+      },
+      {
+        "start_year": 2026,
+        "student_id": "student-a",
+        "grade": 4,
+        "status": "active",
+        "attributes": {
+          "basketball_member": true,
+          "haus": 1
+        }
+      },
+      {
+        "start_year": 2026,
+        "student_id": "student-b",
+        "grade": 3,
+        "status": "active",
+        "attributes": {
+          "basketball_member": false,
+          "haus": 2
+        }
+      }
+    ],
+    "periods": [
+      {
+        "id": "previous",
+        "name": "Beispiel-Vorperiode",
+        "start": "2026-04-01",
+        "end": "2026-09-30",
+        "max_wishes": 2,
+        "scores": [
+          "1",
+          "1/2"
+        ],
+        "start_year": 2025
+      },
+      {
+        "id": "current",
+        "name": "Erstes Halbjahr 2026/2027",
+        "start": "2026-10-01",
+        "end": "2027-01-31",
+        "max_wishes": 2,
+        "scores": [
+          "1",
+          "1/2"
+        ],
+        "start_year": 2026
+      }
+    ],
+    "participations": [
+      {
+        "period_id": "previous",
+        "student_id": "student-a"
+      },
+      {
+        "period_id": "previous",
+        "student_id": "student-b"
+      },
+      {
+        "period_id": "current",
+        "student_id": "student-a"
+      },
+      {
+        "period_id": "current",
+        "student_id": "student-b"
+      }
+    ],
+    "courses": [
+      {
+        "id": "chess",
+        "name": "Schach",
+        "leader": "Beispielleitung"
+      },
+      {
+        "id": "sport",
+        "name": "Basketball",
+        "leader": "Beispielleitung"
+      }
+    ],
+    "course_aliases": [
+      {
+        "id": "chess-copy",
+        "course_id": "chess"
+      }
+    ],
+    "days": [
+      {
+        "id": "old-tue",
+        "period_id": "previous",
+        "weekday": 2
+      },
+      {
+        "id": "old-thu",
+        "period_id": "previous",
+        "weekday": 4
+      },
+      {
+        "id": "new-tue",
+        "period_id": "current",
+        "weekday": 2
+      },
+      {
+        "id": "new-thu",
+        "period_id": "current",
+        "weekday": 4
+      }
+    ],
+    "offers": [
+      {
+        "id": "old-tue-chess",
+        "day_id": "old-tue",
+        "course_id": "chess"
+      },
+      {
+        "id": "old-tue-sport",
+        "day_id": "old-tue",
+        "course_id": "sport"
+      },
+      {
+        "id": "old-thu-chess",
+        "day_id": "old-thu",
+        "course_id": "chess"
+      },
+      {
+        "id": "old-thu-sport",
+        "day_id": "old-thu",
+        "course_id": "sport"
+      },
+      {
+        "id": "new-tue-chess",
+        "day_id": "new-tue",
+        "course_id": "chess"
+      },
+      {
+        "id": "new-tue-sport",
+        "day_id": "new-tue",
+        "course_id": "sport"
+      },
+      {
+        "id": "new-thu-chess",
+        "day_id": "new-thu",
+        "course_id": "chess"
+      },
+      {
+        "id": "new-thu-sport",
+        "day_id": "new-thu",
+        "course_id": "sport"
+      }
+    ],
+    "restrictions": [
+      {
+        "offer_id": "old-tue-chess",
+        "condition": {
+          "max_participants": {
+            "value": 1
+          }
+        }
+      },
+      {
+        "offer_id": "old-tue-chess",
+        "condition": {
+          "grades": {
+            "value": [
+              1,
+              2,
+              3
+            ]
+          }
+        }
+      },
+      {
+        "offer_id": "old-tue-sport",
+        "condition": {
+          "max_participants": {
+            "value": 1
+          }
+        }
+      },
+      {
+        "offer_id": "old-tue-sport",
+        "condition": {
+          "grades": {
+            "value": [
+              1,
+              2,
+              3
+            ]
+          }
+        }
+      },
+      {
+        "offer_id": "old-thu-chess",
+        "condition": {
+          "max_participants": {
+            "value": 1
+          }
+        }
+      },
+      {
+        "offer_id": "old-thu-chess",
+        "condition": {
+          "grades": {
+            "value": [
+              1,
+              2,
+              3
+            ]
+          }
+        }
+      },
+      {
+        "offer_id": "old-thu-sport",
+        "condition": {
+          "max_participants": {
+            "value": 1
+          }
+        }
+      },
+      {
+        "offer_id": "old-thu-sport",
+        "condition": {
+          "grades": {
+            "value": [
+              1,
+              2,
+              3
+            ]
+          }
+        }
+      },
+      {
+        "offer_id": "new-tue-chess",
+        "condition": {
+          "max_participants": {
+            "value": 2
+          }
+        }
+      },
+      {
+        "offer_id": "new-tue-chess",
+        "condition": {
+          "grades": {
+            "value": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
+          }
+        }
+      },
+      {
+        "offer_id": "new-tue-sport",
+        "condition": {
+          "max_participants": {
+            "value": 2
+          }
+        }
+      },
+      {
+        "offer_id": "new-tue-sport",
+        "condition": {
+          "grades": {
+            "value": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
+          }
+        }
+      },
+      {
+        "offer_id": "new-tue-sport",
+        "condition": {
+          "attribute": {
+            "value": true,
+            "attribute": "basketball_member"
+          }
+        }
+      },
+      {
+        "offer_id": "new-thu-chess",
+        "condition": {
+          "max_participants": {
+            "value": 2
+          }
+        }
+      },
+      {
+        "offer_id": "new-thu-chess",
+        "condition": {
+          "grades": {
+            "value": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
+          }
+        }
+      },
+      {
+        "offer_id": "new-thu-sport",
+        "condition": {
+          "max_participants": {
+            "value": 2
+          }
+        }
+      },
+      {
+        "offer_id": "new-thu-sport",
+        "condition": {
+          "grades": {
+            "value": [
+              1,
+              2,
+              3,
+              4,
+              5,
+              6
+            ]
+          }
+        }
+      },
+      {
+        "offer_id": "new-thu-sport",
+        "condition": {
+          "attribute": {
+            "value": true,
+            "attribute": "basketball_member"
+          }
+        }
+      },
+      {
+        "offer_id": "old-tue-sport",
+        "condition": {
+          "attribute": {
+            "value": 2,
+            "attribute": "haus"
+          }
+        }
+      },
+      {
+        "offer_id": "new-tue-sport",
+        "condition": {
+          "attribute": {
+            "value": 1,
+            "attribute": "haus"
+          }
+        }
+      }
+    ],
+    "wishes": [
+      {
+        "student_id": "student-a",
+        "day_id": "old-tue",
+        "priority": 1,
+        "offer_id": "old-tue-chess"
+      },
+      {
+        "student_id": "student-a",
+        "day_id": "old-tue",
+        "priority": 2,
+        "offer_id": "old-tue-sport"
+      },
+      {
+        "student_id": "student-b",
+        "day_id": "old-tue",
+        "priority": 1,
+        "offer_id": "old-tue-sport"
+      },
+      {
+        "student_id": "student-b",
+        "day_id": "old-tue",
+        "priority": 2,
+        "offer_id": "old-tue-chess"
+      },
+      {
+        "student_id": "student-a",
+        "day_id": "old-thu",
+        "priority": 1,
+        "offer_id": "old-thu-sport"
+      },
+      {
+        "student_id": "student-a",
+        "day_id": "old-thu",
+        "priority": 2,
+        "offer_id": "old-thu-chess"
+      },
+      {
+        "student_id": "student-b",
+        "day_id": "old-thu",
+        "priority": 1,
+        "offer_id": "old-thu-chess"
+      },
+      {
+        "student_id": "student-b",
+        "day_id": "old-thu",
+        "priority": 2,
+        "offer_id": "old-thu-sport"
+      },
+      {
+        "student_id": "student-a",
+        "day_id": "new-tue",
+        "priority": 1,
+        "offer_id": "new-tue-sport"
+      },
+      {
+        "student_id": "student-a",
+        "day_id": "new-tue",
+        "priority": 2,
+        "offer_id": "new-tue-chess"
+      },
+      {
+        "student_id": "student-b",
+        "day_id": "new-tue",
+        "priority": 1,
+        "offer_id": "new-tue-chess"
+      },
+      {
+        "student_id": "student-a",
+        "day_id": "new-thu",
+        "priority": 1,
+        "offer_id": "new-thu-chess"
+      },
+      {
+        "student_id": "student-a",
+        "day_id": "new-thu",
+        "priority": 2,
+        "offer_id": "new-thu-sport"
+      },
+      {
+        "student_id": "student-b",
+        "day_id": "new-thu",
+        "priority": 1,
+        "offer_id": "new-thu-chess"
+      }
+    ]
+  },
+  "allocations": [
+    {
+      "student_id": "student-a",
+      "day_id": "old-tue",
+      "offer_id": "old-tue-chess",
+      "priority": 1,
+      "score": "1"
+    },
+    {
+      "student_id": "student-b",
+      "day_id": "old-tue",
+      "offer_id": "old-tue-sport",
+      "priority": 1,
+      "score": "1"
+    },
+    {
+      "student_id": "student-a",
+      "day_id": "old-thu",
+      "offer_id": "old-thu-chess",
+      "priority": 2,
+      "score": "1/2"
+    },
+    {
+      "student_id": "student-b",
+      "day_id": "old-thu",
+      "offer_id": "old-thu-sport",
+      "priority": 2,
+      "score": "1/2"
+    }
+  ],
+  "period_results": [
+    {
+      "period_id": "previous",
+      "student_id": "student-a",
+      "score": "3/4"
+    },
+    {
+      "period_id": "previous",
+      "student_id": "student-b",
+      "score": "3/4"
+    }
+  ],
+  "allocation_runs": [
+    {
+      "period_id": "previous",
+      "objective_policy": "coverage-history-score-v2",
+      "result_state": "valid",
+      "max_wishes": 2,
+      "scores": [
+        "1",
+        "1/2"
+      ],
+      "status": "feasible",
+      "timed_out": false,
+      "proven_stages": [],
+      "stage_statuses": [],
+      "value": {
+        "students_without_fulfilled_wish": 0,
+        "total_score": "3",
+        "weighted_fairness": "0"
+      },
+      "history": [
+        {
+          "student_id": "student-a",
+          "mean": null,
+          "weight": "0"
+        },
+        {
+          "student_id": "student-b",
+          "mean": null,
+          "weight": "0"
+        }
+      ]
+    }
+  ]
+}

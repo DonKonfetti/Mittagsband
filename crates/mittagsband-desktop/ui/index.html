@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Mittagsband</title>
+<link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script>
+</head>
+<body>
+<div class="trial" id="trial" hidden><b>Beispieldaten</b><span>Alle Namen sind erfunden. Beim Schließen wird alles gelöscht.</span><span id="solver"></span></div>
+<div class="app"><nav id="nav" aria-label="Perioden"></nav><main id="main"><div class="empty" role="status"><p>Die Planung wird geöffnet …</p></div></main></div>
+<dialog id="dlg" aria-labelledby="dlg-t"></dialog><dialog id="ask" role="alertdialog" aria-labelledby="ask-t" aria-describedby="ask-d"></dialog><dialog id="wait" aria-labelledby="wait-t" tabindex="-1"><p id="wait-t" aria-live="polite"></p></dialog><div id="toast" class="toast" role="status"></div><div id="print"></div>
+</body>
+</html>

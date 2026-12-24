@@ -48,7 +48,7 @@ Das Programm führt ein lokales Protokoll ohne personenbezogene Daten und übert
 
 Benutzerwunsch vom 05.12.2026: Ein Coding-Agent soll den vollständigen Funktionsumfang des Kerns über einen lokalen MCP-Server nutzen können. Die Umsetzung folgt nach dem Aufräumen und ist noch nicht beauftragt. Werkzeuge, Datenmodell, Freigaben, Einrichtung und die Pakete M1 bis M6 beschreibt das [Konzept](MCP-Agentenanbindung.md) als Vorschlag.
 
-Vom Benutzer am 23.12.2026 bestätigt: echte Schülernamen, Freigabe im Agentenprogramm mit vorheriger Sicherung, zuerst Claude Code, Codex mit ChatGPT-Desktop und Claude Desktop, Umsetzung nach T4 und T5.
+Vom Benutzer am 23.12.2026 bestätigt: echte Schülernamen, Freigabe im Agentenprogramm mit vorheriger Sicherung, zuerst Claude Code, Codex mit ChatGPT-Desktop und Claude Desktop. Am 24.12.2026 angepasst: Umsetzung nach T4; nur M5 und M6 warten auf T5, weil erst sie fertige Programme weitergeben.
 
 - [ ] Abbildung der Kernfunktionen festlegen: Datenpflege, Import/Export, Analyse, Verteilung, Ergebnisse und Einstellungen.
 - [ ] Lokaler Start über stdio. Fachregeln, atomare Änderungen, Revisionsprüfung, Fehlercodes und Zustimmung zu Solverdownloads bleiben erhalten; auf stdout steht nur das Protokoll.

@@ -10,14 +10,14 @@ Der größte Nutzen liegt bei Eingaben, für die es kein Formular und keinen Imp
 
 ## Entscheidungen
 
-Vom Benutzer am 23.12.2026 bestätigt:
+Vom Benutzer am 23.12.2026 bestätigt, die Reihenfolge am 24.12.2026 angepasst:
 
 | Frage | Entscheidung |
 | --- | --- |
 | Schülernamen | Der Server gibt **echte Namen** aus. Einen Pseudonym-Modus gibt es nicht. Vor dem Einsatz mit echten Daten klärt die Schule die Zulässigkeit, siehe [Datenschutz](#datenschutz). |
 | Datenverlust | Es genügt die **Freigabe im Agentenprogramm**. Die Verlustzahlen stehen in der Anfrage, vorher entsteht immer eine Sicherung. |
 | Programme zuerst | **Claude Code, Codex mit ChatGPT-Desktop, Claude Desktop.** Google Antigravity folgt später. |
-| Reihenfolge | Umsetzung **nach den Tauri-Paketen T4 und T5**; zum Stand siehe [Umsetzung](#umsetzung-in-paketen) |
+| Reihenfolge | Umsetzung **nach dem Tauri-Paket T4**. Auf die Lizenzklärung in **T5 warten nur M5 und M6**, weil erst sie fertige Programme weitergeben. Zum Stand siehe [Umsetzung](#umsetzung-in-paketen). |
 
 ## Empfehlung in Kürze
 
@@ -389,11 +389,10 @@ Plugins für Claude Code, Codex und Antigravity könnten zusätzlich eine Arbeit
 
 ## Umsetzung in Paketen
 
-T4 und das Aufräumen auf Schema 1 sind umgesetzt. Offen sind laut [Aufgabenpaketen](Aufgabenpakete.md) noch die native Abnahme, der Gesamtreview des Datenmodells, die manuelle Abnahme zu T4 und die Lizenzpflichten für die Weitergabe der Programme (T5). Empfehlung:
+T4 und das Aufräumen auf Schema 1 sind umgesetzt. Offen sind laut [Aufgabenpaketen](Aufgabenpakete.md) noch die native Abnahme, der Gesamtreview des Datenmodells, die manuelle Abnahme zu T4 und die Lizenzpflichten für die Weitergabe der Programme (T5). M1 bis M4 hängen nicht von T5 ab, M5 und M6 beginnen erst danach. Empfehlung:
 
 - M1 erst nach dem Gesamtreview beginnen, denn beide betreffen Löschungen, Folgen und Revisionsschutz im Kern.
 - M1 und die manuelle Abnahme der Oberfläche nicht gleichzeitig, denn M1 ändert deren Code.
-- M5 erst nach T5 abschließen, denn `.mcpb` gibt ein fertiges Programm weiter.
 
 | Paket | Inhalt | Fertig, wenn |
 | --- | --- | --- |

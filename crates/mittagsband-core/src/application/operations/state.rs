@@ -7,7 +7,7 @@ use crate::{
         new_id,
         periods::{check_period, scores_for},
     },
-    domain::{Course, Day, Offer, id_valid},
+    domain::{Course, Day, Offer, id_valid, is_storable},
     model::{
         self, Condition, Dataset, Participation, Period, Restriction, Student, StudentYear,
         normalize_home_group,
@@ -57,12 +57,21 @@ fn absent(what: &str, field: impl Into<String>, id: &str) -> OperationProblem {
 }
 
 /// A wish list as the last operation for this student and day set it.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(super) struct List {
     operation: usize,
     pub offers: Vec<String>,
-    /// Wishes that were usable until an operation left them out.
-    pub replaced: Vec<Wish>,
+    /// Offers that were usable wishes until an operation left them out.
+    pub replaced: HashSet<String>,
+}
+
+/// Kinds of records with provisional IDs. The same ID can exist once for each kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Kind {
+    Student,
+    Period,
+    Course,
+    Offer,
 }
 
 pub(super) type Lists = BTreeMap<(String, String), List>;
@@ -70,7 +79,8 @@ pub(super) type Lists = BTreeMap<(String, String), List>;
 #[derive(Clone)]
 struct State {
     input: Dataset,
-    created: BTreeMap<String, String>,
+    /// Kind and final ID for each provisional one.
+    created: BTreeMap<String, (Kind, String)>,
     lists: Lists,
     /// Students whose records an operation removed; deleted at the end if nothing is left.
     withdrawn_students: HashSet<String>,
@@ -97,7 +107,7 @@ pub(super) fn apply(
         withdrawn_courses: HashSet::new(),
     };
     let mut errors = vec![];
-    let mut failed = HashSet::new();
+    let mut failed = HashMap::new();
     for (index, operation) in operations.iter().enumerate() {
         ctx.check()?;
         // A failed operation must leave no trace, so that the next one is judged correctly.
@@ -115,7 +125,8 @@ pub(super) fn apply(
                 if let Problem::Here(problem) = problem {
                     errors.push(problem.located(index));
                 }
-                failed.extend(operation.reference().map(str::to_owned));
+                let reference = operation.reference();
+                failed.extend(reference.map(|(kind, id)| (id.to_owned(), kind)));
             }
         }
     }
@@ -160,7 +171,8 @@ struct Step<'a> {
     ctx: &'a Context,
     expected: &'a Snapshot,
     index: usize,
-    failed: &'a HashSet<String>,
+    /// Provisional IDs of failed operations.
+    failed: &'a HashMap<String, Kind>,
     state: State,
 }
 
@@ -186,12 +198,14 @@ impl Step<'_> {
         }
     }
 
-    /// Final ID for a provisional one; every other ID stands for itself.
-    fn id(&self, id: &str) -> Outcome<String> {
-        if self.failed.contains(id) {
-            return Err(Problem::Dependent);
+    /// Final ID for a provisional one; every other ID stands for itself. A provisional ID of
+    /// another kind stays as it is, so that no record is found.
+    fn id(&self, kind: Kind, id: &str) -> Outcome<String> {
+        match (self.state.created.get(id), self.failed.get(id)) {
+            (Some((known, id)), _) if *known == kind => Ok(id.clone()),
+            (None, Some(known)) if *known == kind => Err(Problem::Dependent),
+            _ => Ok(id.into()),
         }
-        Ok(self.state.created.get(id).map_or(id, |id| id).to_owned())
     }
 
     fn check_reference(&self, reference: &str) -> Outcome<()> {
@@ -205,7 +219,7 @@ impl Step<'_> {
             .chain(input.periods.iter().map(|p| &p.id))
             .chain(input.courses.iter().map(|c| &c.id))
             .chain(input.offers.iter().map(|o| &o.id));
-        if self.failed.contains(reference)
+        if self.failed.contains_key(reference)
             || self.state.created.contains_key(reference)
             || stored.any(|id| id == reference)
         {
@@ -216,8 +230,8 @@ impl Step<'_> {
         Ok(())
     }
 
-    fn assign(&mut self, reference: &str, id: String) {
-        self.state.created.insert(reference.into(), id);
+    fn assign(&mut self, kind: Kind, reference: &str, id: String) {
+        self.state.created.insert(reference.into(), (kind, id));
     }
 
     /// The working state as a base for drafts; only its input matters to them.
@@ -231,29 +245,29 @@ impl Step<'_> {
     }
 
     fn period(&self, id: &str) -> Outcome<&Period> {
-        let id = self.id(id)?;
+        let id = self.id(Kind::Period, id)?;
         let period = self.state.input.periods.iter().find(|p| p.id == id);
         Ok(period.ok_or_else(|| absent("Periode", "period_id", &id))?)
     }
 
     /// Position of the student.
     fn student(&self, id: &str) -> Outcome<usize> {
-        let id = self.id(id)?;
+        let id = self.id(Kind::Student, id)?;
         let position = self.state.input.students.iter().position(|s| s.id == id);
         Ok(position.ok_or_else(|| absent("Schüler", "student_id", &id))?)
     }
 
     fn course(&self, id: &str) -> Outcome<usize> {
-        let id = self.id(id)?;
+        let id = self.id(Kind::Course, id)?;
         let position = self.state.input.courses.iter().position(|c| c.id == id);
         Ok(position.ok_or_else(|| absent("Kurs", "course_id", &id))?)
     }
 
-    fn day(&self, period: &str, weekday: i64) -> Outcome<String> {
+    fn day(&self, period: &str, weekday: i64, field: &str) -> Outcome<String> {
         let mut days = self.state.input.days.iter();
         let day = days.find(|d| d.period_id == period && d.weekday == weekday);
         Ok(day
-            .ok_or_else(|| absent("Veranstaltungstag", "weekday", ""))?
+            .ok_or_else(|| absent("Veranstaltungstag", field, ""))?
             .id
             .clone())
     }
@@ -276,7 +290,7 @@ impl Step<'_> {
         let mut seen = HashSet::new();
         for (i, change) in o.students.iter().enumerate() {
             let at = |field: &str| format!("students[{i}].{field}");
-            let id = self.id(&change.student_id)?;
+            let id = self.id(Kind::Student, &change.student_id)?;
             let row = draft.rows_mut().iter_mut().find(|r| r.student_id() == id);
             let row = row.ok_or_else(|| {
                 absent("Schüler", at("student_id"), &id).hint(
@@ -328,7 +342,8 @@ impl Step<'_> {
                 }
                 problem => problem,
             })?;
-        let source = o.source_period_id.as_ref().map(|id| self.id(id));
+        let source = o.source_period_id.as_ref();
+        let source = source.map(|id| self.id(Kind::Period, id));
         let source = source.transpose()?;
         let base = self.draft_base();
         let mut draft = Service::draft_period_from(self.ctx, base, start_year, source.as_deref())?;
@@ -343,7 +358,7 @@ impl Step<'_> {
         check_period(self.ctx, &self.state.input, period)?;
         self.edit_offers(&mut draft, &o.offers)?;
         self.state.input = period_dataset(self.ctx, &draft)?;
-        self.assign(&o.reference, draft.period.id);
+        self.assign(Kind::Period, &o.reference, draft.period.id);
         Ok(())
     }
 
@@ -351,7 +366,7 @@ impl Step<'_> {
         let mut seen = HashSet::new();
         for (i, change) in changes.iter().enumerate() {
             let at = |field: &str| format!("offers[{i}].{field}");
-            let id = self.id(&change.source_offer_id)?;
+            let id = self.id(Kind::Offer, &change.source_offer_id)?;
             let mut offers = draft.offers_mut().iter_mut();
             let offer = offers.find(|o| o.source_offer_id() == id);
             let offer = offer.ok_or_else(|| absent("Kursangebot", at("source_offer_id"), &id))?;
@@ -456,7 +471,8 @@ impl Step<'_> {
             attributes: o.set_attributes.clone(),
         };
         required(&o.gender, "gender", "Bitte das Geschlecht angeben.")?;
-        self.assign(&o.reference, student.id.clone());
+        check_attributes(&o.set_attributes, "")?;
+        self.assign(Kind::Student, &o.reference, student.id.clone());
         self.state.input.students.push(student);
         Ok(())
     }
@@ -538,7 +554,7 @@ impl Step<'_> {
 
     fn set_participation(&mut self, o: &SetParticipation) -> Outcome<()> {
         let period = self.period(&o.period_id)?.clone();
-        let student = self.id(&o.student_id)?;
+        let student = self.id(Kind::Student, &o.student_id)?;
         let input = &mut self.state.input;
         let mut years = input.student_years.iter();
         if !years.any(|y| y.start_year == period.start_year && y.student_id == student) {
@@ -569,14 +585,14 @@ impl Step<'_> {
         let period = period.transpose()?.map(|p| p.id.clone());
         let mut days = vec![];
         if let Some(period) = &period {
+            check_weekdays(&o.weekdays)?;
             for weekday in &o.weekdays {
-                days.push(self.day(period, *weekday)?);
+                days.push(self.day(period, *weekday, "weekdays")?);
             }
             if days.is_empty() {
                 let message = "Bitte mindestens einen Tag wählen.";
                 return Err(invalid(message).at("weekdays").into());
             }
-            check_weekdays(&o.weekdays)?;
         } else if !o.weekdays.is_empty() || o.max_participants.is_some() {
             let message = "Tage und Plätze eines neuen Kurses brauchen eine Periode.";
             return Err(invalid(message).at("period_id").into());
@@ -613,7 +629,7 @@ impl Step<'_> {
         for day in days {
             self.add_offer(day, &id, String::new(), conditions.clone())?;
         }
-        self.assign(&o.reference, id);
+        self.assign(Kind::Course, &o.reference, id);
         Ok(())
     }
 
@@ -652,7 +668,7 @@ impl Step<'_> {
     }
 
     fn update_course(&mut self, o: &UpdateCourse) -> Outcome<()> {
-        let id = self.id(&o.course_id)?;
+        let id = self.id(Kind::Course, &o.course_id)?;
         let name = o.name.as_ref().map(|name| {
             let name = required(name, "name", "Bitte einen Namen eingeben.")?;
             if self.course_named(&name, Some(&id)).is_some() {
@@ -704,7 +720,7 @@ impl Step<'_> {
         let weekday = o.weekday.ok_or_else(|| missing("weekday"))?;
         let course = self.course(course)?;
         let course = self.state.input.courses[course].id.clone();
-        let day = self.day(&self.period(period)?.id, weekday)?;
+        let day = self.day(&self.period(period)?.id, weekday, "weekday")?;
         let edit = ConditionEdit {
             set: &o.conditions,
             remove: &o.remove_conditions,
@@ -715,12 +731,12 @@ impl Step<'_> {
         edit.apply(&mut conditions)?;
         let variant = o.variant.as_deref().unwrap_or("").trim().to_owned();
         let id = self.add_offer(day, &course, variant, conditions)?;
-        self.assign(reference, id);
+        self.assign(Kind::Offer, reference, id);
         Ok(())
     }
 
     fn update_offer(&mut self, o: &SetOffer, id: &str) -> Outcome<()> {
-        let id = self.id(id)?;
+        let id = self.id(Kind::Offer, id)?;
         let input = &self.state.input;
         let position = input.offers.iter().position(|o| o.id == id);
         let position = position.ok_or_else(|| absent("Kursangebot", "offer_id", &id))?;
@@ -728,18 +744,20 @@ impl Step<'_> {
         let day = input.days.iter().find(|d| d.id == offer.day_id);
         let period = day.map_or(String::new(), |d| d.period_id.clone());
         if let Some(course) = &o.course_id
-            && self.id(course)? != offer.course_id
+            && self.id(Kind::Course, course)? != offer.course_id
         {
             let message = "Der Kurs eines Angebots steht fest; für einen anderen Kurs ist ein neues Angebot nötig.";
             return Err(invalid(message).at("course_id").into());
         }
         if let Some(wanted) = &o.period_id
-            && self.id(wanted)? != period
+            && self.id(Kind::Period, wanted)? != period
         {
             let message = "Angebote können nur innerhalb ihrer Periode verschoben werden.";
             return Err(invalid(message).at("period_id").into());
         }
-        let weekday = o.weekday.map(|weekday| self.day(&period, weekday));
+        let weekday = o
+            .weekday
+            .map(|weekday| self.day(&period, weekday, "weekday"));
         let day = weekday.transpose()?.unwrap_or(offer.day_id);
         let edit = ConditionEdit {
             set: &o.conditions,
@@ -767,7 +785,7 @@ impl Step<'_> {
     }
 
     fn delete_offer(&mut self, o: &DeleteOffer) -> Outcome<()> {
-        let id = self.id(&o.offer_id)?;
+        let id = self.id(Kind::Offer, &o.offer_id)?;
         let input = &mut self.state.input;
         if !input.offers.iter().any(|o| o.id == id) {
             return Err(absent("Kursangebot", "offer_id", &id).into());
@@ -780,8 +798,8 @@ impl Step<'_> {
         let period = self.period(&o.period_id)?.id.clone();
         let position = self.student(&o.student_id)?;
         let student = self.state.input.students[position].id.clone();
-        let day = self.day(&period, o.weekday)?;
-        let offers = o.offer_ids.iter().map(|id| self.id(id));
+        let day = self.day(&period, o.weekday, "weekday")?;
+        let offers = o.offer_ids.iter().map(|id| self.id(Kind::Offer, id));
         let offers = offers.collect::<Outcome<Vec<_>>>()?;
         let input = &self.state.input;
         let rules = WishRules::new(input);
@@ -805,11 +823,18 @@ impl Step<'_> {
             wishes.push(wish);
         }
         let here = |w: &Wish| w.student_id == student && w.day_id == day;
-        let current = input.wishes.iter().filter(|w| here(w));
-        // A wish that an earlier operation made unusable is lost in any case.
-        let replaced =
-            current.filter(|w| !offers.contains(&w.offer_id) && rules.reason(w).is_empty());
-        let replaced: Vec<_> = replaced.cloned().collect();
+        let key = (student.clone(), day.clone());
+        let previous = self.state.lists.get(&key);
+        let mut replaced = previous.map_or(HashSet::new(), |list| list.replaced.clone());
+        for wish in input.wishes.iter().filter(|w| here(w)) {
+            // A wish that an earlier operation made unusable is lost in any case.
+            if rules.reason(wish).is_empty() {
+                replaced.insert(wish.offer_id.clone());
+            } else {
+                replaced.remove(&wish.offer_id);
+            }
+        }
+        replaced.retain(|offer| !offers.contains(offer));
         let list = List {
             operation: self.index,
             offers,
@@ -817,11 +842,7 @@ impl Step<'_> {
         };
         self.state.input.wishes.retain(|w| !here(w));
         self.state.input.wishes.extend(wishes);
-        let lists = &mut self.state.lists;
-        let previous = lists.insert((student.clone(), day.clone()), list);
-        if let (Some(previous), Some(list)) = (previous, lists.get_mut(&(student, day))) {
-            list.replaced.extend(previous.replaced);
-        }
+        self.state.lists.insert(key, list);
         Ok(())
     }
 
@@ -860,12 +881,14 @@ impl State {
             lists,
             ..
         } = self;
-        let kept: HashSet<_> = (input.students.iter().map(|s| &s.id))
-            .chain(input.periods.iter().map(|p| &p.id))
-            .chain(input.courses.iter().map(|c| &c.id))
-            .chain(input.offers.iter().map(|o| &o.id))
-            .collect();
-        created.retain(|_, id| kept.contains(id));
+        created.retain(|_, (kind, id)| match kind {
+            Kind::Student => input.students.iter().any(|s| s.id == *id),
+            Kind::Period => input.periods.iter().any(|p| p.id == *id),
+            Kind::Course => input.courses.iter().any(|c| c.id == *id),
+            Kind::Offer => input.offers.iter().any(|o| o.id == *id),
+        });
+        let created = created.into_iter().map(|(name, (_, id))| (name, id));
+        let created = created.collect();
         Applied {
             input,
             created,
@@ -923,11 +946,30 @@ fn edit_attributes(
             return Err(absent(&format!("Merkmal {name:?}"), field, "").into());
         }
     }
+    check_attributes(set, prefix)?;
     attributes.extend(set.clone());
     Ok(())
 }
 
+fn check_attributes(set: &Attributes, prefix: &str) -> Outcome<()> {
+    match set.iter().find(|(_, value)| !is_storable(value)) {
+        Some((name, _)) => {
+            let message = format!("Merkmal {name:?} ist zu tief verschachtelt.");
+            Err(invalid(&message)
+                .at(format!("{prefix}set_attributes"))
+                .into())
+        }
+        None => Ok(()),
+    }
+}
+
 fn check_condition(condition: &Condition, field: String) -> Outcome<()> {
+    if let Condition::Attribute { attribute, value } = condition
+        && !is_storable(value)
+    {
+        let message = format!("Merkmal {attribute:?} ist zu tief verschachtelt.");
+        return Err(invalid(&message).at(field).into());
+    }
     match model::condition_issue(condition) {
         Some(issue) => Err(invalid(issue).at(field).into()),
         None => Ok(()),

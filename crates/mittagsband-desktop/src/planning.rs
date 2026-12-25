@@ -145,7 +145,7 @@ impl App {
                 }
                 .into(),
                 None => application::CreateCourse {
-                    reference: "new:kurs".into(),
+                    reference: provisional_id()?,
                     name,
                     leader,
                     period_id: Some(input.period.clone()),
@@ -194,6 +194,15 @@ impl App {
             Ok(vec![operation.into()])
         })
     }
+}
+
+/// Kennungen aus einem Import dürfen beliebig lauten, daher keine festen Namen.
+pub fn provisional_id() -> Result<String> {
+    Ok(format!(
+        "{}{}",
+        application::PROVISIONAL,
+        application::new_id()?
+    ))
 }
 
 /// Der Kern nennt Felder seiner Operationen, die Oberfläche zeigt Fehler an denen ihres Formulars.
@@ -272,7 +281,7 @@ fn new_period(ctx: &Context, old: &Arc<Snapshot>, input: &PeriodInput) -> Result
         ..Default::default()
     });
     let operation = application::CreatePeriod {
-        reference: "new:periode".into(),
+        reference: provisional_id()?,
         name: input.name.clone(),
         start: input.start.clone(),
         end: input.end.clone(),
@@ -312,7 +321,7 @@ fn set_offer(old: &Dataset, input: &OfferInput) -> Result<application::SetOffer>
     };
     let Some(id) = &input.id else {
         return Ok(application::SetOffer {
-            reference: Some("new:angebot".into()),
+            reference: Some(provisional_id()?),
             course_id: Some(input.course.clone()),
             period_id: Some(input.period.clone()),
             weekday: Some(input.day),

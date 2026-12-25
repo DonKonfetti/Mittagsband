@@ -1,5 +1,9 @@
 //! Adapter zwischen Oberfläche und Anwendungskern. Alle Regeln prüft der Kern.
-use crate::{demo, logging, planning::form_error, view};
+use crate::{
+    demo, logging,
+    planning::{form_error, provisional_id},
+    view,
+};
 use anyhow::Result;
 use mittagsband_core::{
     application::{self, AttributeChanges, Current, Error, Operation, Service},
@@ -496,6 +500,7 @@ fn student_operations(old: &Dataset, input: &StudentInput) -> Result<Vec<Operati
     };
     let (first_name, last_name) = (input.first.clone(), input.last.clone());
     let gender = input.gender.clone();
+    let reference = provisional_id()?;
     let (id, student): (_, Operation) = match &input.id {
         Some(id) => (
             id.clone(),
@@ -509,9 +514,9 @@ fn student_operations(old: &Dataset, input: &StudentInput) -> Result<Vec<Operati
             .into(),
         ),
         None => (
-            "new:schüler".into(),
+            reference.clone(),
             application::CreateStudent {
-                reference: "new:schüler".into(),
+                reference,
                 first_name,
                 last_name,
                 gender,

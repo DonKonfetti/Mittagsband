@@ -110,17 +110,17 @@ Namen und Felder sind englisch, Beschreibungen und Meldungen deutsch. Die Client
 
 - Die Operationen wirken nacheinander und werden **ganz oder gar nicht** gespeichert.
 - `base_revision` ist Pflicht. Ist der Stand veraltet, kommt `conflict` mit der aktuellen Revision.
-- Neue Datensätze erhalten eine vorläufige Kennung wie `"new:basketball"`. Nur spätere Operationen desselben Plans dürfen darauf verweisen; doppelte und unbekannte Kennungen sind Fehler. Die Übernahme liefert die endgültigen Kennungen und die neue Revision.
+- Neue Datensätze erhalten eine vorläufige Kennung wie `"new:basketball"`. Nur spätere Operationen desselben Plans dürfen darauf verweisen; doppelte und unbekannte Kennungen sind Fehler. Eine Kennung gilt nur für die Art des Datensatzes, den sie bezeichnet. Die Übernahme liefert die endgültigen Kennungen und die neue Revision.
 - Ein fehlendes Feld bleibt unverändert. Merkmale werden mit `set_attributes` und `remove_attributes` geändert, weil `null` ein gültiger Merkmalswert ist.
 - Der Kurs eines vorhandenen Angebots ist unveränderlich; für einen anderen Kurs braucht es ein neues Angebot.
 - `set_offer` ersetzt nur genannte Bedingungsarten; `remove_conditions` entfernt Platzzahl, Klassen oder Geschlechter, `remove_attribute_conditions` einzelne Merkmale. Alle übrigen bleiben erhalten und stehen in der Antwort.
-- Eine geänderte Wunschliste ist kein Datenverlust, eine **geleerte** schon. Ebenso Wünsche, die als Nebenfolge wegfallen, etwa durch eine neue Klassenbeschränkung. Unzulässige neue Wünsche sind immer ein Fehler.
+- Eine geänderte Wunschliste ist kein Datenverlust, eine **geleerte** schon. Ebenso Wünsche, die als Nebenfolge wegfallen, etwa durch eine neue Klassenbeschränkung. Ändert ein Plan eine Liste mehrfach, zählt der letzte Grund, aus dem ein Wunsch entfiel. Unzulässige neue Wünsche sind immer ein Fehler.
 - Entfernt `update_period` einen Tag, entfallen dessen Angebote mit ihren Wünschen, wenn derselbe Plan sie nicht vorher verschiebt. Das ist Datenverlust.
 - Schüler, die danach nirgends mehr vorkommen, werden wie in der Oberfläche gelöscht und als Verlust gezählt. Dasselbe gilt für Kurse, die `remove_course_from_period` entfernt und die niemand mehr anbietet. Entschieden wird erst nach der letzten Operation, daher zählt deren Reihenfolge dabei nicht.
 - `create_course` kann mit `period_id`, `weekdays` und `max_participants` gleich die ersten Angebote anlegen. Gibt es den Kurs schon in einer anderen Periode, wird er dort nur zusätzlich angeboten; die vorläufige Kennung steht dann für den vorhandenen Kurs.
 - Eine Wunschliste muss auch nach allen späteren Operationen noch gelten. Sonst wird sie als Fehler gemeldet.
 - Bedingungen stehen hier in Kurzform. Der Kern übersetzt sie in das [Dateiformat](Datenformat.md#planungsdaten).
-- Fehler nennen `operation_index`, Feld, Code und Korrekturhinweis. Alle fehlerhaften Operationen werden gemeinsam gemeldet, nicht aber Folgefehler durch die Kennung einer fehlgeschlagenen. Verletzt erst der Gesamtstand eine Regel, nennt der Fehler keine Operation.
+- Fehler nennen `operation_index`, Feld, Code und Korrekturhinweis. Das Feld ist ein Pfad wie `students[1].grade`. Alle fehlerhaften Operationen werden gemeinsam gemeldet, nicht aber Folgefehler durch die Kennung einer fehlgeschlagenen. Verletzt erst der Gesamtstand eine Regel, nennt der Fehler keine Operation.
 - Höchstens 500 Operationen je Plan. Größere Mengen gehen in mehrere Pläne oder über `prepare_import`.
 
 Beispiel für einen Bestand mit einer Verteilung in Periode `p1`. Angebot `o7` findet dort montags statt, `s1` nimmt teil und besucht Klasse 5:

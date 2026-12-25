@@ -358,12 +358,20 @@ impl Operation {
         })?;
         let name = fields.remove("op");
         let name = name.as_ref().and_then(JsonValue::as_str).unwrap_or("");
-        match Self::decode(name, &JsonValue::Object(fields)) {
+        let fields = JsonValue::Object(fields);
+        match Self::decode(name, &fields) {
             Some(Ok(operation)) => Ok(operation),
-            Some(Err(cause)) => {
+            Some(Err(_)) => {
                 let message =
                     "Felder der Operation fehlen, sind unbekannt oder haben den falschen Typ.";
-                Err(OperationProblem::new("invalid", message).hint(cause.to_string()))
+                let mut problem = OperationProblem::new("invalid", message);
+                let read = |fields: &JsonValue| match Self::decode(name, fields) {
+                    Some(Err(cause)) => Some(cause_text(&cause)),
+                    _ => None,
+                };
+                let (field, cause) = unreadable_field(&fields, &read);
+                problem.error.field = Some(field).filter(|field| !field.is_empty());
+                Err(problem.hint(cause))
             }
             None => Err(OperationProblem {
                 hint: Some(format!("Möglich sind: {}.", Self::NAMES.join(", "))),
@@ -373,15 +381,71 @@ impl Operation {
     }
 
     /// The provisional ID this operation assigns.
-    fn reference(&self) -> Option<&str> {
-        match self {
-            Self::CreatePeriod(o) => Some(&o.reference),
-            Self::CreateStudent(o) => Some(&o.reference),
-            Self::CreateCourse(o) => Some(&o.reference),
-            Self::SetOffer(o) => o.reference.as_deref(),
-            _ => None,
-        }
+    fn reference(&self) -> Option<(state::Kind, &str)> {
+        let (kind, reference) = match self {
+            Self::CreatePeriod(o) => (state::Kind::Period, &o.reference),
+            Self::CreateStudent(o) => (state::Kind::Student, &o.reference),
+            Self::CreateCourse(o) => (state::Kind::Course, &o.reference),
+            Self::SetOffer(o) => (state::Kind::Offer, o.reference.as_ref()?),
+            _ => return None,
+        };
+        Some((kind, reference))
     }
+}
+
+/// How serde reports a missing field; its name follows.
+const MISSING: &str = "missing field `";
+
+/// Without the position in the text, which the caller does not know.
+fn cause_text(cause: &anyhow::Error) -> String {
+    let text = cause.to_string();
+    text.split(" at line ").next().unwrap_or("").into()
+}
+
+/// Path and cause of the first value that cannot be read. serde does not name the path; it
+/// follows from which part alone causes an error.
+fn unreadable_field(
+    value: &JsonValue,
+    read: &dyn Fn(&JsonValue) -> Option<String>,
+) -> (String, String) {
+    let join = |name: &str, (rest, cause): (String, String)| match rest.as_str() {
+        "" => (name.into(), cause),
+        rest if rest.starts_with('[') => (format!("{name}{rest}"), cause),
+        rest => (format!("{name}.{rest}"), cause),
+    };
+    match value {
+        JsonValue::Object(fields) => {
+            for (name, value) in fields {
+                let only = |value: &JsonValue| {
+                    read(&JsonValue::Object([(name.clone(), value.clone())].into()))
+                };
+                let blank = match value {
+                    JsonValue::Array(_) => JsonValue::Array(vec![]),
+                    JsonValue::Object(_) => JsonValue::Object(BTreeMap::new()),
+                    value => value.clone(),
+                };
+                // Alone, a field can lack its neighbours. That is not its own mistake.
+                let blank = only(&blank).filter(|cause| cause.starts_with(MISSING));
+                let read =
+                    |value: &JsonValue| only(value).filter(|cause| Some(cause) != blank.as_ref());
+                if read(value).is_some() {
+                    return join(name, unreadable_field(value, &read));
+                }
+            }
+        }
+        JsonValue::Array(values) if read(&JsonValue::Array(vec![])).is_none() => {
+            let only = |value: &JsonValue| read(&JsonValue::Array(vec![value.clone()]));
+            let position = values.iter().position(|value| only(value).is_some());
+            if let Some(i) = position {
+                return join(&format!("[{i}]"), unreadable_field(&values[i], &only));
+            }
+        }
+        _ => {}
+    }
+    let cause = read(value).unwrap_or_default();
+    let missing = cause.strip_prefix(MISSING);
+    let field = missing.and_then(|text| text.split('`').next());
+    (field.unwrap_or("").into(), cause)
 }
 
 /// Read a JSON list of operations. Every unreadable one is reported with its position.
@@ -513,7 +577,7 @@ impl std::error::Error for OperationErrors {}
 pub struct OperationReview {
     review: Review,
     created: BTreeMap<String, String>,
-    replaced: Vec<Wish>,
+    lists: state::Lists,
 }
 
 impl OperationReview {
@@ -530,11 +594,12 @@ impl OperationReview {
     /// Wishes that an explicitly set list replaces are no loss, unless that list is empty.
     pub fn losses(&self) -> Losses {
         let mut losses = self.review.effects().losses();
-        let removed = &self.review.effects().removed_wishes;
-        losses.wishes = removed
-            .iter()
-            .filter(|w| !self.replaced.contains(w))
-            .count();
+        let replaced = |wish: &&Wish| {
+            let list = (self.lists).get(&(wish.student_id.clone(), wish.day_id.clone()));
+            list.is_some_and(|l| !l.offers.is_empty() && l.replaced.contains(&wish.offer_id))
+        };
+        let removed = self.review.effects().removed_wishes.iter();
+        losses.wishes -= removed.filter(replaced).count();
         losses
     }
 }
@@ -552,12 +617,10 @@ impl Service {
         let outcome = state::apply(ctx, expected, operations)?;
         let review = self.prepare_change(ctx, expected, outcome.input)?;
         state::check_lists(&outcome.lists, &review)?;
-        let replaced = outcome.lists.into_values();
-        let replaced = replaced.filter(|list| !list.offers.is_empty());
         Ok(OperationReview {
             review,
             created: outcome.created,
-            replaced: replaced.flat_map(|list| list.replaced).collect(),
+            lists: outcome.lists,
         })
     }
 }

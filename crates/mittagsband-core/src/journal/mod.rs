@@ -325,7 +325,7 @@ fn cause(error: &(dyn std::error::Error + 'static)) -> Option<String> {
         return Some(format!("Kern {}", e.code));
     }
     if let Some(e) = error.downcast_ref::<application::OperationErrors>() {
-        // Die Felder fehlen hier: Sie sind zwar fest, helfen ohne die Eingaben aber nicht weiter.
+        // Ohne das Feld: Bei unbekannten Feldern stammt sein Name aus der Eingabe.
         let first = e.first();
         let (index, code, count) = (first.operation_index, &first.error.code, e.iter().count());
         return Some(format!("Operation {index} {code}, insgesamt {count}"));

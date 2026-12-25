@@ -4,7 +4,7 @@ use crate::{
         describe, revision,
         tests::{Exact, setup},
     },
-    domain::Offer,
+    domain::{Course, Offer},
     json_value,
     model::{Condition, Dataset, Student, StudentYear},
 };
@@ -201,11 +201,11 @@ fn every_operation_is_read_and_unreadable_ones_are_reported_together() {
     let errors = error.downcast_ref::<OperationErrors>().unwrap();
     let places: Vec<_> = errors.iter().map(place).collect();
     let expected = [
-        at(1, "", "invalid"),
-        at(2, "", "invalid"),
-        at(3, "", "invalid"),
-        at(4, "", "invalid"),
-        at(5, "", "invalid"),
+        at(1, "period_id", "invalid"),
+        at(2, "extra", "invalid"),
+        at(3, "name", "invalid"),
+        at(4, "conditions.grades", "invalid"),
+        at(5, "weekday", "invalid"),
         at(6, "op", "invalid"),
         at(7, "op", "invalid"),
         at(8, "", "invalid"),
@@ -911,8 +911,13 @@ fn known_course_is_offered_again_instead_of_created_twice() {
             "invalid",
         ),
         (
+            json_value!({"name": "Neu", "period_id": "p1", "weekdays": [8]}),
+            "weekdays",
+            "invalid",
+        ),
+        (
             json_value!({"name": "Neu", "period_id": "p1", "weekdays": [6]}),
-            "weekday",
+            "weekdays",
             "not_found",
         ),
         (
@@ -1091,4 +1096,187 @@ fn errors_are_serialized_with_position_field_code_and_hint() {
     );
     assert!(json[0]["message"].as_str().is_some() && json[0]["hint"].as_str().is_some());
     assert!(error.to_string().starts_with("operations[0].offer_ids: "));
+}
+
+#[test]
+fn unreadable_values_are_named_with_their_path() {
+    for (operation, field, cause) in [
+        (
+            json_value!({"op": "set_offer", "offer_id": "o1", "conditions": {"genders": ["x"], "grades": [1, false]}}),
+            "conditions.grades[1]",
+            "boolean",
+        ),
+        (
+            json_value!({"op": "set_offer", "offer_id": "o1", "conditions": {"attributes": 1}}),
+            "conditions.attributes",
+            "JSON-Objekt",
+        ),
+        (
+            json_value!({"op": "create_school_year", "start_year": 2027, "students": [{"student_id": "s1"}, {"grade": 1}]}),
+            "students[1].student_id",
+            "missing",
+        ),
+        (
+            json_value!({"op": "create_school_year", "start_year": 99999}),
+            "start_year",
+            "99999",
+        ),
+        (
+            json_value!({"op": "set_offer", "offer_id": "o1", "remove_conditions": ["grades", "attributes"]}),
+            "remove_conditions[1]",
+            "attributes",
+        ),
+        // An optional value of the right type does not hide a missing one.
+        (
+            json_value!({"op": "create_student", "ref": "new:a", "first_name": "A", "gender": "male"}),
+            "last_name",
+            "missing",
+        ),
+    ] {
+        let error = decode_operations(&JsonValue::Array(vec![operation.clone()])).unwrap_err();
+        let error = error.downcast_ref::<OperationErrors>().unwrap().first();
+        assert_eq!(place(error), at(0, field, "invalid"), "{operation}");
+        let hint = error.hint.as_ref().unwrap();
+        assert!(hint.contains(cause) && !hint.contains("column"), "{hint}");
+    }
+}
+
+#[test]
+fn provisional_id_only_stands_for_its_own_kind() {
+    let mut plan = Plan::new();
+    // Course and student share an ID, which imports allow.
+    plan.edit(|input| {
+        input.courses.push(Course {
+            id: "s1".into(),
+            name: "Schach".into(),
+            leader: String::new(),
+        });
+    });
+    let course = json_value!({"op": "create_course", "ref": "new:c", "name": "Schach", "period_id": "p1", "weekdays": [2]});
+    for (operation, field) in [
+        (
+            json_value!({"op": "update_student", "student_id": "new:c", "first_name": "Falsch"}),
+            "student_id",
+        ),
+        (
+            json_value!({"op": "delete_period", "period_id": "new:c"}),
+            "period_id",
+        ),
+        (
+            json_value!({"op": "delete_offer", "offer_id": "new:c"}),
+            "offer_id",
+        ),
+        (
+            json_value!({"op": "set_participation", "student_id": "new:c", "period_id": "p1", "participates": true}),
+            "student_id",
+        ),
+    ] {
+        let errors = plan.errors(json_value!([course, operation]));
+        assert_eq!(errors, [at(1, field, "not_found")], "{operation}");
+    }
+    let result = plan.save(json_value!([course]));
+    assert_eq!(result.created()["new:c"], "s1");
+    // A failed one of another kind is no reason to stay silent either.
+    let errors = plan.errors(json_value!([
+        {"op": "create_course", "ref": "new:x", "name": ""},
+        {"op": "update_student", "student_id": "new:x"},
+        {"op": "update_course", "course_id": "new:x"},
+    ]));
+    assert_eq!(
+        errors,
+        [at(0, "name", "invalid"), at(1, "student_id", "not_found")]
+    );
+}
+
+#[test]
+fn repeated_reference_does_not_hide_errors_of_the_first_one() {
+    let plan = Plan::new();
+    let errors = plan.errors(json_value!([
+        {"op": "create_course", "ref": "new:c", "name": "A"},
+        {"op": "create_course", "ref": "new:c", "name": "B"},
+        {"op": "update_course", "course_id": "new:c", "name": ""},
+    ]));
+    assert_eq!(errors, [at(1, "ref", "invalid"), at(2, "name", "invalid")]);
+}
+
+#[test]
+fn the_last_reason_decides_whether_a_wish_is_lost() {
+    let mut plan = Plan::new();
+    let result = plan.save(json_value!([
+        {"op": "create_course", "ref": "new:c", "name": "Schach"},
+        {"op": "set_offer", "ref": "new:o", "course_id": "new:c", "period_id": "p1", "weekday": 2},
+        {"op": "set_wishes", "student_id": "s1", "period_id": "p1", "weekday": 2, "offer_ids": ["o1", "new:o"]}
+    ]));
+    let other = result.created()["new:o"].clone();
+    let wishes = |offers: &[&str]| json_value!({"op": "set_wishes", "student_id": "s1", "period_id": "p1", "weekday": 2, "offer_ids": offers});
+    let lost = |operations| plan.prepare(operations).unwrap().losses().wishes;
+    let exclude = json_value!({"op": "set_offer", "offer_id": "o1", "conditions": {"grades": [9]}});
+    let part = |participates: bool| json_value!({"op": "set_participation", "student_id": "s1", "period_id": "p1", "participates": participates});
+    // Replaced, wanted again and then made unusable.
+    let operations = json_value!([
+        wishes(&[&other]),
+        wishes(&["o1"]),
+        exclude,
+        wishes(&[&other])
+    ]);
+    assert_eq!(lost(operations), 1);
+    let operations = json_value!([
+        wishes(&[&other]),
+        wishes(&["o1"]),
+        part(false),
+        part(true),
+        wishes(&[&other])
+    ]);
+    assert_eq!(lost(operations), 1);
+    // Only left out; the order before does not matter.
+    let operations = json_value!([wishes(&[&other, "o1"]), wishes(&[&other])]);
+    assert_eq!(lost(operations), 0);
+    let operations = json_value!([wishes(&[&other]), exclude]);
+    assert_eq!(lost(operations), 0);
+}
+
+#[test]
+fn values_the_database_cannot_store_are_rejected_before_saving() {
+    let mut plan = Plan::new();
+    let nested = |depth: usize| {
+        let text = format!("{}{}", "[".repeat(depth), "]".repeat(depth));
+        json_value!({"tief": crate::domain::parse_json_value(&text).unwrap()})
+    };
+    plan.save(json_value!([
+        {"op": "update_student", "student_id": "s1", "set_attributes": nested(1000)},
+        {"op": "set_offer", "offer_id": "o1", "conditions": {"attributes": nested(1000)}},
+    ]));
+    let deep = nested(1001);
+    for (operation, field) in [
+        (
+            json_value!({"op": "update_student", "student_id": "s1", "set_attributes": deep}),
+            "set_attributes",
+        ),
+        (
+            json_value!({"op": "set_student_year", "student_id": "s1", "start_year": 2026, "set_attributes": deep}),
+            "set_attributes",
+        ),
+        (
+            json_value!({"op": "create_student", "ref": "new:a", "first_name": "A", "last_name": "B", "gender": "male", "set_attributes": deep}),
+            "set_attributes",
+        ),
+        (
+            json_value!({"op": "set_offer", "offer_id": "o1", "conditions": {"attributes": deep}}),
+            "conditions.attributes",
+        ),
+        (
+            json_value!({"op": "create_school_year", "start_year": 2027, "source_year": 2026,
+            "students": [{"student_id": "s1", "set_attributes": deep}]}),
+            "students[0].set_attributes",
+        ),
+    ] {
+        assert_eq!(plan.error(operation), is(field, "invalid"));
+    }
+    // The same limit applies to every other change, such as an import.
+    let mut input = plan.now.input.clone();
+    input.students[0].attributes = deep.as_object().unwrap().clone();
+    let error = plan
+        .app
+        .prepare_change(&Context::background(), &plan.now, input);
+    assert_eq!(describe(&error.unwrap_err()).code, "invalid");
 }

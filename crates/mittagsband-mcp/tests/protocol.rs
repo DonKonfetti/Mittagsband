@@ -8,7 +8,13 @@ use mittagsband_core::{
     store::{self, Snapshot},
 };
 use serde_json::{Value, json};
-use std::{fs, path::Path, process::Command};
+use std::{
+    fs,
+    io::Write,
+    path::Path,
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
 
 const VERSIONS: [&str; 2] = ["2025-11-25", "2026-07-28"];
 
@@ -224,6 +230,55 @@ fn the_end_of_the_connection_ends_a_running_call() {
     // Ohne Antwort an einen Agenten, der nicht mehr zuhört, und ohne hängenden Prozess.
     client.abandon();
     drop(lock);
+}
+
+/// Ein Agent kann stdin schließen, stdout offen lassen und nichts mehr lesen.
+/// `rmcp` wartet dann fünf Sekunden auf die Antworten, das Programm danach noch zwei.
+#[test]
+fn unread_answers_do_not_keep_the_server_alive() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mittagsband-mcp"))
+        .arg("--data-dir")
+        .arg(directory.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let start = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
+        "protocolVersion": VERSIONS[0], "capabilities": {},
+        "clientInfo": {"name": "test", "version": "1"},
+    }});
+    writeln!(stdin, "{start}").unwrap();
+    writeln!(
+        stdin,
+        "{}",
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"})
+    )
+    .unwrap();
+    // Zusammen mehr, als eine Pipe auf irgendeiner Plattform aufnimmt.
+    for id in 1..=100 {
+        let request = json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": {"name": "get_guide", "arguments": {"topic": "results"}}});
+        writeln!(stdin, "{request}").unwrap();
+    }
+    drop(stdin);
+    let end = Instant::now() + Duration::from_secs(40);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break Some(status);
+        }
+        if Instant::now() > end {
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    if status.is_none() {
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+    assert!(status.is_some_and(|s| s.success()), "{status:?}");
 }
 
 /// Namen, Gruppen, Merkmale und Eingaben erscheinen nur in Antworten, die danach fragen.

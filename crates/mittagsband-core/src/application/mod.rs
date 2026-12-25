@@ -230,7 +230,8 @@ impl Service {
     fn read_only(&self, ctx: &Context) -> Result<Snapshot> {
         let path = self.stored()?.ok_or_else(not_initialized)?;
         // Even a reader makes SQLite create companion files in this mode. Under Windows they would
-        // get the access rights of the directory instead of those of the database.
+        // get the access rights of the directory instead of those of the database. A program that
+        // changes the mode right after this check has already created them itself.
         if cfg!(windows) && crate::store::uses_wal(&path)? {
             return Err(Error::new(
                 "database_wal_mode",

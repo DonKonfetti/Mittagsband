@@ -1443,7 +1443,15 @@ fn a_database_in_wal_mode_is_refused_until_the_program_has_opened_it() {
     let before = count();
     assert_eq!(problem(app.reader(&context())).0, "database_wal_mode");
     assert_eq!(problem(app.overview(&context())).0, "database_wal_mode");
+    // SQLite ignores what writing would require.
+    let mut file = fs::read(&path).unwrap();
+    assert_eq!(file[18..20], [2, 2]);
+    file[18] = 1;
+    fs::write(&path, &file).unwrap();
+    assert_eq!(problem(app.reader(&context())).0, "database_wal_mode");
     assert_eq!(count(), before);
+    file[18] = 2;
+    fs::write(&path, &file).unwrap();
     app.snapshot(&context()).unwrap();
     app.reader(&context()).unwrap();
 }
@@ -1459,6 +1467,12 @@ fn a_database_in_wal_mode_is_readable_and_stays_private() {
     writer.pragma_update(None, "journal_mode", "WAL").unwrap();
     drop(writer);
     assert!(store::uses_wal(&path).unwrap());
+    let mut mixed = fs::read(&path).unwrap();
+    mixed[18] = 1;
+    let copy = directory.path().join("kopie");
+    fs::write(&copy, mixed).unwrap();
+    assert!(store::uses_wal(&copy).unwrap());
+    fs::remove_file(copy).unwrap();
     let before = fs::read(&path).unwrap();
     app.reader(&context()).unwrap();
     assert!(fs::read(&path).unwrap() == before);

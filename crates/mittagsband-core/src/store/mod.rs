@@ -399,12 +399,13 @@ pub(crate) fn is_damage(error: &rusqlite::Error) -> bool {
 }
 
 /// Whether the file header asks for a write-ahead log. Mittagsband never sets this mode itself.
+/// Like SQLite, this only looks at the version required for reading.
 pub(crate) fn uses_wal(path: &Path) -> std::io::Result<bool> {
     let mut header = vec![];
     std::fs::File::open(path)?
         .take(20)
         .read_to_end(&mut header)?;
-    Ok(header.get(18..) == Some(&[2, 2]))
+    Ok(header.get(19) == Some(&2))
 }
 
 fn needs_recovery(error: &anyhow::Error) -> bool {

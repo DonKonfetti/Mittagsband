@@ -88,7 +88,7 @@ impl Plans {
         let open = self.open();
         let found = open.iter().find(|known| known.id == id).ok_or_else(|| {
             let message = format!(
-                "Dieser Plan ist nicht bekannt. Ein Plan gilt {} Minuten und nur bis zum Neustart des Servers; es gibt höchstens {LIMIT} zugleich. Es wurde nichts gespeichert.",
+                "Dieser Plan ist nicht bekannt. Ein Plan gilt {} Minuten und nur bis zum Neustart des Servers; es gibt höchstens {LIMIT} zugleich. Dieser Aufruf hat nichts gespeichert.",
                 self.lifetime.as_secs().div_ceil(60)
             );
             Error::new("plan_unknown", &message).at("plan_id")

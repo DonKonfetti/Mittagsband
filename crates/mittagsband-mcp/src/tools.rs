@@ -143,7 +143,9 @@ struct Preview<'a> {
     plan_id: &'a str,
     expires_in_seconds: u64,
     /// Werkzeug, das diesen Plan speichert.
-    requires: &'static str,
+    /// Fehlt, wenn es nichts zu speichern gibt.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    requires: Option<&'static str>,
     summary: &'a str,
     losses: Losses,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -290,7 +292,7 @@ pub const TOOLS: [Entry; 16] = [
         name: "prepare_restore",
         title: "Sicherung prüfen",
         access: Access::Read,
-        description: "Prüft eine vollständige Sicherung, die die ganze Planung ersetzen soll, und vergleicht den Umfang vorher und nachher, speichert aber nichts. Auch ohne vorhandene Planung und bei einer beschädigten möglich.",
+        description: "Prüft eine vollständige Sicherung, die die ganze Planung ersetzen soll, speichert aber nichts. replacement vergleicht den Umfang vorher und nachher, items nennt jede Änderung gegenüber der jetzigen Planung. Auch ohne vorhandene Planung und bei einer beschädigten möglich.",
         schema: schema::of::<RestoreRequest>,
         answer: |desk, ctx, input| {
             let request: RestoreRequest = arguments(input)?;
@@ -369,7 +371,8 @@ pub const TOOLS: [Entry; 16] = [
 ];
 
 fn preview(desk: &Desk, plan: Plan) -> Result<String> {
-    if plan.is_unchanged() {
+    // Nicht übernommene Wünsche gehören auch dann in die Antwort, wenn sonst nichts zu tun ist.
+    if plan.is_unchanged() && plan.counts().is_empty() {
         return json(&serde_json::json!({"status": "unchanged", "summary": plan.summary()}));
     }
     let (plan_id, plan) = desk.plans.add(plan)?;
@@ -384,19 +387,28 @@ fn preview(desk: &Desk, plan: Plan) -> Result<String> {
 
 fn show(query: &PlanQuery, plan: &Plan, left: u64) -> Result<String> {
     let page = plan.consequences(query.effect, query.cursor.as_deref(), query.limit)?;
-    let (requires, next_step) = if plan.is_destructive() {
+    let (requires, next_step) = if plan.is_unchanged() {
         (
-            "apply_destructive_plan",
+            None,
+            "Es gibt nichts zu speichern. Nenne dem Benutzer die Folgen, vor allem abgelehnte Wünsche und ihren Grund.",
+        )
+    } else if plan.is_destructive() {
+        (
+            Some("apply_destructive_plan"),
             "Noch nichts gespeichert. Nenne dem Benutzer, was verloren geht, und frage ihn, bevor du speicherst.",
         )
     } else {
         (
-            "apply_plan",
+            Some("apply_plan"),
             "Noch nichts gespeichert. Nenne dem Benutzer die Folgen und speichere, wenn er zustimmt. Hat er genau diese Änderungen schon ausdrücklich freigegeben, speichere gleich.",
         )
     };
     json(&Preview {
-        status: "planned",
+        status: if plan.is_unchanged() {
+            "unchanged"
+        } else {
+            "planned"
+        },
         plan_id: &query.plan_id,
         expires_in_seconds: left,
         requires,
@@ -499,6 +511,24 @@ impl Failure {
         }
     }
 
+    /// Ein schreibendes Werkzeug hat nicht mehr gemeldet, wie es ausging.
+    pub fn unclear(tool: &Entry) -> Self {
+        let error = Error::new("unclear", "Ob etwas gespeichert wurde, ist unklar.");
+        let hint = match tool.name {
+            "initialize_planning" => {
+                "Denselben Aufruf wiederholen; er legt nichts doppelt an. Oder mit get_overview nachsehen."
+            }
+            "export_file" => {
+                "Denselben Aufruf wiederholen. Meldet er file_exists, ist die Datei wahrscheinlich schon vollständig geschrieben; sag das dem Benutzer."
+            }
+            _ => return Self::new(error),
+        };
+        Self {
+            hint: Some(hint),
+            ..Self::new(error)
+        }
+    }
+
     pub fn of(error: &anyhow::Error) -> Self {
         let Some(operations) = error.downcast_ref::<OperationErrors>() else {
             return Self::new(describe(error));
@@ -552,7 +582,7 @@ fn hint(error: &Error) -> Option<&'static str> {
             "Daten neu lesen; die aktuelle revision steht in get_overview. Dann neu planen und die Folgen erneut nennen."
         }
         ("plan_unknown", _) => {
-            "Mit prepare_changes, prepare_import oder prepare_restore neu planen."
+            "Kam auf einen früheren Aufruf mit dieser plan_id keine Antwort, zeigt get_overview, ob er gespeichert hat. Sonst neu planen."
         }
         ("data_loss", _) => {
             "Nenne dem Benutzer summary und losses und hole seine Zustimmung ein, bevor du apply_destructive_plan aufrufst."

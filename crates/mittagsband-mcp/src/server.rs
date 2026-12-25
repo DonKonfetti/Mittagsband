@@ -70,30 +70,26 @@ impl Server {
             Outcome::Finished(Err(_)) => {
                 // Den Ort des Absturzes hält bereits der Panic-Hook fest.
                 tracing::error!(vorgang = tool.name, "Vorgang abgestürzt");
-                tools::Failure::new(if writes {
-                    unclear()
+                if writes {
+                    tools::Failure::unclear(tool)
                 } else {
-                    Error::new("internal", "Der Vorgang wurde unerwartet beendet.")
-                })
+                    let message = "Der Vorgang wurde unerwartet beendet.";
+                    tools::Failure::new(Error::new("internal", message))
+                }
             }
             // Darauf wartet niemand mehr.
             Outcome::Cancelled => tools::Failure::new(describe(&Cancelled.into())),
             Outcome::Overdue => {
                 tracing::warn!(vorgang = tool.name, "Vorgang reagiert nicht");
-                tools::Failure::new(if writes {
-                    unclear()
+                if writes {
+                    tools::Failure::unclear(tool)
                 } else {
-                    describe(&DeadlineExceeded.into())
-                })
+                    tools::Failure::new(describe(&DeadlineExceeded.into()))
+                }
             }
         };
         CallToolResult::error(vec![ContentBlock::text(failure.text())])
     }
-}
-
-/// Ein schreibender Vorgang hat nicht mehr gemeldet, wie er ausging.
-fn unclear() -> Error {
-    Error::new("unclear", "Ob etwas gespeichert wurde, ist unklar.")
 }
 
 #[derive(Debug)]

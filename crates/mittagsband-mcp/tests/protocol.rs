@@ -528,10 +528,23 @@ fn nothing_gets_lost_without_its_own_tool_and_a_backup() {
     // Und wieder zurück, aus beiden Dateien.
     let plan = done(client, "prepare_restore", json!({"file": copy}));
     assert_eq!(plan["requires"], "apply_destructive_plan");
+    assert_eq!(plan["consequences_by_effect"]["created"], plan["total"]);
+    let items = plan["items"].as_array().unwrap();
+    assert!(items.iter().any(|item| item["record"] == "period"));
     save(client, &plan);
     assert!(service.snapshot(&ctx).unwrap().same_records(&before));
     let plan = done(client, "prepare_restore", json!({"file": exported["path"]}));
     assert_eq!(plan["status"], "unchanged");
+    assert_eq!(plan["items"], Value::Null);
+    // Auch wenn nichts übrig bleibt, erfährt der Agent den Grund.
+    let wish =
+        json!({"student_id": "student-a", "day_id": "new-tue", "offer_id": "fehlt", "priority": 1});
+    let data = json!({"schema_version": 1, "wishes": [wish]});
+    let base = json!({"base_revision": revision(client), "data": data});
+    let plan = done(client, "prepare_import", base);
+    assert_eq!(plan["status"], "unchanged");
+    assert_eq!(plan["requires"], Value::Null);
+    assert_eq!(plan["items"][0]["effect"], "rejected");
 }
 
 #[test]
@@ -642,6 +655,7 @@ fn a_cancelled_save_can_be_repeated() {
         &mut client,
         json!([{"op": "update_course", "course_id": "chess", "name": "Neu"}]),
     );
+    let before = service.snapshot(&Context::background()).unwrap();
     // Lesen geht noch, Schreiben nicht.
     let lock = rusqlite::Connection::open(service.active_path().unwrap()).unwrap();
     lock.execute_batch("BEGIN IMMEDIATE").unwrap();
@@ -654,10 +668,24 @@ fn a_cancelled_save_can_be_repeated() {
     client.send(&notice.to_string());
     assert!(!client.call("get_guide", json!({"topic": "model"})).1);
     drop(lock);
+    // Der abgebrochene Aufruf hat ganz oder gar nicht gespeichert.
+    let mut renamed = before.clone();
+    let course = renamed.input.courses.iter_mut().find(|c| c.id == "chess");
+    course.unwrap().name = "Neu".into();
+    // Bis dahin kann er die Datenbank noch sperren.
+    let end = Instant::now() + Duration::from_secs(10);
+    let now = loop {
+        match service.snapshot(&Context::background()) {
+            Ok(now) => break now,
+            Err(error) => assert!(Instant::now() < end, "{error:#}"),
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    assert!(now.same_records(&before) || now.same_records(&renamed));
     let saved = save(&mut client, &plan);
     assert_eq!(saved["revision"], revision(&mut client));
     let stored = service.snapshot(&Context::background()).unwrap();
-    assert!(stored.input.courses.iter().any(|c| c.name == "Neu"));
+    assert!(stored.same_records(&renamed));
     client.finish();
 }
 
@@ -665,6 +693,10 @@ fn a_cancelled_save_can_be_repeated() {
 fn the_end_of_the_connection_does_not_damage_the_plan() {
     let (directory, service) = planning(&backup());
     let before = service.snapshot(&Context::background()).unwrap();
+    let ctx = Context::background();
+    let mut input = before.input.clone();
+    input.periods.retain(|p| p.id != "current");
+    let review = service.prepare_change(&ctx, &before, input).unwrap();
     let (mut client, _) = connect(directory.path(), VERSIONS[1]);
     let plan = prepare(
         &mut client,
@@ -675,9 +707,17 @@ fn the_end_of_the_connection_does_not_damage_the_plan() {
         json!({"name": "apply_destructive_plan", "arguments": arguments(&plan)}),
     );
     client.abandon();
-    let after = service.snapshot(&Context::background()).unwrap();
-    let periods = after.input.periods.len();
-    assert!(after == before || periods == before.input.periods.len() - 1);
+    let after = service.snapshot(&ctx).unwrap();
+    if after == before {
+        return;
+    }
+    // Gespeichert ist genau der Plan, und vorher entstand die Sicherung.
+    assert!(after.same_records(review.snapshot()));
+    let backups = fs::read_dir(directory.path().join("sicherungen")).unwrap();
+    let backups: Vec<_> = backups.map(|e| e.unwrap().path()).collect();
+    assert_eq!(backups.len(), 1);
+    let kept = store::decode_backup(&ctx, fs::File::open(&backups[0]).unwrap()).unwrap();
+    assert!(kept.same_records(&before));
 }
 
 /// Namen, Gruppen, Merkmale und Eingaben erscheinen nur in Antworten, die danach fragen.

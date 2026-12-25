@@ -72,7 +72,7 @@ Antworten mit `code` und `message` sind Fehler. `field` nennt die falsche Angabe
 | `not_found` | Kennung unbekannt; nicht raten, sondern neu nachsehen |
 | `conflict` | Planung hat sich geändert; ohne `cursor` neu beginnen, Änderungen neu planen |
 | `not_initialized` | Es gibt noch keine Planung |
-| `plan_unknown` | Plan abgelaufen, verdrängt oder vor einem Neustart entstanden; neu planen |
+| `plan_unknown` | Plan abgelaufen, verdrängt oder vor einem Neustart entstanden. Blieb ein früherer Aufruf ohne Antwort, zuerst mit `get_overview` nachsehen, ob er gespeichert hat; sonst neu planen |
 | `data_loss` | Der Plan entfernt Daten; Zustimmung einholen, dann `apply_destructive_plan` |
 | `not_saved` | Speichern oder die Sicherung davor misslang; die Planung ist unverändert |
 | `unclear` | Unklar, ob gespeichert wurde; denselben Aufruf wiederholen |

@@ -21,14 +21,14 @@ Listen brauchen `period_id` und eine Verteilung; `home_group` beschränkt sie au
 
 ## Sicherung einspielen
 
-1. `prepare_restore` prüft die Datei. `replacement` vergleicht den Umfang vorher und nachher.
+1. `prepare_restore` prüft die Datei. `replacement` vergleicht den Umfang vorher und nachher, `items` nennt jede Änderung gegenüber der jetzigen Planung, seitenweise wie bei `get_plan`.
 2. Die Sicherung **ersetzt die ganze Planung**, auch alles, was seitdem dazukam. Deshalb braucht sie bei vorhandenen Daten immer `apply_destructive_plan`, selbst wenn `losses` leer ist. Dann ist `expected_losses` `{}`.
 
 Vor jedem Datenverlust legt der Server selbst eine Sicherung in `sicherungen` an und nennt ihren Pfad in `backup`. Mit diesem Pfad macht `prepare_restore` den Verlust rückgängig. Ist die Planungsdatei beschädigt, bleibt sie liegen, und die Sicherung wird zur neuen Planung.
 
 ## Importieren
 
-`prepare_import` führt Planungsdaten mit den vorhandenen zusammen: Gleiche Kennung heißt derselbe Datensatz. Was die Datei nicht nennt, bleibt. Fehlen bei einem vorhandenen Datensatz `attributes`, `home_group`, `leader` oder `variant`, bleiben auch diese Werte; angegebene `attributes` ersetzen dagegen den ganzen Satz. Unzulässige Wünsche werden ausgelassen und als `rejected` genannt, mit `strict: true` verhindern sie den Import.
+`prepare_import` führt Planungsdaten mit den vorhandenen zusammen: Gleiche Kennung heißt derselbe Datensatz. Was die Datei nicht nennt, bleibt. Fehlen bei einem vorhandenen Datensatz `attributes`, `home_group`, `leader` oder `variant`, bleiben auch diese Werte; angegebene `attributes` ersetzen dagegen den ganzen Satz. Unzulässige Wünsche werden ausgelassen und als `rejected` genannt, auch wenn sonst nichts zu speichern ist (`status`: `unchanged`); mit `strict: true` verhindern sie den Import. Der Wochentag eines vorhandenen Tages steht fest; für einen anderen einen neuen Tag anlegen.
 
 Eine Datei enthält `schema_version: 1` und diese Listen, jede freiwillig. Alle Felder sind Pflicht, außer `attributes`, `home_group`, `leader` und `variant`. `scores` nennt für jeden der `max_wishes` Wünsche die Punkte, beginnt mit 1 und steigt nie an, etwa `["1", "1/2"]`:
 

@@ -51,19 +51,19 @@ Gibt es keine Planung, meldet der Server das. Er legt erst eine an, wenn der Age
 | --- | --- |
 | `prepare_changes` | Prüft bis zu 500 Operationen und zeigt die Folgen: Schuljahre, Perioden, Schüler, Kurse, Angebote, Wünsche |
 | `prepare_import` | Prüft das Zusammenführen von Planungsdaten im [Datenformat](../../docs/Datenformat.md) |
-| `prepare_restore` | Prüft eine Sicherung, die die ganze Planung ersetzt |
+| `prepare_restore` | Prüft eine Sicherung, die die ganze Planung ersetzt, und nennt jede Änderung |
 | `get_plan` | Zeigt alle Folgen eines Plans, seitenweise und nach Art |
 | `apply_plan` | Speichert einen Plan **ohne** Datenverlust |
 | `apply_destructive_plan` | Speichert einen Plan **mit** Datenverlust und schreibt vorher eine Sicherung |
 | `initialize_planning` | Legt eine leere Planung an, wenn es noch keine gibt |
 | `export_file` | Schreibt Sicherung, Planungsdaten oder Kurs- und Schülerlisten als CSV in eine neue Datei |
 
-- **Erst zeigen, dann speichern.** `prepare_…` speichert nichts. Der Agent nennt die Folgen, und gespeichert wird genau dieser Plan oder nichts. Hat sich die Planung inzwischen geändert, meldet der Server `conflict`.
+- **Erst zeigen, dann speichern.** `prepare_…` speichert nichts. Der Agent nennt die Folgen, und gespeichert wird genau dieser Plan oder nichts. Hat sich die Planung inzwischen anders geändert, meldet der Server `conflict`.
 - **Die Zustimmung holt das Agentenprogramm ein.** Zusammenfassung und Verlustzahlen stehen deshalb im Aufruf. Codex fragt in der Standardeinstellung vor beiden Speicherwerkzeugen, Claude Code vor Datenverlust sogar bei einer Dauerfreigabe. Wer in seinem Programm alle Nachfragen abschaltet, erlaubt dem Agenten auch das Löschen; dann bleibt nur die Sicherung.
 - **Sicherung vor jedem Datenverlust:** Sie liegt in `sicherungen` im Datenordner, ihr Pfad steht in der Antwort. Scheitert sie, bleibt alles, wie es war. `prepare_restore` spielt sie wieder ein. Ist die Planungsdatei beschädigt, bleibt sie stattdessen liegen.
 - Pläne liegen nur im Speicher des Servers: 30 Minuten, höchstens acht zugleich, einmal verwendbar. Kommt nach dem Speichern keine Antwort an, liefert derselbe Aufruf das Ergebnis, ohne noch einmal zu speichern.
 - Dateien liest und schreibt der Server nur in `austausch` im Datenordner und in den Ordnern aus `--allow-dir`. Verknüpfungen lehnt er ab, Vorhandenes ersetzt er nie.
-- Nach 35 Sekunden bricht ein schreibender Aufruf ab. Steht dann nicht fest, ob gespeichert wurde, meldet der Server `unclear`; der Agent darf denselben Aufruf wiederholen.
+- Nach 35 Sekunden bricht ein schreibender Aufruf ab. Steht dann nicht fest, ob gespeichert wurde, meldet der Server `unclear`; der Agent darf denselben Aufruf wiederholen. Nach einem Neustart sind Pläne unbekannt; dann zeigt `get_overview`, ob der frühere Aufruf gespeichert hat.
 
 ## Aufbau
 

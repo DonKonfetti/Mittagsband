@@ -302,6 +302,20 @@ pub(super) fn prepare(
         .filter(|d| !input.days.iter().any(|n| n.id == d.id))
         .map(|d| d.id.clone())
         .collect();
+    // Otherwise the wishes for the former course would silently count for the new one.
+    let previous_offers = index(&previous.offers, |o| o.id.as_str());
+    for offer in &input.offers {
+        ctx.check()?;
+        if previous_offers
+            .get(offer.id.as_str())
+            .is_some_and(|before| before.course_id != offer.course_id)
+        {
+            bail!(
+                "Angebot {} hat einen festen Kurs; für einen anderen Kurs ist ein neues Angebot nötig",
+                offer.id
+            )
+        }
+    }
     // Offers on a removed day must be explicitly reassigned or removed.
     if input.offers.iter().any(|o| {
         removed_days.contains(&o.day_id)

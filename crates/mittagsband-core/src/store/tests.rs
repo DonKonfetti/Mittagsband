@@ -827,6 +827,43 @@ fn student_data_affects_only_results_of_periods_with_a_condition_on_it() {
 }
 
 #[test]
+fn an_offer_keeps_its_course() {
+    let ctx = Context::background();
+    let mut snapshot = fixture();
+    let mut course = snapshot.input.courses[0].clone();
+    course.id = "c2".into();
+    course.name = "Schach".into();
+    snapshot.input.courses.push(course);
+    snapshot.input.course_aliases.push(CourseAlias {
+        id: "external".into(),
+        course_id: "c1".into(),
+    });
+    let (_dir, store, old) = setup(&snapshot);
+    let mut input = old.input.clone();
+    input.offers[0].course_id = "c2".into();
+    let import = |course: &str| {
+        let text = format!(
+            r#"{{"schema_version":1,"offers":[{{"id":"o1","day_id":"d1","course_id":"{course}"}}]}}"#
+        );
+        let input = model::decode_import(&ctx, text.as_bytes()).unwrap();
+        store.prepare_import(&ctx, &old, &input, false)
+    };
+    for error in [
+        store.prepare(&ctx, &old, input.clone()).unwrap_err(),
+        import("c2").unwrap_err(),
+    ] {
+        assert!(error.to_string().contains("festen Kurs"), "{error}");
+    }
+    // Another ID of the same course changes nothing.
+    assert_eq!(import("external").unwrap().snapshot().input, old.input);
+    // A new offer replaces the former one together with its wishes.
+    input.offers[0].id = "o-new".into();
+    let prepared = store.prepare(&ctx, &old, input).unwrap();
+    assert_eq!(prepared.effects().deleted_offers, ["o1"]);
+    assert_eq!(prepared.effects().removed_wishes.len(), 2);
+}
+
+#[test]
 fn direct_cascade_removes_school_year_dependents_and_protects_global_students() {
     let (dir, _store, _) = setup(&fixture());
     let db = second_connection(dir.path());

@@ -26,7 +26,7 @@ Beschreibt Schema 1: die JSON-Dateien für Planungsdaten und Backups und die SQL
 | `courses` | `id`, `name`, `leader` | Namen sind eindeutig und ohne Leerraum am Rand; `import` entfernt ihn. |
 | `course_aliases` | `id`, `course_id` | Weitere ID eines Kurses; nie die ID eines Kurses selbst. Entsteht auch, wenn ein Import einen bekannten Kursnamen unter neuer ID nennt. Spätere Importe dürfen gespeicherte Aliase weiter verwenden, sie aber keinem anderen Kurs zuweisen. |
 | `days` | `id`, `period_id`, `weekday` | 1 = Montag bis 7 = Sonntag, je Periode einmal. |
-| `offers` | `id`, `day_id`, `course_id`, `variant` | Ein Kurs kann mehrere Angebote am selben Tag haben. |
+| `offers` | `id`, `day_id`, `course_id`, `variant` | Ein Kurs kann mehrere Angebote am selben Tag haben. Der Kurs eines vorhandenen Angebots ist unveränderlich; eine weitere ID desselben Kurses ist beim `import` erlaubt. |
 | `restrictions` | `offer_id`, `condition` | Siehe unten. |
 | `wishes` | `student_id`, `day_id`, `offer_id`, `priority` | Priorität 1 bis `max_wishes`; je Schüler und Tag sind Prioritäten und Angebote eindeutig. Der Schüler nimmt teil und erfüllt die Bedingungen des Angebots. |
 

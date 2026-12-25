@@ -5,7 +5,7 @@
 1. `get_overview` liefert die `revision`. Kennungen kommen aus `find_students`, `list_courses` und den übrigen Lesewerkzeugen.
 2. `prepare_changes` mit `base_revision` und allen zusammengehörigen Operationen. Es speichert nichts.
 3. Dem Benutzer die Folgen nennen: `summary`, jeden Verlust, Ausgelassenes, Hinweise und veraltete Verteilungen. Fehlen Einträge (`next_cursor`), liefert sie `get_plan`.
-4. Stimmt er zu, das Werkzeug aus `requires` aufrufen und `summary` wörtlich wiederholen, bei Datenverlust auch `losses` als `expected_losses`.
+4. Stimmt er zu oder hat er genau diese Änderungen schon freigegeben, das Werkzeug aus `requires` aufrufen und `summary` wörtlich wiederholen, bei Datenverlust auch `losses` als `expected_losses`.
 5. Die Antwort nennt die neue `revision` für den nächsten Plan und unter `created` die endgültigen Kennungen.
 
 Ein Plan gilt 30 Minuten und nur für den Stand, für den er entstand. Es gibt höchstens acht; ein weiterer verdrängt den ältesten. Kommt keine Antwort, denselben Aufruf wiederholen: Ein gespeicherter Plan wird nicht noch einmal gespeichert.

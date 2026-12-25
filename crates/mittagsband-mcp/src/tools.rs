@@ -392,7 +392,7 @@ fn show(query: &PlanQuery, plan: &Plan, left: u64) -> Result<String> {
     } else {
         (
             "apply_plan",
-            "Noch nichts gespeichert. Nenne dem Benutzer die Folgen und speichere, wenn er zustimmt.",
+            "Noch nichts gespeichert. Nenne dem Benutzer die Folgen und speichere, wenn er zustimmt. Hat er genau diese Änderungen schon ausdrücklich freigegeben, speichere gleich.",
         )
     };
     json(&Preview {

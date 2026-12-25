@@ -1,0 +1,499 @@
+use super::*;
+use crate::{
+    application::{
+        decode_operations,
+        tests::{Exact, setup},
+    },
+    domain::JsonValue,
+    json_value,
+    store::encode_backup,
+};
+use std::fs;
+
+struct Fixture {
+    dir: tempfile::TempDir,
+    app: Service,
+    now: Snapshot,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let (dir, app, now) = setup();
+        let mut fixture = Self { dir, app, now };
+        fixture.now = fixture
+            .app
+            .allocate_with_backend(&Context::background(), &fixture.now, "p1", 5, &Exact)
+            .unwrap();
+        fixture
+    }
+    fn base(&self) -> String {
+        revision(&self.stored()).unwrap()
+    }
+    fn stored(&self) -> Snapshot {
+        self.app.read_only(&Context::background()).unwrap()
+    }
+    /// Checks on the way that planning writes nothing.
+    fn plan(&self, operations: JsonValue) -> Plan {
+        let operations = decode_operations(&operations).unwrap();
+        let before = (self.stored(), self.files());
+        let ctx = Context::background();
+        let plan = self.app.plan_changes(&ctx, &self.base(), &operations);
+        assert_eq!((self.stored(), self.files()), before);
+        plan.unwrap()
+    }
+    fn import(&self, data: &JsonValue, strict: bool) -> Result<Plan> {
+        let data = data.to_string();
+        let ctx = Context::background();
+        (self.app).plan_import(&ctx, &self.base(), data.as_bytes(), strict)
+    }
+    fn restore(&self, backup: &Snapshot) -> Plan {
+        let ctx = Context::background();
+        let mut bytes = vec![];
+        encode_backup(&ctx, &mut bytes, backup).unwrap();
+        self.app.plan_restore(&ctx, bytes.as_slice()).unwrap()
+    }
+    fn apply(&self, plan: &Plan) -> Result<Applied> {
+        self.app.apply_plan(&Context::background(), plan)
+    }
+    fn files(&self) -> Vec<String> {
+        let entries = fs::read_dir(self.dir.path()).unwrap();
+        let mut names: Vec<_> = entries
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+}
+
+fn code<T>(result: Result<T>) -> String {
+    describe(&result.err().expect("Fehler erwartet")).code
+}
+fn texts(plan: &Plan, effect: Effect) -> Vec<&str> {
+    let list = plan.consequences.iter().filter(|c| c.effect == effect);
+    list.map(|c| c.text.as_str()).collect()
+}
+
+fn only(plan: &Plan) -> Vec<(Effect, &str)> {
+    let list = plan.consequences.iter();
+    list.map(|c| (c.effect, c.text.as_str())).collect()
+}
+
+#[test]
+fn a_plan_is_saved_once_and_reports_final_ids() {
+    let f = Fixture::new();
+    let plan = f.plan(json_value!([
+        {"op": "create_course", "ref": "new:judo", "name": "Judo", "leader": "Frau Gurt"},
+        {"op": "set_offer", "ref": "new:judo-di", "course_id": "new:judo", "period_id": "p1",
+         "weekday": 2, "conditions": {"max_participants": 5}},
+        {"op": "set_wishes", "student_id": "s1", "period_id": "p1", "weekday": 2,
+         "offer_ids": ["new:judo-di", "o1"]},
+    ]));
+    assert!(!plan.is_destructive() && !plan.is_unchanged());
+    assert_eq!(plan.losses(), Losses::default());
+    assert_eq!(plan.stale_periods(), ["p1"]);
+    assert_eq!(
+        plan.summary(),
+        "Neu: 1 Kurs, 1 Angebot. Geändert: 1 Wunschliste. Veraltet: 1 Verteilung („Herbst“)."
+    );
+    assert_eq!(
+        only(&plan),
+        [
+            (
+                Effect::Stale,
+                "„Herbst“: Die Verteilung veraltet und muss neu berechnet werden"
+            ),
+            (
+                Effect::Changed,
+                "„Herbst“, Dienstag, Mira Beispiel: Judo, Basketball; bisher Basketball"
+            ),
+            (Effect::Created, "Kurs „Judo“, Leitung Frau Gurt"),
+            (Effect::Created, "„Herbst“, Dienstag: Judo"),
+        ]
+    );
+    let offer = json_value!(
+        serde_json::from_str::<JsonValue>(&serde_json::to_string(&plan.consequences[3]).unwrap())
+            .unwrap()
+    );
+    assert_eq!(
+        offer,
+        json_value!({"effect": "created", "record": "offer", "text": "„Herbst“, Dienstag: Judo",
+            "ref": "new:judo-di", "period_id": "p1", "conditions": {"max_participants": 5}})
+    );
+
+    let applied = f.apply(&plan).unwrap();
+    let names: Vec<_> = applied.created.keys().collect();
+    assert_eq!(names, ["new:judo", "new:judo-di"]);
+    assert_eq!(applied.revision, Some(f.base()));
+    assert_eq!((applied.backup, applied.damaged_file), (None, None));
+    let stored = f.stored();
+    // The answer may have got lost.
+    let again = f.apply(&plan).unwrap();
+    assert_eq!(again.revision, applied.revision);
+    assert_eq!(f.stored(), stored);
+}
+
+#[test]
+fn a_plan_only_fits_the_state_it_was_made_for() {
+    let f = Fixture::new();
+    let ctx = Context::background();
+    let rename =
+        |name: &str| json_value!([{"op": "update_student", "student_id": "s1", "last_name": name}]);
+    let (first, second) = (f.plan(rename("Erst")), f.plan(rename("Zweit")));
+    f.apply(&first).unwrap();
+    let error = describe(&f.apply(&second).unwrap_err());
+    assert_eq!(error.code, "conflict");
+    assert_eq!(error.references["base_revision"], [f.base()]);
+    assert_eq!(f.stored().input.students[0].last_name, "Erst");
+
+    let operations = decode_operations(&rename("Dritt")).unwrap();
+    let error = f.app.plan_changes(&ctx, "alt", &operations).unwrap_err();
+    let error = describe(&error);
+    assert_eq!(error.code, "conflict");
+    assert_eq!(error.references["base_revision"], [f.base()]);
+    assert!(f.plan(rename("Erst")).is_unchanged());
+}
+
+#[test]
+fn losses_need_a_backup_first() {
+    let f = Fixture::new();
+    let plan = f.plan(json_value!([{"op": "delete_period", "period_id": "p1"}]));
+    assert!(plan.is_destructive());
+    assert_eq!((plan.losses().periods, plan.losses().wishes), (1, 1));
+    assert!(
+        plan.summary()
+            .starts_with("Verloren: 1 Periode („Herbst“), ")
+    );
+    assert_eq!(
+        only(&plan),
+        [(
+            Effect::Lost,
+            "Periode „Herbst“ entfällt mit allem, was dazugehört (Teilnehmer: 1, Angebote: 1, Wünsche: 1, Zuteilungen: 1)"
+        )]
+    );
+    // Something else is in the place of the directory.
+    let before = f.stored();
+    let copies = f.dir.path().join("sicherungen");
+    fs::write(&copies, "").unwrap();
+    assert_eq!(code(f.apply(&plan)), "not_saved");
+    assert_eq!(f.stored(), before);
+    fs::remove_file(&copies).unwrap();
+
+    let applied = f.apply(&plan).unwrap();
+    let copy = std::path::PathBuf::from(applied.backup.unwrap());
+    assert!(copy.starts_with(&copies));
+    let copy = decode_backup(&Context::background(), fs::File::open(copy).unwrap()).unwrap();
+    assert_eq!(copy, before);
+    assert!(f.stored().input.periods.is_empty());
+    // Back to where we were, which again replaces everything.
+    let back = f.restore(&copy);
+    assert!(back.is_destructive());
+    assert!(back.losses().is_empty());
+    assert!(f.apply(&back).unwrap().backup.is_some());
+    assert!(f.stored().same_records(&before));
+    assert!(f.restore(&copy).is_unchanged());
+}
+
+/// Whoever is asked for consent must be able to see what the numbers stand for.
+#[test]
+fn every_loss_is_named() {
+    let f = Fixture::new();
+    for (operations, texts) in [
+        (
+            json_value!([{"op": "delete_school_year", "start_year": 2026}]),
+            vec![
+                "Schuljahr 2026/27 entfällt mit allem, was dazugehört (Schüler: 1, Perioden: 1)",
+                "Periode „Herbst“ entfällt mit allem, was dazugehört (Teilnehmer: 1, Angebote: 1, Wünsche: 1, Zuteilungen: 1)",
+                "Mira Beispiel wird mit allen Angaben gelöscht, weil kein Schuljahr und keine Verteilung den Schüler mehr nennt",
+            ],
+        ),
+        (
+            json_value!([{"op": "set_offer", "offer_id": "o1", "conditions": {"grades": [9]}}]),
+            vec![
+                "„Herbst“, Dienstag, Mira Beispiel: Wunsch 1 Basketball entfällt, Klassenstufe 3 nicht zugelassen; erlaubt: [9]",
+            ],
+        ),
+        (
+            json_value!([{"op": "set_offer", "offer_id": "o1", "remove_conditions": ["max_participants"],
+                "remove_attribute_conditions": ["basketball"]}]),
+            vec![
+                r#"„Herbst“, Dienstag: Basketball: Bedingungen {"max_participants":20,"attributes":{"basketball":true}} entfallen"#,
+            ],
+        ),
+        (
+            json_value!([{"op": "set_wishes", "student_id": "s1", "period_id": "p1", "weekday": 2, "offer_ids": []}]),
+            vec![
+                "„Herbst“, Dienstag, Mira Beispiel: Wunsch 1 Basketball entfällt, weil die Wunschliste geleert wird",
+            ],
+        ),
+        (
+            json_value!([{"op": "set_participation", "student_id": "s1", "period_id": "p1", "participates": false}]),
+            vec![
+                "„Herbst“: Mira Beispiel nimmt nicht mehr teil (entfallende Wünsche: 1)",
+                "„Herbst“: Teile der Verteilung entfallen (Zuteilungen: 1, Periodenmittel: 1)",
+            ],
+        ),
+        (
+            json_value!([{"op": "update_period", "period_id": "p1", "weekdays": [3]}]),
+            vec![
+                "„Herbst“: Dienstag ist kein Veranstaltungstag mehr",
+                "„Herbst“, Dienstag: Angebot Basketball entfällt",
+                "„Herbst“, Dienstag, Mira Beispiel: Wunsch 1 Basketball entfällt, weil das Angebot entfällt",
+                "„Herbst“: Teile der Verteilung entfallen (Zuteilungen: 1, Periodenmittel: 1)",
+            ],
+        ),
+        (
+            json_value!([{"op": "remove_course_from_period", "course_id": "c1", "period_id": "p1"}]),
+            vec![
+                "„Herbst“, Dienstag: Angebot Basketball entfällt",
+                "Kurs „Basketball“ entfällt ganz",
+                "„Herbst“, Dienstag, Mira Beispiel: Wunsch 1 Basketball entfällt, weil das Angebot entfällt",
+                "„Herbst“: Teile der Verteilung entfallen (Zuteilungen: 1, Periodenmittel: 1)",
+            ],
+        ),
+        (
+            json_value!([
+                {"op": "update_course", "course_id": "c1", "leader": ""},
+                {"op": "set_student_year", "student_id": "s1", "start_year": 2026, "home_group": ""},
+                {"op": "update_student", "student_id": "s1", "remove_attributes": ["haus"]},
+            ]),
+            vec![
+                "Kurs „Basketball“: Leitung \"Beispielleitung\" entfällt",
+                "Mira Beispiel, Schuljahr 2026/27: Stammgruppe \"Koalas\" entfällt",
+                "Mira Beispiel: Merkmale {\"haus\":1} entfallen",
+            ],
+        ),
+    ] {
+        let plan = f.plan(operations.clone());
+        assert!(plan.is_destructive(), "{operations}");
+        assert!(plan.summary().starts_with("Verloren: "), "{operations}");
+        let mut found = self::texts(&plan, Effect::Lost);
+        let mut expected = texts;
+        found.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(found, expected, "{operations}");
+        // The summary also appears where names have no business.
+        for name in ["Mira", "Beispielleitung", "Koalas"] {
+            assert!(!plan.summary().contains(name), "{}", plan.summary());
+        }
+    }
+}
+
+#[test]
+fn a_new_year_names_who_and_what_was_taken_over() {
+    let f = Fixture::new();
+    let mut input = f.stored().input;
+    for (id, grade, status) in [
+        ("zehn", 10, crate::model::StudentStatus::Active),
+        ("weg", 5, crate::model::StudentStatus::Departed),
+        ("pause", 5, crate::model::StudentStatus::Inactive),
+    ] {
+        let (mut student, mut year) = (input.students[0].clone(), input.student_years[0].clone());
+        (student.id, student.last_name) = (id.into(), id.into());
+        (year.student_id, year.grade, year.status) = (id.into(), grade, status);
+        input.students.push(student);
+        input.student_years.push(year);
+    }
+    let ctx = Context::background();
+    let review = f.app.prepare_change(&ctx, &f.stored(), input).unwrap();
+    f.app.commit(&ctx, &review).unwrap();
+    let plan = f.plan(json_value!([
+        {"op": "create_school_year", "start_year": 2027, "source_year": 2026},
+        {"op": "create_period", "ref": "new:p", "name": "Herbst 27", "start": "2027-09-01",
+         "end": "2027-12-31", "source_period_id": "p1",
+         "offers": [{"source_offer_id": "o1", "ref": "new:o"}]},
+        {"op": "set_wishes", "student_id": "s1", "period_id": "new:p", "weekday": 2,
+         "offer_ids": ["new:o"]},
+    ]));
+    assert_eq!(
+        plan.summary(),
+        "Neu: 1 Schuljahr (2027/28), 1 Periode („Herbst 27“), 1 Wunschliste. Übernommen: 1 Schüler, 1 Angebot. Ausgelassen: 3 Schüler."
+    );
+    assert_eq!(
+        only(&plan),
+        [
+            (
+                Effect::LeftOut,
+                "Mira pause (bisher Klasse 5) kommt nicht in das Schuljahr 2027/28: inaktiv"
+            ),
+            (
+                Effect::LeftOut,
+                "Mira zehn (bisher Klasse 10) kommt nicht in das Schuljahr 2027/28: wäre über Klasse 10 hinaus"
+            ),
+            (
+                Effect::LeftOut,
+                "Mira weg (bisher Klasse 5) kommt nicht in das Schuljahr 2027/28: ausgeschieden"
+            ),
+            (
+                Effect::TakenOver,
+                "Mira Beispiel in das Schuljahr 2027/28: Klasse 3 → 4, aktiv"
+            ),
+            (Effect::TakenOver, "„Herbst 27“, Dienstag: Basketball"),
+            (
+                Effect::Created,
+                "„Herbst 27“, Dienstag, Mira Beispiel: Basketball"
+            ),
+            (Effect::Created, "Schuljahr 2027/28"),
+            (
+                Effect::Created,
+                "Periode „Herbst 27“ im Schuljahr 2027/28, 2027-09-01 bis 2027-12-31 (Tage: Dienstag; Wünsche je Tag: 2; Teilnehmer: 1)"
+            ),
+        ]
+    );
+    let applied = f.apply(&plan).unwrap();
+    let stored = f.stored();
+    let offer = &applied.created["new:o"];
+    assert!(stored.input.wishes.iter().any(|w| w.offer_id == *offer));
+}
+
+#[test]
+fn consequences_come_in_pages_of_the_same_plan() {
+    let f = Fixture::new();
+    let plan = f.plan(json_value!([{"op": "update_period", "period_id": "p1", "weekdays": [3]}]));
+    let first = plan.consequences(None, None, Some(2)).unwrap();
+    assert_eq!(
+        (first.total, first.items.len()),
+        (plan.consequences.len(), 2)
+    );
+    let cursor = first.next_cursor.unwrap();
+    let rest = plan.consequences(None, Some(&cursor), None).unwrap();
+    assert_eq!(rest.items.len(), plan.consequences.len() - 2);
+    assert!(rest.next_cursor.is_none());
+    let lost = plan.consequences(Some(Effect::Lost), None, None).unwrap();
+    assert_eq!(lost.total, plan.counts()[&Effect::Lost]);
+    for (plan, effect) in [
+        (&plan, Some(Effect::Lost)),
+        (
+            &f.plan(json_value!([{"op": "update_period", "period_id": "p1", "weekdays": [3]}])),
+            None,
+        ),
+    ] {
+        assert_eq!(
+            code(plan.consequences(effect, Some(&cursor), None)),
+            "invalid"
+        );
+    }
+}
+
+#[test]
+fn an_import_shows_what_it_changes_and_what_it_cannot_use() {
+    let f = Fixture::new();
+    let mut data = serde_json::to_value(&f.stored().input).unwrap();
+    data["students"][0]["attributes"] = serde_json::json!({"neu": 1});
+    data["wishes"] = serde_json::json!([]);
+    let json =
+        |value: &serde_json::Value| crate::domain::parse_json_value(&value.to_string()).unwrap();
+    let plan = f.import(&json(&data), true).unwrap();
+    assert!(plan.is_destructive());
+    assert_eq!(
+        texts(&plan, Effect::Lost),
+        [r#"Mira Beispiel: Merkmale {"haus":1} entfallen"#]
+    );
+    assert_eq!(
+        texts(&plan, Effect::Changed),
+        ["Mira Beispiel: Merkmal neu neu 1"]
+    );
+    f.apply(&plan).unwrap();
+
+    // A wish that is not allowed.
+    data["student_years"][0]["attributes"]["basketball"] = false.into();
+    data["wishes"] =
+        serde_json::json!([{"student_id": "s1", "offer_id": "o1", "day_id": "d1", "priority": 1}]);
+    assert_eq!(code(f.import(&json(&data), true)), "invalid");
+    let plan = f.import(&json(&data), false).unwrap();
+    assert_eq!(texts(&plan, Effect::Rejected), [""; 0]);
+    assert_eq!(
+        texts(&plan, Effect::Lost),
+        [
+            "„Herbst“, Dienstag, Mira Beispiel: Wunsch 1 Basketball entfällt, Schülerattribut \"basketball\" erfüllt die Teilnahmebedingung nicht; erwartet: true"
+        ]
+    );
+    // The same wish for someone who had none.
+    data["students"][0]["id"] = "s9".into();
+    data["student_years"][0]["student_id"] = "s9".into();
+    data["participations"][0]["student_id"] = "s9".into();
+    data["wishes"][0]["student_id"] = "s9".into();
+    let plan = f.import(&json(&data), false).unwrap();
+    assert!(!plan.is_destructive());
+    assert_eq!(
+        plan.summary(),
+        "Neu: 1 Schüler, 1 Teilnahme. Unzulässig und nicht übernommen: 1 Wunsch. Veraltet: 1 Verteilung („Herbst“)."
+    );
+    let rejected = plan
+        .consequences(Some(Effect::Rejected), None, None)
+        .unwrap();
+    // The ID is not stored yet.
+    assert_eq!(rejected.items[0].ids.student_id, None);
+
+    let ctx = Context::background();
+    for wrong in ["", "[]", "{\"schema_version\": 1, \"studnets\": []}"] {
+        let error = f
+            .app
+            .plan_import(&ctx, &f.base(), wrong.as_bytes(), true)
+            .unwrap_err();
+        assert_eq!(describe(&error).code, "invalid", "{wrong}: {error:#}");
+    }
+}
+
+#[test]
+fn a_backup_fills_an_empty_or_missing_plan_and_saves_a_damaged_one() {
+    let ctx = Context::background();
+    let backup = Fixture::new().stored();
+    let dir = tempfile::tempdir().unwrap();
+    let app = Service::new(dir.path(), None);
+    let f = Fixture {
+        dir,
+        app,
+        now: Snapshot::default(),
+    };
+    let missing = f.restore(&backup);
+    assert!(f.files().is_empty());
+    assert!(!missing.is_destructive() && missing.replacement().unwrap().before.is_none());
+    let (created, empty) = f.app.create_plan(&ctx).unwrap();
+    assert!(created && empty == Some(f.base()));
+    assert_eq!(f.app.create_plan(&ctx).unwrap(), (false, empty));
+    // An empty plan has appeared in the meantime.
+    assert_eq!(code(f.apply(&missing)), "conflict");
+    let plan = f.restore(&backup);
+    assert!(!plan.is_destructive());
+    let applied = f.apply(&plan).unwrap();
+    assert_eq!((applied.revision, applied.backup), (Some(f.base()), None));
+
+    let database = f.app.active_path().unwrap();
+    fs::write(
+        &database,
+        "kein SQLite, aber lang genug für einen Dateikopf",
+    )
+    .unwrap();
+    assert_eq!(code(f.app.create_plan(&ctx)), "database_damaged");
+    let plan = f.restore(&backup);
+    assert!(plan.is_destructive() && plan.losses().is_empty());
+    let applied = f.apply(&plan).unwrap();
+    assert_eq!(applied.damaged_file, Some(database.display().to_string()));
+    assert!(database.exists());
+    assert!(f.stored().same_records(&backup));
+
+    for (wrong, expected) in [("{}", "backup_invalid"), ("", "backup_invalid")] {
+        let error = f.app.plan_restore(&ctx, wrong.as_bytes());
+        assert_eq!(code(error), expected);
+    }
+}
+
+/// While another program saves, nobody may claim that something was stored.
+#[test]
+fn a_locked_plan_stays_as_it_is() {
+    let f = Fixture::new();
+    let plan = f.plan(json_value!([{"op": "delete_period", "period_id": "p1"}]));
+    let before = f.stored();
+    let other = rusqlite::Connection::open(f.app.active_path().unwrap()).unwrap();
+    // Reading is still possible.
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let ctx = Context::background().with_timeout(Duration::from_millis(300));
+    let code = code(f.app.apply_plan(&ctx, &plan));
+    assert!(
+        ["time_limit", "database_in_use"].contains(&code.as_str()),
+        "{code}"
+    );
+    drop(other);
+    assert_eq!(f.stored(), before);
+    f.apply(&plan).unwrap();
+}

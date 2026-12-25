@@ -1,0 +1,1073 @@
+//! Every consequence of a change as a sentence with the IDs it is about. Whoever is asked for
+//! consent can go through them. They name students, but only where one is affected.
+use crate::{
+    application::{
+        Conditions, LeftOut, OperationReview, Review, Takeover,
+        reports::{weekday_name, year_name},
+    },
+    domain::{Attributes, Course, Day, JsonValue, Offer, from_json_value},
+    model::{Condition, Dataset, Period, Student, StudentStatus, StudentYear, Wish},
+    store::RemovedValue,
+};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+/// In order of importance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Effect {
+    /// Stored data disappears.
+    Lost,
+    /// A wish of an import that cannot be used.
+    Rejected,
+    /// Proposed by an earlier year or period, but not taken over.
+    LeftOut,
+    /// A stored result does not fit any more.
+    Stale,
+    /// Something the user should know or decide.
+    Notice,
+    Changed,
+    TakenOver,
+    Created,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Consequence {
+    pub effect: Effect,
+    pub record: &'static str,
+    pub text: String,
+    #[serde(flatten)]
+    pub ids: Ids,
+    /// All conditions of a new or changed offer, also those that stay.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conditions: Option<Conditions>,
+}
+
+/// Only stored records have IDs that can be used; new ones have at most a provisional one.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Ids {
+    #[serde(rename = "ref", skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_year: Option<i16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub period_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub student_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub course_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offer_id: Option<String>,
+}
+
+/// A name inside a sentence: on one line and not endless.
+pub(super) fn quoted(name: &str) -> String {
+    const LONGEST: usize = 60;
+    let name = crate::model::normalize_home_group(name);
+    if name.chars().count() <= LONGEST {
+        return format!("„{name}“");
+    }
+    let start: String = name.chars().take(LONGEST).collect();
+    format!("„{start}…“")
+}
+
+pub(super) fn list(review: &Review, operations: Option<&OperationReview>) -> Vec<Consequence> {
+    let mut list = List {
+        old: Index::new(&review.change.expected().input),
+        next: Index::new(&review.snapshot().input),
+        review,
+        operations,
+        references: operations.map_or_else(HashMap::new, |o| {
+            let created = o.created().iter();
+            created
+                .map(|(name, id)| (id.as_str(), name.as_str()))
+                .collect()
+        }),
+        out: vec![],
+    };
+    list.lost_records();
+    list.lost_values();
+    list.wishes();
+    list.results();
+    list.takeovers();
+    list.notices();
+    list.changed_records();
+    list.new_records();
+    // Stable, so the order within an effect stays.
+    list.out.sort_by_key(|c| c.effect);
+    list.out
+}
+
+struct Index<'a> {
+    input: &'a Dataset,
+    students: HashMap<&'a str, &'a Student>,
+    years: HashMap<(i16, &'a str), &'a StudentYear>,
+    periods: HashMap<&'a str, &'a Period>,
+    days: HashMap<&'a str, &'a Day>,
+    courses: HashMap<&'a str, &'a Course>,
+    offers: HashMap<&'a str, &'a Offer>,
+    participations: HashSet<(&'a str, &'a str)>,
+    conditions: HashMap<&'a str, Conditions>,
+}
+
+impl<'a> Index<'a> {
+    fn new(input: &'a Dataset) -> Self {
+        let mut conditions = HashMap::<_, Conditions>::new();
+        for restriction in &input.restrictions {
+            let offer = conditions.entry(restriction.offer_id.as_str());
+            offer.or_default().add(&restriction.condition);
+        }
+        let years = input.student_years.iter();
+        let participations = input.participations.iter();
+        Self {
+            input,
+            students: input.students.iter().map(|s| (s.id.as_str(), s)).collect(),
+            years: years
+                .map(|y| ((y.start_year, y.student_id.as_str()), y))
+                .collect(),
+            periods: input.periods.iter().map(|p| (p.id.as_str(), p)).collect(),
+            days: input.days.iter().map(|d| (d.id.as_str(), d)).collect(),
+            courses: input.courses.iter().map(|c| (c.id.as_str(), c)).collect(),
+            offers: input.offers.iter().map(|o| (o.id.as_str(), o)).collect(),
+            participations: participations
+                .map(|p| (p.period_id.as_str(), p.student_id.as_str()))
+                .collect(),
+            conditions,
+        }
+    }
+
+    fn period_of(&self, offer: &Offer) -> Option<&'a Period> {
+        let day = self.days.get(offer.day_id.as_str())?;
+        self.periods.get(day.period_id.as_str()).copied()
+    }
+
+    fn has_school_year(&self, year: i16) -> bool {
+        self.input.school_years.iter().any(|y| y.start_year == year)
+    }
+
+    fn conditions(&self, offer: &str) -> Conditions {
+        self.conditions.get(offer).cloned().unwrap_or_default()
+    }
+
+    /// Weekdays of a period in words.
+    fn weekdays(&self, period: &str) -> String {
+        let days = self.input.days.iter().filter(|d| d.period_id == period);
+        let days: BTreeSet<_> = days.map(|d| d.weekday).collect();
+        let days: Vec<_> = days.into_iter().map(weekday_name).collect();
+        days.join(", ")
+    }
+
+    /// Wishes of each student for each day in order of priority.
+    fn wish_lists(&self) -> BTreeMap<(&'a str, &'a str), Vec<&'a Wish>> {
+        let mut lists = BTreeMap::<_, Vec<_>>::new();
+        for wish in &self.input.wishes {
+            let list = lists.entry((wish.day_id.as_str(), wish.student_id.as_str()));
+            list.or_default().push(wish);
+        }
+        for list in lists.values_mut() {
+            list.sort_by_key(|w| w.priority);
+        }
+        lists
+    }
+}
+
+struct List<'a> {
+    old: Index<'a>,
+    next: Index<'a>,
+    review: &'a Review,
+    operations: Option<&'a OperationReview>,
+    /// Provisional ID by final ID.
+    references: HashMap<&'a str, &'a str>,
+    out: Vec<Consequence>,
+}
+
+impl<'a> List<'a> {
+    fn add(&mut self, effect: Effect, record: &'static str, text: String, ids: Ids) {
+        self.out.push(Consequence {
+            effect,
+            record,
+            text,
+            ids,
+            conditions: None,
+        });
+    }
+
+    fn reference(&self, id: &str) -> Option<String> {
+        self.references.get(id).map(|name| (*name).into())
+    }
+
+    /// ID of a stored record, or nothing for a new one.
+    fn period_id(&self, id: &str) -> Option<String> {
+        self.old.periods.contains_key(id).then(|| id.into())
+    }
+
+    fn student(&self, id: &str) -> String {
+        let student = self.next.students.get(id).or(self.old.students.get(id));
+        student.map_or_else(|| id.into(), |s| s.display_name())
+    }
+
+    fn student_id(&self, id: &str) -> Option<String> {
+        self.old.students.contains_key(id).then(|| id.into())
+    }
+
+    fn period(&self, id: &str) -> String {
+        let period = self.next.periods.get(id).or(self.old.periods.get(id));
+        quoted(period.map_or(id, |p| &p.name))
+    }
+
+    fn course(&self, id: &str) -> String {
+        let course = self.next.courses.get(id).or(self.old.courses.get(id));
+        course.map_or_else(|| id.into(), |c| c.name.clone())
+    }
+
+    fn offer(&self, id: &str) -> String {
+        let offer = self.next.offers.get(id).or(self.old.offers.get(id));
+        offer.map_or_else(|| id.into(), |offer| self.offer_name(offer))
+    }
+
+    fn offer_name(&self, offer: &Offer) -> String {
+        let name = self.course(&offer.course_id);
+        match offer.variant.as_str() {
+            "" => name,
+            variant => format!("{name} ({variant})"),
+        }
+    }
+
+    /// Period, weekday and student of a wish list, as the beginning of a sentence.
+    fn place(&self, day: &str, student: &str) -> (String, Ids) {
+        let day = self.next.days.get(day).or(self.old.days.get(day));
+        let (period, weekday) =
+            day.map_or((String::new(), 0), |d| (d.period_id.clone(), d.weekday));
+        let text = format!(
+            "{}, {}, {}",
+            self.period(&period),
+            weekday_name(weekday),
+            self.student(student)
+        );
+        let ids = Ids {
+            period_id: self.period_id(&period),
+            student_id: self.student_id(student),
+            reference: None,
+            ..Ids::default()
+        };
+        (text, ids)
+    }
+
+    fn offers_in(&self, wishes: &[&Wish]) -> String {
+        let offers: Vec<_> = wishes.iter().map(|w| self.offer(&w.offer_id)).collect();
+        offers.join(", ")
+    }
+
+    fn lost_records(&mut self) {
+        let effects = self.review.effects();
+        let old = self.review.change.expected();
+        for year in &effects.deleted_school_years {
+            let students = old.input.student_years.iter();
+            let students = students.filter(|y| y.start_year == *year).count();
+            let periods = old.input.periods.iter();
+            let periods = periods.filter(|p| p.start_year == *year).count();
+            let text = format!(
+                "Schuljahr {} entfällt mit allem, was dazugehört (Schüler: {students}, Perioden: {periods})",
+                year_name(*year)
+            );
+            let start_year = Some(*year);
+            let ids = Ids {
+                start_year,
+                ..Ids::default()
+            };
+            self.add(Effect::Lost, "school_year", text, ids);
+        }
+        for id in &effects.deleted_periods {
+            let days = old.input.days.iter().filter(|d| d.period_id == *id);
+            let days: HashSet<_> = days.map(|d| d.id.as_str()).collect();
+            let here = |day: &str| days.contains(day);
+            let participants = old.input.participations.iter();
+            let text = format!(
+                "Periode {} entfällt mit allem, was dazugehört (Teilnehmer: {}, Angebote: {}, Wünsche: {}, Zuteilungen: {})",
+                self.period(id),
+                participants.filter(|p| p.period_id == *id).count(),
+                old.input.offers.iter().filter(|o| here(&o.day_id)).count(),
+                old.input.wishes.iter().filter(|w| here(&w.day_id)).count(),
+                old.allocations.iter().filter(|a| here(&a.day_id)).count(),
+            );
+            let period_id = Some(id.clone());
+            let ids = Ids {
+                period_id,
+                ..Ids::default()
+            };
+            self.add(Effect::Lost, "period", text, ids);
+        }
+        for id in &effects.deleted_days {
+            let Some(day) = self.old.days.get(id.as_str()).copied() else {
+                continue;
+            };
+            if self.next.periods.contains_key(day.period_id.as_str()) {
+                let text = format!(
+                    "{}: {} ist kein Veranstaltungstag mehr",
+                    self.period(&day.period_id),
+                    weekday_name(day.weekday)
+                );
+                let period_id = Some(day.period_id.clone());
+                let ids = Ids {
+                    period_id,
+                    ..Ids::default()
+                };
+                self.add(Effect::Lost, "day", text, ids);
+            }
+        }
+        for id in &effects.deleted_offers {
+            let Some(offer) = self.old.offers.get(id.as_str()).copied() else {
+                continue;
+            };
+            let period = self.old.period_of(offer);
+            if let Some(period) = period.filter(|p| self.next.periods.contains_key(p.id.as_str())) {
+                let weekday = self.old.days[offer.day_id.as_str()].weekday;
+                let text = format!(
+                    "{}, {}: Angebot {} entfällt",
+                    quoted(&period.name),
+                    weekday_name(weekday),
+                    self.offer_name(offer)
+                );
+                let ids = Ids {
+                    period_id: Some(period.id.clone()),
+                    offer_id: Some(id.clone()),
+                    course_id: Some(offer.course_id.clone()),
+                    ..Ids::default()
+                };
+                self.add(Effect::Lost, "offer", text, ids);
+            }
+        }
+        for id in &effects.deleted_courses {
+            let text = format!("Kurs {} entfällt ganz", quoted(&self.course(id)));
+            let course_id = Some(id.clone());
+            let ids = Ids {
+                course_id,
+                ..Ids::default()
+            };
+            self.add(Effect::Lost, "course", text, ids);
+        }
+        for alias in &old.input.course_aliases {
+            if effects.deleted_course_aliases.contains(&alias.id)
+                && self.next.courses.contains_key(alias.course_id.as_str())
+            {
+                let course = quoted(&self.course(&alias.course_id));
+                let text = format!("Kurs {course}: Die weitere Kennung {} entfällt", alias.id);
+                let course_id = Some(alias.course_id.clone());
+                let ids = Ids {
+                    course_id,
+                    ..Ids::default()
+                };
+                self.add(Effect::Lost, "course_alias", text, ids);
+            }
+        }
+        self.lost_students();
+    }
+
+    fn lost_students(&mut self) {
+        let effects = self.review.effects();
+        let gone: HashSet<_> = effects.deleted_students.iter().collect();
+        for id in &effects.deleted_students {
+            let text = format!(
+                "{} wird mit allen Angaben gelöscht, weil kein Schuljahr und keine Verteilung den Schüler mehr nennt",
+                self.student(id)
+            );
+            let student_id = Some(id.clone());
+            let ids = Ids {
+                student_id,
+                ..Ids::default()
+            };
+            self.add(Effect::Lost, "student", text, ids);
+        }
+        for year in &effects.removed_student_years {
+            if self.next.has_school_year(year.start_year) && !gone.contains(&year.student_id) {
+                let text = format!(
+                    "{}: Die Angaben zum Schuljahr {} entfallen",
+                    self.student(&year.student_id),
+                    year_name(year.start_year)
+                );
+                let ids = Ids {
+                    start_year: Some(year.start_year),
+                    student_id: Some(year.student_id.clone()),
+                    ..Ids::default()
+                };
+                self.add(Effect::Lost, "student_year", text, ids);
+            }
+        }
+        let wishes = self.old.wish_lists();
+        for p in &effects.removed_participations {
+            if !self.next.periods.contains_key(p.period_id.as_str()) {
+                continue;
+            }
+            let own = wishes.iter().filter(|((day, student), _)| {
+                *student == p.student_id
+                    && (self.old.days.get(day)).is_some_and(|d| d.period_id == p.period_id)
+            });
+            let count: usize = own.map(|(_, list)| list.len()).sum();
+            let text = format!(
+                "{}: {} nimmt nicht mehr teil (entfallende Wünsche: {count})",
+                self.period(&p.period_id),
+                self.student(&p.student_id)
+            );
+            let ids = Ids {
+                period_id: Some(p.period_id.clone()),
+                student_id: Some(p.student_id.clone()),
+                ..Ids::default()
+            };
+            self.add(Effect::Lost, "participation", text, ids);
+        }
+    }
+
+    fn lost_values(&mut self) {
+        let mut records = BTreeMap::<_, Vec<_>>::new();
+        for value in &self.review.effects().removed_values {
+            let key = (value.collection, value.id.as_str(), value.start_year);
+            records.entry(key).or_default().push(lost_value(value));
+        }
+        for ((collection, id, start_year), values) in records {
+            let (name, record, ids) = self.owner(collection, id, start_year);
+            let text = format!("{name}: {}", values.join("; "));
+            self.add(Effect::Lost, record, text, ids);
+        }
+    }
+
+    /// Beginning of a sentence about a stored record.
+    fn owner(
+        &self,
+        collection: &str,
+        id: &str,
+        start_year: Option<i16>,
+    ) -> (String, &'static str, Ids) {
+        let mut ids = Ids {
+            start_year,
+            ..Ids::default()
+        };
+        let own = Some(id.to_owned());
+        match collection {
+            "courses" => {
+                ids.course_id = own;
+                (format!("Kurs {}", quoted(&self.course(id))), "course", ids)
+            }
+            "offers" => {
+                ids.offer_id = own;
+                let offer = self.next.offers.get(id);
+                let day = offer.and_then(|o| self.next.days.get(o.day_id.as_str()));
+                let (period, weekday) =
+                    day.map_or(("", 0), |day| (day.period_id.as_str(), day.weekday));
+                ids.period_id = self.period_id(period);
+                let text = format!(
+                    "{}, {}: {}",
+                    self.period(period),
+                    weekday_name(weekday),
+                    self.offer(id)
+                );
+                (text, "offer", ids)
+            }
+            _ => {
+                ids.student_id = own;
+                let name = self.student(id);
+                match start_year {
+                    Some(year) => (
+                        format!("{name}, Schuljahr {}", year_name(year)),
+                        "student_year",
+                        ids,
+                    ),
+                    None => (name, "student", ids),
+                }
+            }
+        }
+    }
+
+    fn wishes(&mut self) {
+        let effects = self.review.effects();
+        let key = |w: &'a Wish| {
+            (
+                w.student_id.as_str(),
+                w.day_id.as_str(),
+                w.offer_id.as_str(),
+            )
+        };
+        let removed: HashSet<_> = effects.removed_wishes.iter().map(key).collect();
+        let rejected = effects.rejected_wishes.iter();
+        let reasons: HashMap<_, _> = rejected
+            .map(|r| (key(&r.wish), r.reason.as_str()))
+            .collect();
+        let mut lost = HashSet::new();
+        for wish in &effects.removed_wishes {
+            if self.operations.is_some_and(|o| o.is_replaced(wish)) {
+                continue;
+            }
+            lost.insert(key(wish));
+            let day = self.old.days.get(wish.day_id.as_str());
+            let period = day.map_or("", |d| d.period_id.as_str());
+            let participation = (period, wish.student_id.as_str());
+            // Otherwise the period or the participation is named with the number of wishes.
+            if !self.next.participations.contains(&participation) {
+                continue;
+            }
+            let reason = self.reason(wish, reasons.get(&key(wish)).copied());
+            let (place, mut ids) = self.place(&wish.day_id, &wish.student_id);
+            ids.offer_id = Some(wish.offer_id.clone());
+            let text = format!(
+                "{place}: Wunsch {} {} entfällt, {reason}",
+                wish.priority,
+                self.offer(&wish.offer_id)
+            );
+            self.add(Effect::Lost, "wish", text, ids);
+        }
+        for rejected in &effects.rejected_wishes {
+            let wish = &rejected.wish;
+            if removed.contains(&key(wish)) {
+                continue;
+            }
+            let (place, mut ids) = self.place(&wish.day_id, &wish.student_id);
+            let known = self.old.offers.contains_key(wish.offer_id.as_str());
+            ids.offer_id = known.then(|| wish.offer_id.clone());
+            let text = format!(
+                "{place}: Wunsch {} {} wird nicht übernommen, {}",
+                wish.priority,
+                self.offer(&wish.offer_id),
+                rejected.reason
+            );
+            self.add(Effect::Rejected, "wish", text, ids);
+        }
+        let (old, next) = (self.old.wish_lists(), self.next.wish_lists());
+        for ((day, student), wishes) in &next {
+            let before = old.get(&(*day, *student)).map_or(&[][..], Vec::as_slice);
+            // What remains of a list that only lost wishes needs no further mention.
+            let kept = before.iter().filter(|w| !lost.contains(&key(w)));
+            if kept
+                .map(|w| &w.offer_id)
+                .eq(wishes.iter().map(|w| &w.offer_id))
+                && (before == wishes.as_slice() || before.len() > wishes.len())
+            {
+                continue;
+            }
+            let (place, ids) = self.place(day, student);
+            let wishes = self.offers_in(wishes);
+            if before.is_empty() {
+                let text = format!("{place}: {wishes}");
+                self.add(Effect::Created, "wish_list", text, ids);
+            } else {
+                let text = format!("{place}: {wishes}; bisher {}", self.offers_in(before));
+                self.add(Effect::Changed, "wish_list", text, ids);
+            }
+        }
+    }
+
+    fn reason(&self, wish: &Wish, known: Option<&str>) -> String {
+        match self.next.offers.get(wish.offer_id.as_str()) {
+            None => "weil das Angebot entfällt".into(),
+            Some(offer) if offer.day_id != wish.day_id => {
+                "weil das Angebot jetzt an einem anderen Tag stattfindet".into()
+            }
+            Some(_) => match known {
+                Some(reason) => reason.into(),
+                None if self.operations.is_some() => "weil die Wunschliste geleert wird".into(),
+                None => "weil andere Wünsche an seine Stelle treten".into(),
+            },
+        }
+    }
+
+    fn results(&mut self) {
+        let effects = self.review.effects();
+        let mut lost = BTreeMap::<&str, (usize, usize)>::new();
+        for allocation in &effects.removed_allocations {
+            if let Some(day) = self.old.days.get(allocation.day_id.as_str()) {
+                lost.entry(day.period_id.as_str()).or_default().0 += 1;
+            }
+        }
+        for result in &effects.removed_period_results {
+            lost.entry(result.period_id.as_str()).or_default().1 += 1;
+        }
+        for (period, (allocations, means)) in lost {
+            if self.next.periods.contains_key(period) {
+                let text = format!(
+                    "{}: Teile der Verteilung entfallen (Zuteilungen: {allocations}, Periodenmittel: {means})",
+                    self.period(period)
+                );
+                let period_id = Some(period.into());
+                let ids = Ids {
+                    period_id,
+                    ..Ids::default()
+                };
+                self.add(Effect::Lost, "result", text, ids);
+            }
+        }
+        for period in &effects.stale_periods {
+            let text = format!(
+                "{}: Die Verteilung veraltet und muss neu berechnet werden",
+                self.period(period)
+            );
+            let period_id = Some(period.clone());
+            let ids = Ids {
+                period_id,
+                ..Ids::default()
+            };
+            self.add(Effect::Stale, "result", text, ids);
+        }
+    }
+
+    /// Only what was not taken over; the rest appears among the new records.
+    fn takeovers(&mut self) {
+        let takeovers = self.operations.map_or(&[][..], |o| o.takeovers());
+        for takeover in takeovers {
+            match takeover {
+                Takeover::Student {
+                    start_year,
+                    student_id,
+                    previous_grade,
+                    selected: false,
+                    reason,
+                } => {
+                    let key = (*start_year, student_id.as_str());
+                    if self.next.years.contains_key(&key) || !self.next.has_school_year(*start_year)
+                    {
+                        continue;
+                    }
+                    let reason = match reason {
+                        LeftOut::Departed => "ausgeschieden",
+                        LeftOut::BeyondLastGrade => "wäre über Klasse 10 hinaus",
+                        LeftOut::Inactive => "inaktiv",
+                        LeftOut::Deselected => "abgewählt",
+                    };
+                    let text = format!(
+                        "{} (bisher Klasse {previous_grade}) kommt nicht in das Schuljahr {}: {reason}",
+                        self.student(student_id),
+                        year_name(*start_year)
+                    );
+                    let ids = Ids {
+                        start_year: Some(*start_year),
+                        student_id: self.student_id(student_id),
+                        ..Ids::default()
+                    };
+                    self.add(Effect::LeftOut, "student", text, ids);
+                }
+                Takeover::Offer {
+                    period_id,
+                    source_offer_id,
+                    selected: false,
+                    ..
+                } if self.next.periods.contains_key(period_id.as_str()) => {
+                    let text = format!(
+                        "{}: Angebot {} wird nicht übernommen",
+                        self.period(period_id),
+                        self.offer(source_offer_id)
+                    );
+                    let known = self.old.offers.contains_key(source_offer_id.as_str());
+                    let ids = Ids {
+                        offer_id: known.then(|| source_offer_id.clone()),
+                        ..Ids::default()
+                    };
+                    self.add(Effect::LeftOut, "offer", text, ids);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn notices(&mut self) {
+        for notice in self.review.notices() {
+            let text = format!(
+                "{}, {}: {}",
+                self.period(&notice.period_id),
+                self.student(&notice.student_id),
+                notice.message
+            );
+            let ids = Ids {
+                period_id: Some(notice.period_id.clone()),
+                student_id: self.student_id(&notice.student_id),
+                ..Ids::default()
+            };
+            self.add(Effect::Notice, "participation", text, ids);
+        }
+    }
+
+    fn changed_records(&mut self) {
+        let old = self.old.input;
+        for before in &old.students {
+            if let Some(after) = self.next.students.get(before.id.as_str()) {
+                let mut changes = Changes::default();
+                changes.text("Vorname", &before.first_name, &after.first_name);
+                changes.text("Nachname", &before.last_name, &after.last_name);
+                changes.attributes(&before.attributes, &after.attributes);
+                self.changed("students", &before.id, None, changes, None);
+            }
+        }
+        for before in &old.student_years {
+            let key = (before.start_year, before.student_id.as_str());
+            if let Some(after) = self.next.years.get(&key) {
+                let mut changes = Changes::default();
+                changes.value("Klasse", &before.grade, &after.grade);
+                changes.value("Status", status(before.status), status(after.status));
+                changes.text("Stammgruppe", &before.home_group, &after.home_group);
+                changes.attributes(&before.attributes, &after.attributes);
+                let year = Some(before.start_year);
+                self.changed("student_years", &before.student_id, year, changes, None);
+            }
+        }
+        for before in &old.periods {
+            if let Some(after) = self.next.periods.get(before.id.as_str()) {
+                let mut changes = Changes::default();
+                changes.text("Name", &before.name, &after.name);
+                changes.value("Beginn", &before.start, &after.start);
+                changes.value("Ende", &before.end, &after.end);
+                changes.value("Wünsche je Tag", &before.max_wishes, &after.max_wishes);
+                let scores = |period: &Period| {
+                    let scores: Vec<_> = period.scores.iter().map(ToString::to_string).collect();
+                    scores.join(", ")
+                };
+                changes.value("Punkte", &scores(before), &scores(after));
+                if !changes.0.is_empty() {
+                    let text =
+                        format!("Periode {}: {}", quoted(&before.name), changes.0.join("; "));
+                    let period_id = Some(before.id.clone());
+                    let ids = Ids {
+                        period_id,
+                        ..Ids::default()
+                    };
+                    self.add(Effect::Changed, "period", text, ids);
+                }
+            }
+        }
+        for before in &old.courses {
+            if let Some(after) = self.next.courses.get(before.id.as_str()) {
+                let mut changes = Changes::default();
+                changes.text("Name", &before.name, &after.name);
+                changes.text("Leitung", &before.leader, &after.leader);
+                self.changed("courses", &before.id, None, changes, None);
+            }
+        }
+        for before in &old.offers {
+            if let Some(after) = self.next.offers.get(before.id.as_str()) {
+                let mut changes = Changes::default();
+                let weekday = |index: &Index<'_>, offer: &Offer| {
+                    let day = index.days.get(offer.day_id.as_str());
+                    day.map_or(String::new(), |d| weekday_name(d.weekday))
+                };
+                let days = (weekday(&self.old, before), weekday(&self.next, after));
+                changes.value("Tag", &days.0, &days.1);
+                changes.text("Variante", &before.variant, &after.variant);
+                let conditions = [&self.old, &self.next].map(|i| i.conditions(&before.id));
+                let [was, now] = &conditions;
+                if was != now {
+                    let was = serde_json::to_string(was).unwrap_or_default();
+                    changes.0.push(format!("Bedingungen bisher {was}"));
+                }
+                let now = now.clone();
+                self.changed("offers", &before.id, None, changes, Some(now));
+            }
+        }
+    }
+
+    fn changed(
+        &mut self,
+        collection: &str,
+        id: &str,
+        start_year: Option<i16>,
+        changes: Changes,
+        conditions: Option<Conditions>,
+    ) {
+        if changes.0.is_empty() {
+            return;
+        }
+        let (name, record, ids) = self.owner(collection, id, start_year);
+        self.out.push(Consequence {
+            effect: Effect::Changed,
+            record,
+            text: format!("{name}: {}", changes.0.join("; ")),
+            ids,
+            conditions,
+        });
+    }
+
+    fn new_records(&mut self) {
+        let next = self.next.input;
+        for year in &next.school_years {
+            if !self.old.has_school_year(year.start_year) {
+                let text = format!("Schuljahr {}", year_name(year.start_year));
+                let start_year = Some(year.start_year);
+                let ids = Ids {
+                    start_year,
+                    ..Ids::default()
+                };
+                self.add(Effect::Created, "school_year", text, ids);
+            }
+        }
+        for period in &next.periods {
+            if !self.old.periods.contains_key(period.id.as_str()) {
+                let participants = next.participations.iter();
+                let participants = participants.filter(|p| p.period_id == period.id).count();
+                let text = format!(
+                    "Periode {} im Schuljahr {}, {} bis {} (Tage: {}; Wünsche je Tag: {}; Teilnehmer: {participants})",
+                    quoted(&period.name),
+                    year_name(period.start_year),
+                    period.start,
+                    period.end,
+                    self.next.weekdays(&period.id),
+                    period.max_wishes
+                );
+                let ids = Ids {
+                    reference: self.reference(&period.id),
+                    start_year: Some(period.start_year),
+                    ..Ids::default()
+                };
+                self.add(Effect::Created, "period", text, ids);
+            }
+        }
+        for day in &next.days {
+            if !self.old.days.contains_key(day.id.as_str())
+                && let Some(period_id) = self.period_id(&day.period_id)
+            {
+                let weekday = weekday_name(day.weekday);
+                let text = format!(
+                    "{}: {weekday} ist Veranstaltungstag",
+                    self.period(&period_id)
+                );
+                let period_id = Some(period_id);
+                let ids = Ids {
+                    period_id,
+                    ..Ids::default()
+                };
+                self.add(Effect::Created, "day", text, ids);
+            }
+        }
+        self.new_students();
+        self.new_courses();
+    }
+
+    fn new_students(&mut self) {
+        let next = self.next.input;
+        let mut years = HashMap::<_, Vec<_>>::new();
+        for year in &next.student_years {
+            years.entry(&year.student_id).or_default().push(year);
+        }
+        for student in &next.students {
+            if self.old.students.contains_key(student.id.as_str()) {
+                continue;
+            }
+            let years = years.get(&student.id).into_iter().flatten();
+            let years =
+                years.map(|y| format!(", Klasse {} ({})", y.grade, year_name(y.start_year)));
+            let text = format!("{}{}", student.display_name(), years.collect::<String>());
+            let ids = Ids {
+                reference: self.reference(&student.id),
+                ..Ids::default()
+            };
+            self.add(Effect::Created, "student", text, ids);
+        }
+        let takeovers = self.operations.map_or(&[][..], |o| o.takeovers()).iter();
+        let taken: HashMap<_, _> = takeovers
+            .filter_map(|takeover| match takeover {
+                Takeover::Student {
+                    start_year,
+                    student_id,
+                    previous_grade,
+                    selected: true,
+                    ..
+                } => Some(((*start_year, student_id.as_str()), *previous_grade)),
+                _ => None,
+            })
+            .collect();
+        for year in &next.student_years {
+            let key = (year.start_year, year.student_id.as_str());
+            if self.old.years.contains_key(&key) {
+                continue;
+            }
+            let Some(student_id) = self.student_id(&year.student_id) else {
+                continue;
+            };
+            let name = self.student(&student_id);
+            let school_year = year_name(year.start_year);
+            let ids = Ids {
+                start_year: Some(year.start_year),
+                student_id: Some(student_id),
+                ..Ids::default()
+            };
+            if let Some(previous) = taken.get(&key) {
+                let text = format!(
+                    "{name} in das Schuljahr {school_year}: Klasse {previous} → {}, {}",
+                    year.grade,
+                    status(year.status)
+                );
+                self.add(Effect::TakenOver, "student", text, ids);
+            } else {
+                let text = format!(
+                    "{name} im Schuljahr {school_year}: Klasse {}, {}",
+                    year.grade,
+                    status(year.status)
+                );
+                self.add(Effect::Created, "student_year", text, ids);
+            }
+        }
+        for p in &next.participations {
+            let key = (p.period_id.as_str(), p.student_id.as_str());
+            // Those of a new period are counted there.
+            if let Some(period_id) = self.period_id(&p.period_id)
+                && !self.old.participations.contains(&key)
+            {
+                let text = format!(
+                    "{}: {} nimmt teil",
+                    self.period(&period_id),
+                    self.student(&p.student_id)
+                );
+                let ids = Ids {
+                    period_id: Some(period_id),
+                    student_id: self.student_id(&p.student_id),
+                    ..Ids::default()
+                };
+                self.add(Effect::Created, "participation", text, ids);
+            }
+        }
+    }
+
+    fn new_courses(&mut self) {
+        let next = self.next.input;
+        for course in &next.courses {
+            if !self.old.courses.contains_key(course.id.as_str()) {
+                let leader = match course.leader.as_str() {
+                    "" => String::new(),
+                    leader => format!(", Leitung {leader}"),
+                };
+                let text = format!("Kurs {}{leader}", quoted(&course.name));
+                let ids = Ids {
+                    reference: self.reference(&course.id),
+                    ..Ids::default()
+                };
+                self.add(Effect::Created, "course", text, ids);
+            }
+        }
+        let known: HashSet<_> = self
+            .old
+            .input
+            .course_aliases
+            .iter()
+            .map(|a| &a.id)
+            .collect();
+        for alias in &next.course_aliases {
+            if !known.contains(&alias.id) {
+                let course = quoted(&self.course(&alias.course_id));
+                let text = format!(
+                    "Kurs {course} ist auch unter der Kennung {} bekannt",
+                    alias.id
+                );
+                self.add(Effect::Created, "course_alias", text, Ids::default());
+            }
+        }
+        let takeovers = self.operations.map_or(&[][..], |o| o.takeovers()).iter();
+        let taken: HashSet<_> = takeovers
+            .filter_map(|takeover| match takeover {
+                Takeover::Offer { offer_id, .. } => Some(offer_id.as_str()),
+                Takeover::Student { .. } => None,
+            })
+            .collect();
+        for offer in &next.offers {
+            if self.old.offers.contains_key(offer.id.as_str()) {
+                continue;
+            }
+            let day = self.next.days.get(offer.day_id.as_str());
+            let (period, weekday) = day.map_or(("", 0), |d| (d.period_id.as_str(), d.weekday));
+            let text = format!(
+                "{}, {}: {}",
+                self.period(period),
+                weekday_name(weekday),
+                self.offer_name(offer)
+            );
+            let known = self.old.courses.contains_key(offer.course_id.as_str());
+            self.out.push(Consequence {
+                effect: if taken.contains(offer.id.as_str()) {
+                    Effect::TakenOver
+                } else {
+                    Effect::Created
+                },
+                record: "offer",
+                text,
+                ids: Ids {
+                    reference: self.reference(&offer.id),
+                    period_id: self.period_id(period),
+                    course_id: known.then(|| offer.course_id.clone()),
+                    ..Ids::default()
+                },
+                conditions: Some(self.next.conditions(&offer.id)),
+            });
+        }
+    }
+}
+
+fn status(status: StudentStatus) -> &'static str {
+    match status {
+        StudentStatus::Active => "aktiv",
+        StudentStatus::Inactive => "inaktiv",
+        StudentStatus::Departed => "ausgeschieden",
+    }
+}
+
+/// New and different values of a record that remains. Removed ones are losses.
+#[derive(Default)]
+struct Changes(Vec<String>);
+
+impl Changes {
+    fn text(&mut self, field: &str, before: &str, after: &str) {
+        match (before, after) {
+            _ if before == after => {}
+            (_, "") => {}
+            ("", after) => self.0.push(format!("{field} neu {}", quoted(after))),
+            _ => {
+                let change = format!("{field} {} → {}", quoted(before), quoted(after));
+                self.0.push(change);
+            }
+        }
+    }
+
+    fn value<T: PartialEq + std::fmt::Display + ?Sized>(
+        &mut self,
+        field: &str,
+        before: &T,
+        after: &T,
+    ) {
+        if before != after {
+            self.0.push(format!("{field} {before} → {after}"));
+        }
+    }
+
+    fn attributes(&mut self, before: &Attributes, after: &Attributes) {
+        for (name, value) in after {
+            match before.get(name) {
+                Some(known) if known == value => {}
+                Some(known) => {
+                    let change = format!("Merkmal {name} {} → {}", shown(known), shown(value));
+                    self.0.push(change);
+                }
+                None => self.0.push(format!("Merkmal {name} neu {}", shown(value))),
+            }
+        }
+    }
+}
+
+/// Nested values from import files can be long.
+fn shown(value: &JsonValue) -> String {
+    const LONGEST: usize = 80;
+    let text = value.to_string();
+    if text.chars().count() <= LONGEST {
+        return text;
+    }
+    let start: String = text.chars().take(LONGEST).collect();
+    format!("{start}…")
+}
+
+fn lost_value(value: &RemovedValue) -> String {
+    if value.field == "conditions" {
+        let mut short = Conditions::default();
+        let conditions: Vec<Condition> = from_json_value(&value.value).unwrap_or_default();
+        conditions.iter().for_each(|c| short.add(c));
+        let short = serde_json::to_string(&short).unwrap_or_default();
+        return format!("Bedingungen {short} entfallen");
+    }
+    let text = shown(&value.value);
+    match value.field {
+        "home_group" => format!("Stammgruppe {text} entfällt"),
+        "leader" => format!("Leitung {text} entfällt"),
+        "variant" => format!("Variante {text} entfällt"),
+        _ => format!("Merkmale {text} entfallen"),
+    }
+}

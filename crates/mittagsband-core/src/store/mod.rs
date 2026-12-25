@@ -213,22 +213,16 @@ impl Store {
         expected: &Snapshot,
         proposed: Dataset,
     ) -> Result<PreparedChange> {
-        self.prepare_with(ctx, expected, proposed, vec![], vec![])
+        self.require(ctx, expected)?;
+        prepare(ctx, expected, proposed)
     }
 
-    fn prepare_with(
-        &self,
-        ctx: &Context,
-        expected: &Snapshot,
-        proposed: Dataset,
-        rejected: Vec<RejectedWish>,
-        adjustments: Vec<String>,
-    ) -> Result<PreparedChange> {
-        // The proposed state is validated completely; the stored one only has to match.
+    /// The proposed state is validated completely; the stored one only has to match.
+    fn require(&self, ctx: &Context, expected: &Snapshot) -> Result<()> {
         if self.read(ctx)? != *expected {
             return Err(conflict());
         }
-        changes::prepare(ctx, expected, proposed, rejected, adjustments)
+        Ok(())
     }
 
     /// Merge mentioned records; unspecified records and fields remain unchanged.
@@ -239,32 +233,8 @@ impl Store {
         input: &Import,
         strict: bool,
     ) -> Result<PreparedChange> {
-        if input.data.schema_version != model::SCHEMA_VERSION {
-            return Err(change_error(
-                "invalid",
-                format!("schema_version {} erforderlich", model::SCHEMA_VERSION),
-            ));
-        }
-        let (proposed, rejected, adjustments) = merge::merge_input(ctx, &expected.input, input)?;
-        let prepared = self.prepare_with(ctx, expected, proposed, rejected, adjustments)?;
-        if strict {
-            const ABORTED: &str = "Strikter Import abgebrochen, nichts gespeichert.";
-            let effects = prepared.effects();
-            if let Some(first) = effects.rejected_wishes.first() {
-                let more = match effects.rejected_wishes.len() - 1 {
-                    0 => String::new(),
-                    n => format!(" (und {n} weitere)"),
-                };
-                return Err(change_error("invalid", format!("{ABORTED} {first}{more}")));
-            }
-            if !effects.removed_wishes.is_empty() {
-                return Err(change_error(
-                    "invalid",
-                    format!("{ABORTED} Gespeicherte Wünsche würden entfernt."),
-                ));
-            }
-        }
-        Ok(prepared)
+        self.require(ctx, expected)?;
+        prepare_import(ctx, expected, input, strict)
     }
 
     /// The prepared value binds confirmation to its original revision and effects.
@@ -378,6 +348,50 @@ impl Store {
             })(),
         )
     }
+}
+
+/// Like [`Store::prepare`] for a state that the caller has just read.
+pub(crate) fn prepare(
+    ctx: &Context,
+    expected: &Snapshot,
+    proposed: Dataset,
+) -> Result<PreparedChange> {
+    changes::prepare(ctx, expected, proposed, vec![], vec![])
+}
+
+/// Like [`Store::prepare_import`] for a state that the caller has just read.
+pub(crate) fn prepare_import(
+    ctx: &Context,
+    expected: &Snapshot,
+    input: &Import,
+    strict: bool,
+) -> Result<PreparedChange> {
+    if input.data.schema_version != model::SCHEMA_VERSION {
+        return Err(change_error(
+            "invalid",
+            format!("schema_version {} erforderlich", model::SCHEMA_VERSION),
+        ));
+    }
+    let (proposed, rejected, adjustments) = merge::merge_input(ctx, &expected.input, input)?;
+    let prepared = changes::prepare(ctx, expected, proposed, rejected, adjustments)?;
+    if strict {
+        const ABORTED: &str = "Strikter Import abgebrochen, nichts gespeichert.";
+        let effects = prepared.effects();
+        if let Some(first) = effects.rejected_wishes.first() {
+            let more = match effects.rejected_wishes.len() - 1 {
+                0 => String::new(),
+                n => format!(" (und {n} weitere)"),
+            };
+            return Err(change_error("invalid", format!("{ABORTED} {first}{more}")));
+        }
+        if !effects.removed_wishes.is_empty() {
+            return Err(change_error(
+                "invalid",
+                format!("{ABORTED} Gespeicherte Wünsche würden entfernt."),
+            ));
+        }
+    }
+    Ok(prepared)
 }
 
 fn conflict() -> anyhow::Error {

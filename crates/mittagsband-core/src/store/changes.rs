@@ -1,12 +1,14 @@
 use super::Snapshot;
 use crate::{
     context::Context,
-    domain::{Allocation, Attributes, JsonValue, PeriodResult, is_storable, to_json_value},
+    domain::{
+        Allocation, Attributes, JsonValue, PeriodResult, is_storable, null_default, to_json_value,
+    },
     model::{self, Condition, Dataset, Wish},
     validation::{RejectedWish, WishRules},
 };
 use anyhow::{Context as _, Result, bail};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     hash::Hash,
@@ -40,35 +42,93 @@ pub struct Effects {
 
 /// How many stored records and values a change removes. Overwritten values are named in
 /// [`Effects::changed_values`], but they are no loss.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 pub struct Losses {
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub students: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub school_years: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub student_years: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub periods: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub participations: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub days: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub courses: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub course_aliases: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub offers: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub wishes: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub allocations: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub period_results: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub allocation_runs: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub values: usize,
 }
 
@@ -77,6 +137,45 @@ fn is_zero(count: &usize) -> bool {
 }
 
 impl Losses {
+    /// What disappears if `next` replaces everything, by comparing all records and values.
+    pub fn between(old: &Snapshot, next: &Snapshot) -> Result<Self> {
+        let (a, b) = (&old.input, &next.input);
+        Ok(Self {
+            students: missing(&a.students, &b.students, |s| &s.id).len(),
+            school_years: missing(&a.school_years, &b.school_years, |y| y.start_year).len(),
+            student_years: missing(&a.student_years, &b.student_years, |y| {
+                (y.start_year, &y.student_id)
+            })
+            .len(),
+            periods: missing(&a.periods, &b.periods, |p| &p.id).len(),
+            participations: missing(&a.participations, &b.participations, |p| {
+                (&p.period_id, &p.student_id)
+            })
+            .len(),
+            days: missing(&a.days, &b.days, |d| &d.id).len(),
+            courses: missing(&a.courses, &b.courses, |c| &c.id).len(),
+            course_aliases: missing(&a.course_aliases, &b.course_aliases, |a| &a.id).len(),
+            offers: missing(&a.offers, &b.offers, |o| &o.id).len(),
+            wishes: missing(&a.wishes, &b.wishes, |w| {
+                (&w.student_id, &w.day_id, &w.offer_id)
+            })
+            .len(),
+            allocations: missing(&old.allocations, &next.allocations, |a| {
+                (&a.student_id, &a.day_id)
+            })
+            .len(),
+            period_results: missing(&old.period_results, &next.period_results, |r| {
+                (&r.student_id, &r.period_id)
+            })
+            .len(),
+            allocation_runs: missing(&old.allocation_runs, &next.allocation_runs, |r| {
+                &r.period_id
+            })
+            .len(),
+            values: Values::between(a, b)?.removed.len(),
+        })
+    }
+
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
@@ -469,6 +568,10 @@ impl PreparedChange {
     }
     pub fn snapshot(&self) -> &Snapshot {
         &self.next
+    }
+    /// The stored state the change starts from.
+    pub fn expected(&self) -> &Snapshot {
+        &self.expected
     }
 }
 

@@ -3,11 +3,15 @@
 //! The desktop interface translates its forms into these operations; other adapters read them
 //! from JSON. A missing field stays unchanged. An explicit `null` is an error, because it would
 //! otherwise be ignored without notice.
+//!
+//! With the feature `schema`, the comments on the fields become the descriptions an agent reads.
+//! They are therefore written in German. The agent sees all operations as one object, so a field
+//! that means the same in several of them is described only once.
 use super::{Error, Review, Service};
 use crate::{
     context::Context,
     domain::{Attributes, JsonValue, Score, from_json_value},
-    model::{StudentStatus, Wish},
+    model::{Dataset, StudentStatus, Wish},
     store::{Losses, Snapshot},
 };
 use anyhow::Result;
@@ -67,19 +71,27 @@ fn attributes<'de, D: Deserializer<'de>>(d: D) -> Result<Attributes, D::Error> {
 
 /// `source_year` proposes its students with a higher grade; `students` changes single proposals.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CreateSchoolYear {
+    /// Startjahr des Schuljahres; 2026 steht für 2026/27. Bei create_period sonst aus start abgeleitet: ab 1. Juli zählt das neue.
+    #[cfg_attr(feature = "schema", schemars(with = "i64"))]
     pub start_year: i16,
+    /// Früheres Schuljahr, dessen Schüler übernommen werden: aktive steigen auf und sind ausgewählt, inaktive und über Klasse 10 hinaus abgewählt.
     #[serde(default, deserialize_with = "given")]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<i64>"))]
     pub source_year: Option<i16>,
+    /// Abweichungen von dieser Übernahme.
     #[serde(default, deserialize_with = "objects")]
     pub students: Vec<StudentTakeover>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct StudentTakeover {
     pub student_id: String,
+    /// Übernehmen?
     #[serde(default, deserialize_with = "given")]
     pub selected: Option<bool>,
     #[serde(default, deserialize_with = "given")]
@@ -89,6 +101,10 @@ pub struct StudentTakeover {
     #[serde(default, deserialize_with = "given")]
     pub status: Option<StudentStatus>,
     #[serde(default, deserialize_with = "attributes")]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "BTreeMap<String, serde_json::Value>")
+    )]
     pub set_attributes: Attributes,
     #[serde(default)]
     pub remove_attributes: Vec<String>,
@@ -96,39 +112,58 @@ pub struct StudentTakeover {
 
 /// Also deletes the periods of the school year and students that nothing refers to any more.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct DeleteSchoolYear {
+    #[cfg_attr(feature = "schema", schemars(with = "i64"))]
     pub start_year: i16,
 }
 
 /// Without `start_year`, the first day decides about the school year, which must exist.
 /// `source_period_id` proposes days, offers, wish limit and scores of another period.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CreatePeriod {
+    /// Neue vorläufige Kennung wie "new:schach"; spätere Operationen verwenden sie als Kennung.
     #[serde(rename = "ref")]
     pub reference: String,
     pub name: String,
+    /// Erster Tag, JJJJ-MM-TT
     pub start: String,
+    /// Letzter Tag, JJJJ-MM-TT
     pub end: String,
     #[serde(default, deserialize_with = "given")]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<i64>"))]
     pub start_year: Option<i16>,
+    /// Periode, deren Tage, Angebote, Bedingungen, Wunschzahl und Punkte übernommen werden.
     #[serde(default, deserialize_with = "given")]
     pub source_period_id: Option<String>,
+    /// 1 = Montag bis 7 = Sonntag; bei update_period die vollständige neue Liste.
     #[serde(default, deserialize_with = "given")]
     pub weekdays: Option<Vec<i64>>,
+    /// Höchstzahl der Wünsche je Tag, ohne Angabe 2.
     #[serde(default, deserialize_with = "given")]
     pub max_wishes: Option<i64>,
+    /// Punkte je Priorität, zuerst "1", dann nie steigend, etwa ["1", "1/2"].
     #[serde(default, deserialize_with = "given")]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<Vec<String>>"))]
     pub scores: Option<Vec<Score>>,
+    /// Abweichungen von der Übernahme aus source_period_id.
     #[serde(default, deserialize_with = "objects")]
     pub offers: Vec<OfferTakeover>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct OfferTakeover {
+    /// Angebot der Quellperiode
     pub source_offer_id: String,
+    /// Vorläufige Kennung des übernommenen Angebots, etwa für set_wishes im selben Plan.
+    #[serde(default, rename = "ref", deserialize_with = "given")]
+    pub reference: Option<String>,
+    /// Übernehmen?
     #[serde(default, deserialize_with = "given")]
     pub selected: Option<bool>,
     #[serde(default, deserialize_with = "given")]
@@ -145,6 +180,7 @@ pub struct OfferTakeover {
 
 /// The school year of a period never changes. Offers on a removed weekday disappear.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct UpdatePeriod {
     pub period_id: String,
@@ -159,30 +195,39 @@ pub struct UpdatePeriod {
     #[serde(default, deserialize_with = "given")]
     pub max_wishes: Option<i64>,
     #[serde(default, deserialize_with = "given")]
+    #[cfg_attr(feature = "schema", schemars(with = "Option<Vec<String>>"))]
     pub scores: Option<Vec<Score>>,
 }
 
 /// Also deletes students that nothing refers to any more.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct DeletePeriod {
     pub period_id: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CreateStudent {
     #[serde(rename = "ref")]
     pub reference: String,
     pub first_name: String,
     pub last_name: String,
+    /// Wie bei vorhandenen Schülern geschrieben, etwa "female" oder "male"; später unveränderlich.
     pub gender: String,
-    /// Permanent attributes; those of one school year belong to [`SetStudentYear`].
+    /// Merkmale setzen: Name und Wert (true, false, Zahl, Text). Dauerhaft bei create_student und update_student, sonst nur für das Schuljahr.
     #[serde(default, deserialize_with = "attributes")]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "BTreeMap<String, serde_json::Value>")
+    )]
     pub set_attributes: Attributes,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct UpdateStudent {
     pub student_id: String,
@@ -190,11 +235,15 @@ pub struct UpdateStudent {
     pub first_name: Option<String>,
     #[serde(default, deserialize_with = "given")]
     pub last_name: Option<String>,
-    /// Only confirms the stored value; the gender cannot change.
     #[serde(default, deserialize_with = "given")]
     pub gender: Option<String>,
     #[serde(default, deserialize_with = "attributes")]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "BTreeMap<String, serde_json::Value>")
+    )]
     pub set_attributes: Attributes,
+    /// Namen zu entfernender Merkmale
     #[serde(default)]
     pub remove_attributes: Vec<String>,
 }
@@ -202,18 +251,25 @@ pub struct UpdateStudent {
 /// Creates or changes the record of a student in a school year. A new one needs a grade.
 /// It does not change any participation.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SetStudentYear {
     pub student_id: String,
+    #[cfg_attr(feature = "schema", schemars(with = "i64"))]
     pub start_year: i16,
+    /// Klassenstufe 1 bis 10; Pflicht, wenn der Schüler im Schuljahr neu ist.
     #[serde(default, deserialize_with = "given")]
     pub grade: Option<i64>,
-    /// An empty text removes the student from the group.
+    /// Stammgruppe; "" entfernt sie.
     #[serde(default, deserialize_with = "given")]
     pub home_group: Option<String>,
     #[serde(default, deserialize_with = "given")]
     pub status: Option<StudentStatus>,
     #[serde(default, deserialize_with = "attributes")]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "BTreeMap<String, serde_json::Value>")
+    )]
     pub set_attributes: Attributes,
     #[serde(default)]
     pub remove_attributes: Vec<String>,
@@ -222,13 +278,16 @@ pub struct SetStudentYear {
 /// Also ends the participation in the periods of the school year. A student that nothing refers
 /// to after the last operation is deleted.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct RemoveStudentFromYear {
     pub student_id: String,
+    #[cfg_attr(feature = "schema", schemars(with = "i64"))]
     pub start_year: i16,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SetParticipation {
     pub student_id: String,
@@ -239,23 +298,27 @@ pub struct SetParticipation {
 /// With `period_id` and `weekdays`, the course is offered there at once. If the course already
 /// exists in other periods, it is the same course, and `ref` stands for it.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CreateCourse {
     #[serde(rename = "ref")]
     pub reference: String,
     pub name: String,
+    /// Kursleitung; "" entfernt sie.
     #[serde(default, deserialize_with = "given")]
     pub leader: Option<String>,
     #[serde(default, deserialize_with = "given")]
     pub period_id: Option<String>,
     #[serde(default)]
     pub weekdays: Vec<i64>,
+    /// Plätze je Angebot
     #[serde(default, deserialize_with = "given")]
     pub max_participants: Option<i64>,
 }
 
 /// Applies to all periods with this course.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct UpdateCourse {
     pub course_id: String,
@@ -267,6 +330,7 @@ pub struct UpdateCourse {
 
 /// The course must be offered there. Without any offer after the last operation, it is deleted.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct RemoveCourseFromPeriod {
     pub course_id: String,
@@ -276,60 +340,75 @@ pub struct RemoveCourseFromPeriod {
 /// Creates an offer with `ref` or changes the one with `offer_id`. A new one needs course,
 /// period and weekday. An existing one keeps its course and period.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SetOffer {
     #[serde(default, rename = "ref", deserialize_with = "given")]
     pub reference: Option<String>,
+    /// Vorhandenes Angebot; für ein neues stattdessen ref, course_id, period_id und weekday.
     #[serde(default, deserialize_with = "given")]
     pub offer_id: Option<String>,
     #[serde(default, deserialize_with = "given")]
     pub course_id: Option<String>,
     #[serde(default, deserialize_with = "given")]
     pub period_id: Option<String>,
+    /// 1 = Montag bis 7 = Sonntag
     #[serde(default, deserialize_with = "given")]
     pub weekday: Option<i64>,
+    /// Unterscheidet Angebote desselben Kurses am selben Tag.
     #[serde(default, deserialize_with = "given")]
     pub variant: Option<String>,
+    /// Nur genannte Bedingungen ändern sich, die übrigen bleiben.
     #[serde(default, deserialize_with = "object")]
     pub conditions: Conditions,
     #[serde(default)]
     pub remove_conditions: Vec<ConditionKind>,
+    /// Merkmale, deren Bedingung entfällt
     #[serde(default)]
     pub remove_attribute_conditions: Vec<String>,
 }
 
 /// Short form of the conditions of an offer. In an operation, only the named ones change.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Conditions {
+    /// Plätze; ohne Bedingung unbegrenzt
     #[serde(
         default,
         deserialize_with = "given",
         skip_serializing_if = "Option::is_none"
     )]
     pub max_participants: Option<i64>,
+    /// Erlaubte Klassenstufen
     #[serde(
         default,
         deserialize_with = "given",
         skip_serializing_if = "Option::is_none"
     )]
     pub grades: Option<Vec<i64>>,
+    /// Erlaubte Geschlechter
     #[serde(
         default,
         deserialize_with = "given",
         skip_serializing_if = "Option::is_none"
     )]
     pub genders: Option<Vec<String>>,
-    /// Required value for each attribute.
+    /// Verlangte Merkmale mit Wert
     #[serde(
         default,
         deserialize_with = "attributes",
         skip_serializing_if = "Attributes::is_empty"
     )]
+    #[cfg_attr(
+        feature = "schema",
+        schemars(with = "BTreeMap<String, serde_json::Value>")
+    )]
     pub attributes: Attributes,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ConditionKind {
     MaxParticipants,
@@ -338,6 +417,7 @@ pub enum ConditionKind {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct DeleteOffer {
     pub offer_id: String,
@@ -345,11 +425,13 @@ pub struct DeleteOffer {
 
 /// Replaces the whole list of a student for one day; the order is the priority.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SetWishes {
     pub student_id: String,
     pub period_id: String,
     pub weekday: i64,
+    /// Vollständige neue Wunschliste, höchster Wunsch zuerst; [] leert sie.
     pub offer_ids: Vec<String>,
 }
 
@@ -370,6 +452,16 @@ macro_rules! operations {
                     $($name => Some(from_json_value(fields).map(Self::$kind)),)*
                     _ => None,
                 }
+            }
+        }
+
+        #[cfg(feature = "schema")]
+        impl Operation {
+            /// Name and fields of every operation.
+            pub fn schemas(
+                generator: &mut schemars::SchemaGenerator,
+            ) -> Vec<(&'static str, schemars::Schema)> {
+                vec![$(($name, <$kind as schemars::JsonSchema>::json_schema(generator))),*]
             }
         }
 
@@ -427,16 +519,22 @@ impl Operation {
         }
     }
 
-    /// The provisional ID this operation assigns.
-    fn reference(&self) -> Option<(state::Kind, &str)> {
-        let (kind, reference) = match self {
-            Self::CreatePeriod(o) => (state::Kind::Period, &o.reference),
-            Self::CreateStudent(o) => (state::Kind::Student, &o.reference),
-            Self::CreateCourse(o) => (state::Kind::Course, &o.reference),
-            Self::SetOffer(o) => (state::Kind::Offer, o.reference.as_ref()?),
-            _ => return None,
-        };
-        Some((kind, reference))
+    /// The provisional IDs this operation assigns.
+    fn references(&self) -> Vec<(state::Kind, &str)> {
+        fn offer(reference: &Option<String>) -> Option<(state::Kind, &str)> {
+            Some((state::Kind::Offer, reference.as_deref()?))
+        }
+        match self {
+            Self::CreatePeriod(o) => {
+                let offers = o.offers.iter().filter_map(|o| offer(&o.reference));
+                let period = (state::Kind::Period, o.reference.as_str());
+                [period].into_iter().chain(offers).collect()
+            }
+            Self::CreateStudent(o) => vec![(state::Kind::Student, &o.reference)],
+            Self::CreateCourse(o) => vec![(state::Kind::Course, &o.reference)],
+            Self::SetOffer(o) => offer(&o.reference).into_iter().collect(),
+            _ => vec![],
+        }
     }
 }
 
@@ -543,6 +641,11 @@ impl OperationProblem {
         self
     }
 
+    fn about(mut self, field: &str, id: impl Into<String>) -> Self {
+        self.error = self.error.about(field, id);
+        self
+    }
+
     fn hint(mut self, hint: impl Into<String>) -> Self {
         self.hint = Some(hint.into());
         self
@@ -588,6 +691,13 @@ impl OperationErrors {
         }
         Err(Self(errors).into())
     }
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+    /// Never true; there is always at least one.
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
     pub fn first(&self) -> &OperationError {
         &self.0[0]
     }
@@ -627,9 +737,47 @@ pub struct OperationReview {
     review: Review,
     created: BTreeMap<String, String>,
     lists: state::Lists,
+    takeovers: Vec<Takeover>,
+}
+
+/// What an operation proposed from an earlier school year or period, taken over or not.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Takeover {
+    Student {
+        start_year: i16,
+        student_id: String,
+        /// Grade in the source year.
+        previous_grade: i64,
+        selected: bool,
+        reason: LeftOut,
+    },
+    Offer {
+        period_id: String,
+        source_offer_id: String,
+        /// Of the new offer, if it was taken over.
+        offer_id: String,
+        selected: bool,
+    },
+}
+
+/// Why a student is not proposed for the next school year.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LeftOut {
+    Departed,
+    BeyondLastGrade,
+    Inactive,
+    Deselected,
 }
 
 impl OperationReview {
+    pub fn takeovers(&self) -> &[Takeover] {
+        &self.takeovers
+    }
+    /// Whether the wish makes room for others because its list was set anew.
+    pub(super) fn is_replaced(&self, wish: &Wish) -> bool {
+        let list = (self.lists).get(&(wish.student_id.clone(), wish.day_id.clone()));
+        list.is_some_and(|l| !l.offers.is_empty() && l.replaced.contains(&wish.offer_id))
+    }
     pub fn review(&self) -> &Review {
         &self.review
     }
@@ -643,12 +791,8 @@ impl OperationReview {
     /// Wishes that an explicitly set list replaces are no loss, unless that list is empty.
     pub fn losses(&self) -> Losses {
         let mut losses = self.review.effects().losses();
-        let replaced = |wish: &&Wish| {
-            let list = (self.lists).get(&(wish.student_id.clone(), wish.day_id.clone()));
-            list.is_some_and(|l| !l.offers.is_empty() && l.replaced.contains(&wish.offer_id))
-        };
         let removed = self.review.effects().removed_wishes.iter();
-        losses.wishes -= removed.filter(replaced).count();
+        losses.wishes -= removed.filter(|wish| self.is_replaced(wish)).count();
         losses
     }
 }
@@ -662,14 +806,27 @@ impl Service {
         expected: &Snapshot,
         operations: &[Operation],
     ) -> Result<OperationReview> {
-        check_count(operations.len())?;
-        let outcome = state::apply(ctx, expected, operations)?;
-        let review = self.prepare_change(ctx, expected, outcome.input)?;
-        state::check_lists(&outcome.lists, &review)?;
-        Ok(OperationReview {
-            review,
-            created: outcome.created,
-            lists: outcome.lists,
+        review_operations(ctx, expected, operations, |input| {
+            self.prepare_change(ctx, expected, input)
         })
     }
+}
+
+/// `prepare` turns the outcome of all operations into a review.
+pub(super) fn review_operations(
+    ctx: &Context,
+    expected: &Snapshot,
+    operations: &[Operation],
+    prepare: impl FnOnce(Dataset) -> Result<Review>,
+) -> Result<OperationReview> {
+    check_count(operations.len())?;
+    let outcome = state::apply(ctx, expected, operations)?;
+    let review = prepare(outcome.input)?;
+    state::check_lists(&outcome.lists, &review)?;
+    Ok(OperationReview {
+        review,
+        created: outcome.created,
+        lists: outcome.lists,
+        takeovers: outcome.takeovers,
+    })
 }

@@ -22,6 +22,7 @@ mod courses;
 mod overview;
 mod results;
 mod students;
+mod tables;
 #[cfg(test)]
 mod tests;
 mod wishes;
@@ -30,6 +31,7 @@ pub use courses::*;
 pub use overview::*;
 pub use results::*;
 pub use students::*;
+pub use tables::*;
 pub use wishes::*;
 
 /// Entries of a page if the query does not say otherwise.
@@ -81,10 +83,7 @@ impl Reader {
         let Some(cursor) = cursor else {
             return Ok((0, origin));
         };
-        let (start, bound) = cursor
-            .split_once('-')
-            .and_then(|(start, bound)| Some((start.parse::<usize>().ok()?, bound)))
-            .ok_or_else(|| Error::new("invalid", "Der Cursor ist unbekannt.").at("cursor"))?;
+        let (start, bound) = read_cursor(cursor)?;
         if bound != origin {
             let message = "Der Cursor gehört zu einer anderen Abfrage, oder die Planung wurde inzwischen geändert. Bitte ohne Cursor neu beginnen.";
             return Err(Error::new("conflict", message).at("cursor").into());
@@ -102,33 +101,54 @@ impl Reader {
         limit: Option<usize>,
         entry: impl FnMut(T) -> U,
     ) -> Result<Page<U>> {
-        let limit = limit.unwrap_or(PAGE);
-        if !(1..=MAX_PAGE).contains(&limit) {
-            let message = format!("Möglich sind 1 bis {MAX_PAGE} Einträge je Seite.");
-            return Err(Error::new("invalid", &message).at("limit").into());
-        }
         let (start, origin) = self.start(query, cursor)?;
-        let total = rows.len();
-        let mut items = vec![];
-        let mut size = 0;
-        for item in rows.into_iter().skip(start).take(limit).map(entry) {
-            size += serde_json::to_string(&item)?.len();
-            // Even an entry that is too large by itself has to appear on some page.
-            if size > PAGE_BYTES && !items.is_empty() {
-                break;
-            }
-            items.push(item);
-        }
-        let end = start.saturating_add(items.len());
-        Ok(Page {
-            total,
-            next_cursor: (end < total).then(|| format!("{end}-{origin}")),
-            items,
-        })
+        paginate(rows, start, &origin, limit, entry)
     }
 }
 
-fn fingerprint(value: &impl Serialize) -> Result<String> {
+/// Cut out the page that begins at `start`. `origin` binds the next cursor to the query.
+pub(super) fn paginate<T, U: Serialize>(
+    rows: Vec<T>,
+    start: usize,
+    origin: &str,
+    limit: Option<usize>,
+    entry: impl FnMut(T) -> U,
+) -> Result<Page<U>> {
+    let limit = limit.unwrap_or(PAGE);
+    if !(1..=MAX_PAGE).contains(&limit) {
+        let message = format!("Möglich sind 1 bis {MAX_PAGE} Einträge je Seite.");
+        return Err(Error::new("invalid", &message).at("limit").into());
+    }
+    let total = rows.len();
+    let mut items = vec![];
+    let mut size = 0;
+    for item in rows.into_iter().skip(start).take(limit).map(entry) {
+        size += serde_json::to_string(&item)?.len();
+        // Even an entry that is too large by itself has to appear on some page.
+        if size > PAGE_BYTES && !items.is_empty() {
+            break;
+        }
+        items.push(item);
+    }
+    let end = start.saturating_add(items.len());
+    Ok(Page {
+        total,
+        next_cursor: (end < total).then(|| format!("{end}-{origin}")),
+        items,
+    })
+}
+
+/// Position and origin named by a cursor.
+pub(super) fn read_cursor(cursor: &str) -> Result<(usize, &str)> {
+    let parts = cursor.split_once('-');
+    let parts = parts.and_then(|(start, bound)| Some((start.parse().ok()?, bound)));
+    parts.ok_or_else(|| {
+        let error = Error::new("invalid", "Der Cursor ist unbekannt.");
+        error.at("cursor").into()
+    })
+}
+
+pub(super) fn fingerprint(value: &impl Serialize) -> Result<String> {
     use sha2::{Digest, Sha256};
     let digest = format!("{:x}", Sha256::digest(domain::canonical_json(value)?));
     Ok(digest[..12].into())
@@ -291,7 +311,7 @@ impl<'a> PeriodIndex<'a> {
 
 impl super::Conditions {
     /// Take over a stored condition; the opposite of applying the short form.
-    fn add(&mut self, condition: &Condition) {
+    pub(super) fn add(&mut self, condition: &Condition) {
         match condition {
             Condition::MaxParticipants { value } => self.max_participants = Some(*value),
             Condition::Grades { value } => self.grades = Some(value.clone()),
@@ -301,6 +321,27 @@ impl super::Conditions {
             }
         }
     }
+}
+
+/// Startjahr 2026 heißt „2026/27“.
+pub(super) fn year_name(start_year: i16) -> String {
+    format!("{start_year}/{:02}", (start_year + 1) % 100)
+}
+
+pub(super) const WEEKDAYS: [&str; 7] = [
+    "Montag",
+    "Dienstag",
+    "Mittwoch",
+    "Donnerstag",
+    "Freitag",
+    "Samstag",
+    "Sonntag",
+];
+
+pub(super) fn weekday_name(weekday: i64) -> String {
+    let index = usize::try_from(weekday - 1).ok();
+    let name = index.and_then(|i| WEEKDAYS.get(i));
+    name.map_or_else(|| weekday.to_string(), |name| (*name).into())
 }
 
 fn is_false(value: &bool) -> bool {

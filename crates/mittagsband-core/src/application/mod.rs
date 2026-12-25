@@ -15,11 +15,13 @@ mod backup;
 mod calculation;
 mod drafts;
 mod error;
+mod exchange;
 mod files;
 mod lock;
 mod marks;
 mod operations;
 mod periods;
+mod plans;
 pub mod reports;
 #[cfg(test)]
 mod tests;
@@ -28,11 +30,13 @@ use calculation::analyze_snapshot;
 pub use calculation::{WishChoice, WishOptions};
 pub use drafts::{OfferDraft, PeriodDraft, SchoolYearDraft, SchoolYearRow};
 pub use error::{Error, describe};
+pub use exchange::*;
 pub use lock::acquire_allocation_lock;
 use lock::acquire_creation_lock;
 pub use marks::{AttributeChanges, has_mark, known_marks, mark_changes};
 pub use operations::*;
 pub use periods::{check_period, previous_school_year, scores_for};
+pub use plans::*;
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Notice {
@@ -48,6 +52,10 @@ pub struct Review {
     notices: Vec<Notice>,
 }
 impl Review {
+    fn new(expected: &Snapshot, change: PreparedChange) -> Self {
+        let notices = notices(expected, change.snapshot());
+        Self { change, notices }
+    }
     pub fn effects(&self) -> &Effects {
         self.change.effects()
     }
@@ -253,8 +261,7 @@ impl Service {
             .open(ctx)?
             .prepare(ctx, expected, proposed)
             .map_err(invalid)?;
-        let notices = notices(expected, change.snapshot());
-        Ok(Review { change, notices })
+        Ok(Review::new(expected, change))
     }
     pub fn prepare_import(
         &self,
@@ -268,8 +275,7 @@ impl Service {
             .open(ctx)?
             .prepare_import(ctx, expected, &input, strict)
             .map_err(invalid)?;
-        let notices = notices(expected, change.snapshot());
-        Ok(Review { change, notices })
+        Ok(Review::new(expected, change))
     }
     /// A committed change remains committed if cancellation arrives during readback.
     pub fn commit(&self, ctx: &Context, review: &Review) -> Result<Snapshot> {

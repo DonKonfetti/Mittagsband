@@ -1755,3 +1755,19 @@ fn changes_to_a_stale_former_period_keep_later_results_valid() {
         assert!(prepared.effects().stale_periods.is_empty());
     }
 }
+
+#[test]
+fn a_saved_change_is_recognized_although_the_database_sorts_its_records() {
+    let (_dir, store, old) = setup(&fixture());
+    let ctx = Context::background();
+    let mut input = old.input.clone();
+    let mut student = input.students[0].clone();
+    student.id = "a-first".into();
+    input.students.push(student);
+    let prepared = store.prepare(&ctx, &old, input).unwrap();
+    store.commit(&ctx, &prepared).unwrap();
+    let saved = store.export(&ctx).unwrap();
+    assert!(saved.input != prepared.snapshot().input);
+    assert!(saved.same_records(prepared.snapshot()));
+    assert!(!old.same_records(prepared.snapshot()));
+}

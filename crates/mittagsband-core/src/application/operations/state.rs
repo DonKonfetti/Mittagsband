@@ -1,4 +1,5 @@
-//! The data while operations are applied. Every operation leaves behind a consistent state.
+//! The data while operations are applied. Every operation leaves behind a consistent state, except
+//! for wishes: whether they remain is decided after the last one.
 use super::*;
 use crate::{
     application::{
@@ -137,8 +138,10 @@ pub(super) fn apply(
 
 /// Every explicitly set list must survive all later operations unchanged.
 pub(super) fn check_lists(lists: &Lists, review: &Review) -> Result<()> {
+    let input = &review.snapshot().input;
+    let rules = WishRules::new(input);
     let mut stored = HashMap::<_, Vec<_>>::new();
-    for wish in &review.snapshot().input.wishes {
+    for wish in &input.wishes {
         let list = (wish.student_id.as_str(), wish.day_id.as_str());
         stored.entry(list).or_default().push(wish);
     }
@@ -151,10 +154,16 @@ pub(super) fn check_lists(lists: &Lists, review: &Review) -> Result<()> {
         if wishes.iter().map(|w| &w.offer_id).eq(&list.offers) {
             continue;
         }
-        let mut rejected = review.effects().rejected_wishes.iter();
-        let reason = rejected
-            .find(|r| r.wish.student_id == *student && r.wish.day_id == *day)
-            .map_or("Angebot, Tag oder Teilnahme entfällt", |r| &r.reason);
+        let reasons = list.offers.iter().zip(1..).map(|(offer, priority)| {
+            rules.reason(&Wish {
+                student_id: student.clone(),
+                day_id: day.clone(),
+                priority,
+                offer_id: offer.clone(),
+            })
+        });
+        let reason = reasons.into_iter().find(|reason| !reason.is_empty());
+        let reason = reason.unwrap_or_else(|| "Wünsche entfallen".into());
         let hint = format!("Eine spätere Operation macht die Liste ungültig: {reason}.");
         errors.push(unusable_wishes(&hint).located(list.operation));
     }
@@ -373,14 +382,14 @@ impl Step<'_> {
     }
 
     fn edit_offers(&self, draft: &mut PeriodDraft, changes: &[OfferTakeover]) -> Outcome<()> {
-        let mut seen = HashSet::new();
+        let mut seen = HashMap::new();
         for (i, change) in changes.iter().enumerate() {
             let at = |field: &str| format!("offers[{i}].{field}");
             let id = self.id(Kind::Offer, &change.source_offer_id)?;
             let mut offers = draft.offers_mut().iter_mut();
             let offer = offers.find(|o| o.source_offer_id() == id);
             let offer = offer.ok_or_else(|| absent("Kursangebot", at("source_offer_id"), &id))?;
-            if !seen.insert(id) {
+            if seen.insert(id, i).is_some() {
                 return Err(repeated(at("source_offer_id")).into());
             }
             offer.selected = change.selected.unwrap_or(offer.selected);
@@ -404,7 +413,12 @@ impl Step<'_> {
                 "Betroffen ist source_offer_id {:?}.",
                 offer.source_offer_id()
             );
-            return Err(invalid(message).at("offers").hint(hint).into());
+            let named = seen.get(offer.source_offer_id());
+            let field = match named.filter(|i| changes[**i].weekday.is_some()) {
+                Some(i) => format!("offers[{i}].weekday"),
+                None => "offers".into(),
+            };
+            return Err(invalid(message).at(field).hint(hint).into());
         }
         Ok(())
     }
@@ -784,8 +798,7 @@ impl Step<'_> {
             input.restrictions.retain(|r| r.offer_id != id);
             add_conditions(input, &id, conditions);
         }
-        // Wishes belong to a day and do not move with the offer.
-        input.wishes.retain(|w| w.offer_id != id || w.day_id == day);
+        // Wishes belong to a day and do not move with the offer; see `State::drop_wishes`.
         let offer = &mut input.offers[position];
         offer.day_id = day;
         if let Some(variant) = &o.variant {
@@ -880,6 +893,24 @@ impl State {
         blocks.map(str::to_owned).collect()
     }
 
+    /// Wishes end with the participation or when their offer moves to another day. Only the state
+    /// after the last operation counts, because a later one can revoke that.
+    fn drop_wishes(&mut self) {
+        let input = &mut self.input;
+        let periods = input.days.iter().map(|d| (&d.id, &d.period_id));
+        let periods: HashMap<_, _> = periods.collect();
+        let days: HashMap<_, _> = input.offers.iter().map(|o| (&o.id, &o.day_id)).collect();
+        let participations = input.participations.iter();
+        let participations: HashSet<_> = participations
+            .map(|p| (&p.period_id, &p.student_id))
+            .collect();
+        input.wishes.retain(|w| {
+            let period = periods.get(&w.day_id);
+            days.get(&w.offer_id) == Some(&&w.day_id)
+                && period.is_some_and(|period| participations.contains(&(*period, &w.student_id)))
+        });
+    }
+
     /// Fewer wishes per day must not cost a wish that moves up because others are gone.
     fn close_gaps(&mut self, expected: &Dataset) {
         let rules = WishRules::new(&self.input);
@@ -905,6 +936,7 @@ impl State {
     /// Delete what the operations left without any purpose. Doing so only now means that their
     /// order does not matter. What was unused before stays.
     fn finish(mut self, expected: &Snapshot) -> Applied {
+        self.drop_wishes();
         self.close_gaps(&expected.input);
         if !self.withdrawn_students.is_empty() {
             let referenced = self.referenced_students(expected);
@@ -1148,9 +1180,7 @@ fn remove_offers(input: &mut Dataset, gone: impl Fn(&Offer) -> bool) {
     input.wishes.retain(|w| !offers.contains(&w.offer_id));
 }
 
+/// The wishes stay until [`State::drop_wishes`].
 fn end_participation(input: &mut Dataset, period: &str, student: &str) {
     (input.participations).retain(|p| p.period_id != period || p.student_id != student);
-    let days = input.days.iter().filter(|d| d.period_id == period);
-    let days: HashSet<_> = days.map(|d| d.id.clone()).collect();
-    (input.wishes).retain(|w| w.student_id != student || !days.contains(&w.day_id));
 }

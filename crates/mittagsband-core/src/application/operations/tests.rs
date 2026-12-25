@@ -646,6 +646,8 @@ fn copied_period_can_be_adjusted() {
         plan.error(create(json_value!({"weekdays": [4]}))),
         is("offers", "invalid")
     );
+    let days = json_value!({"offers": [{"source_offer_id": "o1", "weekday": 8}]});
+    assert_eq!(plan.error(create(days)), is("offers[0].weekday", "invalid"));
     for (extra, field, code) in [
         (json_value!({"weekdays": [8]}), "weekdays", "invalid"),
         (json_value!({"max_wishes": 0}), "max_wishes", "invalid"),
@@ -1216,20 +1218,11 @@ fn the_last_reason_decides_whether_a_wish_is_lost() {
     let wishes = |offers: &[&str]| json_value!({"op": "set_wishes", "student_id": "s1", "period_id": "p1", "weekday": 2, "offer_ids": offers});
     let lost = |operations| plan.prepare(operations).unwrap().losses().wishes;
     let exclude = json_value!({"op": "set_offer", "offer_id": "o1", "conditions": {"grades": [9]}});
-    let part = |participates: bool| json_value!({"op": "set_participation", "student_id": "s1", "period_id": "p1", "participates": participates});
     // Replaced, wanted again and then made unusable.
     let operations = json_value!([
         wishes(&[&other]),
         wishes(&["o1"]),
         exclude,
-        wishes(&[&other])
-    ]);
-    assert_eq!(lost(operations), 1);
-    let operations = json_value!([
-        wishes(&[&other]),
-        wishes(&["o1"]),
-        part(false),
-        part(true),
         wishes(&[&other])
     ]);
     assert_eq!(lost(operations), 1);
@@ -1363,4 +1356,67 @@ fn refused_references_do_not_hide_errors_of_stored_records() {
         at(3, "course_id", "not_found"),
     ];
     assert_eq!(errors, expected);
+}
+
+#[test]
+fn wishes_survive_what_a_later_operation_revokes() {
+    let mut plan = Plan::new();
+    let result = plan.save(json_value!([
+        {"op": "update_period", "period_id": "p1", "weekdays": [2, 3]},
+        {"op": "create_course", "ref": "new:c", "name": "Schach"},
+        {"op": "set_offer", "ref": "new:o", "course_id": "new:c", "period_id": "p1", "weekday": 2},
+        {"op": "set_wishes", "student_id": "s1", "period_id": "p1", "weekday": 2, "offer_ids": ["o1", "new:o"]}
+    ]));
+    let other = result.created()["new:o"].clone();
+    let part = |participates: bool| json_value!({"op": "set_participation", "student_id": "s1", "period_id": "p1", "participates": participates});
+    let day = |weekday: i64| json_value!({"op": "set_offer", "offer_id": "o1", "weekday": weekday});
+    let wishes = |offers: &[&str]| json_value!({"op": "set_wishes", "student_id": "s1", "period_id": "p1", "weekday": 2, "offer_ids": offers});
+    for (end, revoke, lost) in [(part(false), part(true), 2), (day(3), day(2), 1)] {
+        let result = plan.prepare(json_value!([end])).unwrap();
+        assert_eq!(result.losses().wishes, lost, "{end}");
+        let result = plan.prepare(json_value!([end, revoke])).unwrap();
+        assert!(result.losses().is_empty(), "{end}");
+        assert_eq!(
+            result.review().snapshot().input.wishes,
+            plan.now.input.wishes
+        );
+        // The same applies to lists set before or in between.
+        let list = wishes(&[&other, "o1"]);
+        assert!(plan.prepare(json_value!([list, end, revoke])).is_ok());
+        let result = plan.prepare(json_value!([end, revoke, wishes(&[&other])]));
+        assert_eq!(result.unwrap().losses().wishes, 0, "{end}");
+    }
+    // Not revoked, and the day is gone as well.
+    let result = plan.prepare(json_value!([
+        day(3),
+        {"op": "update_period", "period_id": "p1", "weekdays": [3]}
+    ]));
+    let result = result.unwrap();
+    assert!(result.review().snapshot().input.wishes.is_empty());
+    assert_eq!(result.losses().wishes, 2);
+}
+
+#[test]
+fn broken_wish_list_names_the_actual_reason() {
+    let mut plan = Plan::new();
+    let result = plan.save(json_value!([
+        {"op": "create_course", "ref": "new:c", "name": "Schach"},
+        {"op": "set_offer", "ref": "new:o", "course_id": "new:c", "period_id": "p1", "weekday": 2}
+    ]));
+    let other = result.created()["new:o"].clone();
+    let list = json_value!({"op": "set_wishes", "student_id": "s1", "period_id": "p1", "weekday": 2, "offer_ids": ["o1", other]});
+    let exclude = json_value!({"op": "set_offer", "offer_id": "o1", "conditions": {"grades": [9]}});
+    let limit = json_value!({"op": "update_period", "period_id": "p1", "max_wishes": 1});
+    let leave = json_value!({"op": "set_participation", "student_id": "s1", "period_id": "p1", "participates": false});
+    for (operations, reason) in [
+        (json_value!([list, exclude, limit]), "Klassenstufe"),
+        (json_value!([list, limit]), "erlaubt: 1 bis 1"),
+        (json_value!([list, leave]), "keine Schülerteilnahme"),
+    ] {
+        let error = plan.prepare(operations).unwrap_err();
+        let error = error.downcast_ref::<OperationErrors>().unwrap().first();
+        assert_eq!(place(error), at(0, "offer_ids", "invalid"));
+        let hint = error.hint.as_ref().unwrap();
+        assert!(hint.contains(reason), "{hint}");
+    }
 }

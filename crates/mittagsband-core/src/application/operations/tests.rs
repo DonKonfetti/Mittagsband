@@ -736,6 +736,24 @@ fn period_keeps_its_school_year_and_unmentioned_fields() {
             "{fields}"
         );
     }
+    // The error names the date that was given.
+    plan.save(json_value!([
+        {"op": "create_period", "ref": "new:p", "name": "Danach", "start": "2027-05-01", "end": "2027-05-31"}
+    ]));
+    for (fields, field) in [
+        (json_value!({"end": "2027-05-01"}), "end"),
+        (json_value!({"start": "2027-06-15"}), "start"),
+        (
+            json_value!({"start": before.start, "end": "2027-05-01"}),
+            "start",
+        ),
+    ] {
+        assert_eq!(
+            plan.error(update(fields.clone())),
+            is(field, "invalid"),
+            "{fields}"
+        );
+    }
 }
 
 #[test]
@@ -1357,6 +1375,11 @@ fn wishes_move_up_before_a_lower_limit_counts() {
         {"op": "set_wishes", "student_id": "s1", "period_id": "p1", "weekday": 2, "offer_ids": ["new:n"]}
     ]));
     assert_eq!(result.unwrap().losses().wishes, 1);
+    // Whether the list is set before or after the others change does not matter.
+    let list = json_value!({"op": "set_wishes", "student_id": "s1", "period_id": "p1", "weekday": 2, "offer_ids": ["o1"]});
+    for operations in [json_value!([limit, list]), json_value!([list, limit])] {
+        assert_eq!(plan.prepare(operations).unwrap().losses().wishes, 0);
+    }
     // Without a removed wish, the last one is lost as before.
     let result = plan.prepare(json_value!([limit])).unwrap();
     assert_eq!(result.review().snapshot().input.wishes[0].offer_id, "o1");

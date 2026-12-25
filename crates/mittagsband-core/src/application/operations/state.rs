@@ -436,7 +436,21 @@ impl Step<'_> {
             period.end.clone_from(end);
         }
         set_scores(&mut period, o.max_wishes, o.scores.as_ref());
-        check_period(self.ctx, &self.state.input, &period)?;
+        check_period(self.ctx, &self.state.input, &period).map_err(|error| {
+            // Start and end are checked together. Only a given one can be corrected.
+            let field = match (&o.start, &o.end) {
+                (Some(_), None) => "start",
+                (None, Some(_)) => "end",
+                _ => return error,
+            };
+            match error.downcast::<Error>() {
+                Ok(known) if matches!(known.field.as_deref(), Some("start" | "end")) => {
+                    known.at(field).into()
+                }
+                Ok(known) => known.into(),
+                Err(error) => error,
+            }
+        })?;
         // Data from the CLI may deviate from 1 July, as long as the start does not switch sides.
         let year = model::start_year_of(&period.start);
         if let Some(year) = year
@@ -915,8 +929,9 @@ impl State {
         });
     }
 
-    /// A stored wish that would still be usable was replaced and not lost, even if it was unusable
-    /// for a while when its list was set.
+    /// A stored wish the student could still have was replaced and not lost, even if it was
+    /// unusable for a while when its list was set. Its priority does not matter, because it would
+    /// have moved up.
     fn excuse_replaced(&mut self, expected: &Dataset) {
         if self.lists.is_empty() {
             return;
@@ -925,7 +940,7 @@ impl State {
         for wish in &expected.wishes {
             let list = (wish.student_id.clone(), wish.day_id.clone());
             if let Some(list) = self.lists.get_mut(&list)
-                && rules.reason(wish).is_empty()
+                && rules.reason(&first(wish)).is_empty()
             {
                 list.replaced.insert(wish.offer_id.clone());
             }
@@ -992,13 +1007,16 @@ impl State {
     }
 }
 
+fn first(wish: &Wish) -> Wish {
+    Wish {
+        priority: 1,
+        ..wish.clone()
+    }
+}
+
 /// The wishes of one list without unusable ones and gaps, if a wish exceeds the limit only
 /// because of them. The stored list itself stays as it is.
 fn closed_gaps(rules: &WishRules, expected: &Dataset, list: &[&Wish]) -> Option<Vec<Wish>> {
-    let first = |wish: &Wish| Wish {
-        priority: 1,
-        ..wish.clone()
-    };
     let eligible = |wish: &&&Wish| rules.reason(&first(wish)).is_empty();
     let beyond = |wish: &&Wish| !rules.reason(wish).is_empty() && eligible(&wish);
     if !list.iter().any(beyond) {

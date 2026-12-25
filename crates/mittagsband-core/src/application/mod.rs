@@ -2,7 +2,7 @@
 use crate::{
     context::Context,
     model::{self, Dataset, Participation},
-    store::{Effects, PreparedChange, Snapshot, Store},
+    store::{Effects, Losses, PreparedChange, Snapshot, Store},
 };
 use anyhow::{Context as _, Result};
 use std::{
@@ -17,6 +17,9 @@ mod drafts;
 mod error;
 mod files;
 mod lock;
+mod marks;
+mod operations;
+mod periods;
 #[cfg(test)]
 mod tests;
 pub use backup::{Current, read_backup};
@@ -25,6 +28,9 @@ pub use drafts::{OfferDraft, PeriodDraft, SchoolYearDraft, SchoolYearRow};
 pub use error::{Error, describe};
 pub use lock::acquire_allocation_lock;
 use lock::acquire_creation_lock;
+pub use marks::{AttributeChanges, has_mark, known_marks, mark_changes};
+pub use operations::*;
+pub use periods::{check_period, previous_school_year, scores_for};
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Notice {
@@ -42,6 +48,10 @@ pub struct Review {
 impl Review {
     pub fn effects(&self) -> &Effects {
         self.change.effects()
+    }
+    /// Stored records and values that disappear with this change.
+    pub fn losses(&self) -> Losses {
+        self.effects().losses()
     }
     pub fn notices(&self) -> &[Notice] {
         &self.notices
@@ -246,33 +256,6 @@ impl Service {
         let db = self.open(ctx)?;
         db.commit(ctx, &review.change)?;
         db.export(&Context::background().with_timeout(Duration::from_secs(5)))
-    }
-    pub fn prepare_wishes(
-        &self,
-        ctx: &Context,
-        expected: &Snapshot,
-        student: &str,
-        day: &str,
-        wishes: Vec<model::Wish>,
-    ) -> Result<Review> {
-        if wishes
-            .iter()
-            .any(|w| w.student_id != student || w.day_id != day)
-        {
-            return Err(
-                Error::new("invalid", "Wunschliste passt nicht zu Schüler und Tag.").into(),
-            );
-        }
-        let mut input = expected.input.clone();
-        input
-            .wishes
-            .retain(|w| w.student_id != student || w.day_id != day);
-        input.wishes.extend(wishes);
-        let review = self.prepare_change(ctx, expected, input)?;
-        if !review.effects().rejected_wishes.is_empty() {
-            return Err(Error::new("invalid", "Wunschliste enthält unzulässige Wünsche.").into());
-        }
-        Ok(review)
     }
     pub fn prepare_participation(
         &self,

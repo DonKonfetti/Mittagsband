@@ -214,6 +214,12 @@ fn explicit_school_year_source_can_skip_years_and_must_exist() {
         .unwrap_err();
     assert_eq!(super::describe(&error).code, "not_found");
 
+    // Students only move up, so the source has to be an earlier year.
+    let error = Service::draft_school_year_from_source(&ctx, original.clone(), 2025, Some(2026));
+    let error = super::describe(&error.unwrap_err());
+    let place = (&*error.code, error.field.as_deref());
+    assert_eq!(place, ("invalid", Some("source_year")));
+
     let draft =
         Service::draft_school_year_from_source(&ctx, original.clone(), 2028, Some(2026)).unwrap();
     assert_eq!(draft.source_year(), Some(2026));
@@ -228,42 +234,10 @@ fn explicit_school_year_source_can_skip_years_and_must_exist() {
         .unwrap();
     let source = &original.input.student_years[0];
     assert_eq!(copied.student_id, source.student_id);
-    assert_eq!(copied.grade, source.grade + 1);
+    // Two years later the student is two grades further.
+    assert_eq!(copied.grade, source.grade + 2);
     assert_eq!(copied.attributes, source.attributes);
     assert_eq!(committed.input.periods, original.input.periods);
-}
-
-#[test]
-fn school_year_and_first_period_are_created_together() {
-    let (_dir, app, old) = setup();
-    let ctx = Context::background();
-    let base = std::sync::Arc::new(old.clone());
-    let year = Service::draft_school_year_from(&ctx, base, 2027, true).unwrap();
-    let mut period =
-        Service::draft_period_from(&ctx, year.preview().into(), 2027, Some("p1")).unwrap();
-    period.period.name = "Herbst".into();
-    period.period.start = "2027-09-01".into();
-    period.period.end = "2027-12-31".into();
-    let mut changed = year.clone();
-    changed.rows_mut()[0].grade = 9;
-    assert!(
-        app.prepare_school_year_with_period(&ctx, &changed, &period)
-            .is_err()
-    );
-    let review = app
-        .prepare_school_year_with_period(&ctx, &year, &period)
-        .unwrap();
-    assert_eq!(app.snapshot(&ctx).unwrap(), old);
-    let next = app.commit(&ctx, &review).unwrap();
-    assert_eq!(next.input.school_years.len(), 2);
-    assert_eq!(next.input.offers.len(), 2 * old.input.offers.len());
-    let new = next.input.periods.iter().find(|p| p.start_year == 2027);
-    assert!(
-        next.input
-            .participations
-            .iter()
-            .any(|p| p.period_id == new.unwrap().id && p.student_id == "s1")
-    );
 }
 
 #[test]
@@ -474,7 +448,7 @@ fn inactive_student_can_be_added_and_removed_without_changing_status() {
     );
 }
 
-struct Exact;
+pub(super) struct Exact;
 impl Backend for Exact {
     fn solve(&self, ctx: &Context, request: &Request) -> Result<Solution> {
         if request.model.variables > 18 {
@@ -752,44 +726,6 @@ fn oversized_exports_keep_the_destination_and_leave_no_temporary_file() {
         name.to_string_lossy().starts_with(".mittagsband-export-")
     });
     assert!(!left);
-}
-
-#[test]
-fn wish_lists_are_replaced_completely_and_only_for_their_day() {
-    let (_dir, app, old) = setup();
-    let ctx = Context::background();
-    let mut input = old.input.clone();
-    let mut day = input.days[0].clone();
-    day.id = "second-day".into();
-    day.weekday = 5;
-    let mut offer = input.offers[0].clone();
-    offer.id = "second-offer".into();
-    offer.day_id.clone_from(&day.id);
-    let mut other = input.wishes[0].clone();
-    other.offer_id.clone_from(&offer.id);
-    other.day_id.clone_from(&day.id);
-    other.priority = 1;
-    input.days.push(day);
-    input.offers.push(offer);
-    input.wishes.push(other.clone());
-    let review = app.prepare_change(&ctx, &old, input).unwrap();
-    let old = app.commit(&ctx, &review).unwrap();
-    let wishes = old.input.wishes.clone();
-    let first = wishes.iter().find(|w| w.day_id != "second-day").unwrap();
-    let error = app.prepare_wishes(&ctx, &old, &first.student_id, "other-day", wishes.clone());
-    assert_eq!(
-        crate::application::describe(&error.unwrap_err()).code,
-        "invalid"
-    );
-    let review = app
-        .prepare_wishes(&ctx, &old, &first.student_id, &first.day_id, vec![])
-        .unwrap();
-    let saved = app.commit(&ctx, &review).unwrap();
-    assert!(
-        !(saved.input.wishes.iter())
-            .any(|w| w.student_id == first.student_id && w.day_id == first.day_id)
-    );
-    assert!(saved.input.wishes.contains(&other));
 }
 
 #[test]

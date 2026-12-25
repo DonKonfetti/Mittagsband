@@ -1381,3 +1381,27 @@ fn an_imported_course_disappears_with_its_last_offer() {
     assert_eq!(stored[0].course_id, "c2");
     drop(directory);
 }
+
+#[test]
+fn imported_ids_do_not_block_new_records() {
+    let (directory, app) = empty();
+    let data = OWN.replace(r#""s\"1""#, r#""new:schüler""#);
+    import_data(directory.path(), &data.replace(r#""c1""#, r#""new:kurs""#));
+    app.reload().unwrap();
+    let view = saved(app.save_student(mia("p1"), false).unwrap());
+    assert_eq!(view.students.len(), 2);
+    let course = planning::CourseInput {
+        id: None,
+        name: "Garten".into(),
+        lead: String::new(),
+        period: "p1".into(),
+        days: vec![2],
+        cap: None,
+    };
+    assert_eq!(
+        saved(app.save_course(&course, false).unwrap())
+            .courses
+            .len(),
+        2
+    );
+}

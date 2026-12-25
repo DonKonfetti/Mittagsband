@@ -1,6 +1,6 @@
 # Steuerung durch KI-Agenten über MCP – Konzept
 
-**Status:** Konzept vom 23.12.2026, am 25.12.2026 vom Benutzer freigegeben, noch nicht umgesetzt. Die Einzelheiten dürfen sich bei der Umsetzung ändern, die Punkte unter [Entscheidungen](#entscheidungen) nur mit seiner Zustimmung. Der Abgleich mit dem Code gilt für den Stand mit Stammgruppen und eingebautem HiGHS. Den Arbeitsstand führen die [Aufgabenpakete](Aufgabenpakete.md#offen--mcp-server-über-stdio).
+**Status:** Konzept vom 23.12.2026, am 25.12.2026 vom Benutzer freigegeben. Umgesetzt ist M1, die [Operationen im Kern](#operationen-in-prepare_changes); einen Server gibt es noch nicht. Die Einzelheiten dürfen sich bei der Umsetzung ändern, die Punkte unter [Entscheidungen](#entscheidungen) nur mit seiner Zustimmung. Der Abgleich mit dem Code gilt für den Stand mit Stammgruppen und eingebautem HiGHS. Den Arbeitsstand führen die [Aufgabenpakete](Aufgabenpakete.md#offen--mcp-server-über-stdio).
 
 ## Ziel
 
@@ -36,19 +36,17 @@ Der Kern bringt das Wichtigste mit:
 | Vorhanden | Nutzen für MCP |
 | --- | --- |
 | `application::Service` mit `prepare_…` und `commit` | Vorschau und Übernahme sind getrennt. `Review` enthält den exakten Zielstand und lässt sich nachträglich nicht ändern. |
-| `Effects` | Gelöschte Schüler, Angebote, Wünsche, Zuteilungen und veraltete Perioden stehen vor dem Speichern fest, ebenso entfallende Attribute, Stammgruppen, Kursleitungen und Varianten. Entfernte Kurse, Kursaliase und Laufnachweise fehlen noch, ebenso geänderte Werte. |
+| `Effects` | Gelöschte Schüler, Angebote, Wünsche, Zuteilungen und veraltete Perioden stehen vor dem Speichern fest, ebenso Kurse, Kursaliase, Laufnachweise und entfallende Attribute, Stammgruppen, Kursleitungen, Varianten und Bedingungen. `losses()` zählt sie. Überschriebene Werte nennt `changed_values` mit altem und neuem Stand; sie zählen nicht als Verlust. |
+| `Service::prepare_operations` | Pflegeregeln, die auch die Oberfläche verwendet, als Liste von Operationen: vorläufige Kennungen, alles oder nichts, Fehler mit Nummer, Feld und Code |
 | Revisionshash und Vergleich in der Transaktion | Änderungen aus Oberfläche oder CLI werden erkannt und nicht überschrieben. |
 | `application::describe` | Stabile Fehlercodes mit deutschen Meldungen |
 | `inspect`, `restore`, `restore_beside`, `keep_copy` | Sicherungen prüfen und einspielen, auch bei fehlender oder beschädigter Planung. Vorhandene Dateien bleiben beim Retten erhalten. |
-| `journal` | Betriebsprotokoll ohne personenbezogene Daten, für mehrere Programme gleichzeitig |
+| `journal` | Betriebsprotokoll ohne personenbezogene Daten, für mehrere Programme gleichzeitig, samt gemeinsamer Regeln für Einträge |
 | `Context` | Abbruch und Zeitbudget für alle langen Vorgänge |
 
-Es fehlt:
+Mehrere Änderungen in einem Schritt sind nötig, weil jede Speicherung den ganzen Bestand schreibt, bei 500 Schülern rund 115 ms. 1.500 einzelne Wunschlisten wären langsam und nicht gemeinsam rücknehmbar. 500 Operationen zu prüfen dauert bei 500 Schülern auf dem Entwicklungsrechner rund 0,4 Sekunden.
 
-- **Pflegeregeln liegen im Desktop-Adapter.** Kurse, Angebote und Perioden bearbeiten, Schüler ohne weitere Daten löschen und Merkmale setzen: Das steht in `mittagsband-desktop/src/planning.rs` und `app.rs`. Ein MCP-Server müsste es kopieren. Es gehört zuerst in den Kern.
-- **Mehrere Änderungen in einem Schritt.** Jede Speicherung schreibt den ganzen Bestand, bei 500 Schülern rund 115 ms. 1.500 einzelne Wunschlisten wären langsam und nicht gemeinsam rücknehmbar.
-- **Fehlerort.** Die Validierung nennt nur den ersten Fehler als Text. Ein Agent braucht die Nummer der betroffenen Operation.
-- **Kompakte Berichte.** Der Analysebericht enthält eine vollständige Beispielzuteilung, der Ergebnisbericht alle Schüler mehrfach.
+Es fehlen **kompakte Berichte:** Der Analysebericht enthält eine vollständige Beispielzuteilung, der Ergebnisbericht alle Schüler mehrfach.
 
 ### Warum nicht einfach die CLI?
 
@@ -112,15 +110,18 @@ Namen und Felder sind englisch, Beschreibungen und Meldungen deutsch. Die Client
 
 - Die Operationen wirken nacheinander und werden **ganz oder gar nicht** gespeichert.
 - `base_revision` ist Pflicht. Ist der Stand veraltet, kommt `conflict` mit der aktuellen Revision.
-- Neue Datensätze erhalten eine vorläufige Kennung wie `"new:basketball"`. Nur spätere Operationen desselben Plans dürfen darauf verweisen; doppelte und unbekannte Kennungen sind Fehler. Die Übernahme liefert die endgültigen Kennungen und die neue Revision.
+- Neue Datensätze erhalten eine vorläufige Kennung wie `"new:basketball"`. Nur spätere Operationen desselben Plans dürfen darauf verweisen; doppelte und unbekannte Kennungen sind Fehler. Eine Kennung gilt nur für die Art des Datensatzes, den sie bezeichnet. Die Übernahme liefert die endgültigen Kennungen und die neue Revision.
+- Angebote, die `create_period` übernimmt oder `create_course` gleich mit anlegt, haben keine vorläufige Kennung. Sollen Wünsche im selben Plan darauf verweisen, legt `set_offer` das Angebot mit eigener `ref` an. Für übernommene Angebote folgen Wünsche in einem zweiten Plan.
 - Ein fehlendes Feld bleibt unverändert. Merkmale werden mit `set_attributes` und `remove_attributes` geändert, weil `null` ein gültiger Merkmalswert ist.
 - Der Kurs eines vorhandenen Angebots ist unveränderlich; für einen anderen Kurs braucht es ein neues Angebot.
-- `set_offer` ersetzt nur genannte Bedingungsarten; `remove_conditions` entfernt einzelne. Alle übrigen bleiben erhalten und stehen in der Antwort.
-- Eine geänderte Wunschliste ist kein Datenverlust, eine **geleerte** schon. Ebenso Wünsche, die als Nebenfolge wegfallen, etwa durch eine neue Klassenbeschränkung. Unzulässige neue Wünsche sind immer ein Fehler.
+- `set_offer` ersetzt nur genannte Bedingungsarten; `remove_conditions` entfernt Platzzahl, Klassen oder Geschlechter, `remove_attribute_conditions` einzelne Merkmale. Alle übrigen bleiben erhalten und stehen in der Antwort.
+- Eine geänderte Wunschliste ist kein Datenverlust, eine **geleerte** schon. Ebenso Wünsche, die als Nebenfolge wegfallen, etwa durch eine neue Klassenbeschränkung. Maßgeblich ist der Stand nach der letzten Operation: Eine geleerte und wieder gefüllte Liste gilt als geändert. Auch bleiben Wünsche erhalten, wenn derselbe Plan eine Teilnahme beendet und wieder aufnimmt oder ein Angebot verschiebt und zurückverschiebt. Fällt derselbe Wunsch mehrfach weg, zählt der letzte Grund. Unzulässige neue Wünsche sind immer ein Fehler.
 - Entfernt `update_period` einen Tag, entfallen dessen Angebote mit ihren Wünschen, wenn derselbe Plan sie nicht vorher verschiebt. Das ist Datenverlust.
-- Schüler, die danach nirgends mehr vorkommen, werden wie in der Oberfläche gelöscht und als Verlust gezählt.
-- Bedingungen stehen hier in Kurzform. Der Server übersetzt sie in das [Dateiformat](Datenformat.md#planungsdaten).
-- Fehler nennen `operation_index`, Feld, Code und Korrekturhinweis. Möglichst alle fehlerhaften Operationen werden gemeinsam gemeldet.
+- Schüler, die danach nirgends mehr vorkommen, werden wie in der Oberfläche gelöscht und als Verlust gezählt. Dasselbe gilt für Kurse, die `remove_course_from_period` entfernt und die niemand mehr anbietet; der Kurs muss in der genannten Periode angeboten sein. Entschieden wird erst nach der letzten Operation, daher zählt deren Reihenfolge dabei nicht.
+- `create_course` kann mit `period_id`, `weekdays` und `max_participants` gleich die ersten Angebote anlegen. Gibt es den Kurs schon in einer anderen Periode, wird er dort nur zusätzlich angeboten; die vorläufige Kennung steht dann für den vorhandenen Kurs.
+- Eine Wunschliste muss auch nach allen späteren Operationen noch gelten. Sonst wird sie als Fehler gemeldet.
+- Bedingungen stehen hier in Kurzform. Der Kern übersetzt sie in das [Dateiformat](Datenformat.md#planungsdaten).
+- Fehler nennen `operation_index`, Feld, Code und Korrekturhinweis. Das Feld ist ein Pfad wie `students[1].grade`. Zuerst wird die Form geprüft: Sind Operationen nicht lesbar, etwa weil ein Pflichtfeld fehlt oder einen falschen Typ hat, werden alle solchen gemeinsam gemeldet und fachlich noch nichts geprüft. Sind alle lesbar, werden alle fachlich fehlerhaften gemeinsam gemeldet, nicht aber Folgefehler durch die Kennung einer fehlgeschlagenen. Verletzt erst der Gesamtstand eine Regel, nennt der Fehler keine Operation.
 - Höchstens 500 Operationen je Plan. Größere Mengen gehen in mehrere Pläne oder über `prepare_import`.
 
 Beispiel für einen Bestand mit einer Verteilung in Periode `p1`. Angebot `o7` findet dort montags statt, `s1` nimmt teil und besucht Klasse 5:
@@ -307,7 +308,7 @@ Der Server gibt nach der bestätigten Entscheidung echte Namen aus. Er hält die
 - `stdout` gehört allein dem Protokoll, Diagnosen gehen auf `stderr`. Kein Terminalstil, keine Animation.
 - **HiGHS rechnet im selben Prozess und teilt sich `stdout` mit dem Server.** Seine normale Ausgabe ist abgeschaltet, einzelne Fehlerpfade schreiben trotzdem dorthin, etwa bei Speichermangel. Der Server sichert sich deshalb beim Start den ursprünglichen Ausgabekanal für das Protokoll und leitet `stdout` des Prozesses auf `stderr` um, unter Windows ebenso.
 - Stürzt HiGHS ab, endet der ganze Server. Offene Pläne und die laufende Verteilung gehen verloren, gespeicherte Daten bleiben. Dieses Risiko ist wie bei der Oberfläche akzeptiert.
-- Vorgänge, Dauer und Fehlercodes kommen in das vorhandene Betriebsprotokoll `logs/mittagsband.log`. Es verträgt mehrere Programme gleichzeitig. Das Paket P3 sieht dasselbe für die CLI vor; beides sollte denselben Weg nutzen. Die Regeln für Einträge stehen bisher in `mittagsband-desktop/src/logging.rs`; der gemeinsame Teil gehört in den Kern. Wie in der Oberfläche entsteht vor dem Anlegen einer Planung keine Datei.
+- Vorgänge, Dauer und Fehlercodes kommen in das vorhandene Betriebsprotokoll `logs/mittagsband.log`. Es verträgt mehrere Programme gleichzeitig. Das Paket P3 sieht dasselbe für die CLI vor; beides sollte denselben Weg nutzen. Die Regeln für Einträge stehen im Kern unter `journal`. Wie in der Oberfläche entsteht vor dem Anlegen einer Planung keine Datei.
 - Der Kern arbeitet blockierend; Aufrufe laufen in eigenen Threads. Ein Abbruch durch den Client wird an `Context` weitergereicht.
 - Pläne und Jobs liegen im Speicher des Serverprozesses. Pläne gelten 30 Minuten und einmal, höchstens acht gleichzeitig. Das passt zum zustandslosen Protokoll, das für solche Fälle Kennungen vom Server vorsieht. Nach einem Neustart sind sie unbekannt; der Server meldet das und verweist auf `get_overview`.
 - Geht nach dem Speichern die Antwort verloren, darf der Agent nicht blind wiederholen. Ein bereits übernommener Plan liefert beim zweiten Aufruf dasselbe Ergebnis, statt noch einmal zu speichern.
@@ -402,7 +403,7 @@ T4 und das Aufräumen auf Schema 1 sind umgesetzt. Was noch offen ist, steht in 
 
 | Paket | Inhalt | Fertig, wenn |
 | --- | --- | --- |
-| **M1 – Operationen im Kern** | Pflegeregeln aus dem Desktop-Adapter in den Kern verschieben, Operationenliste mit vorläufigen Kennungen, Fehlerort, vollständige Verluste einschließlich überschriebener Felder beim Import, gemeinsame Protokollregeln | Oberfläche verwendet dieselben Funktionen, ihre Tests einschließlich der Fenstertests bestehen unverändert |
+| **M1 – Operationen im Kern** (umgesetzt) | Pflegeregeln aus dem Desktop-Adapter in den Kern verschieben, Operationenliste mit vorläufigen Kennungen, Fehlerort, vollständige Verluste einschließlich überschriebener Felder beim Import, gemeinsame Protokollregeln | Oberfläche verwendet dieselben Funktionen, ihre Tests einschließlich der Fenstertests bestehen unverändert |
 | **M2 – Lesender Server** | Anwendung `mittagsband-mcp`, Lesewerkzeuge, Handbuch | Agent beantwortet Fragen zu Beispieldaten; Schemas mit Claude Code und Codex erprobt; fremde Ausgaben auf `stdout` stören das Protokoll nicht |
 | **M3 – Ändern** | Pläne, Übernahme, automatische Sicherung, Import, Wiederherstellung, Export | Planung über zwei Schuljahre von leerem Bestand bis zu fertigen Wünschen ohne Oberfläche |
 | **M4 – Verteilen** | Jobs, Ersetzen, Abbruch | Verteilung mit echtem HiGHS; Abbruch und Verbindungsende hinterlassen keine laufende Berechnung und kein Teilergebnis |
@@ -413,7 +414,7 @@ M2 ist allein schon nützlich und kann keine Daten verändern. Personenbezogene 
 
 ### Prüfungen
 
-- Unit-Tests je Operation mit Fehler- und Grenzfällen; Vergleich mit den bisherigen Desktop-Ergebnissen.
+- Unit-Tests je Operation mit Fehler- und Grenzfällen; Vergleich mit den bisherigen Desktop-Ergebnissen. Für M1 am 25.12.2026 geschehen: Je Durchgang mindestens 5.000 zufällige Bedienschritte auf dem alten und neuen Stand ergaben immer dieselben Daten. Abweichend waren nur Meldungen zu Eingaben, die die Oberfläche nicht zulässt.
 - Protokolltests gegen den echten Prozess mit beiden MCP-Fassungen: nur gültige Nachrichten auf `stdout`, Abbruch, Verbindungsende, veraltete und doppelt verwendete Pläne, gleichzeitige Änderung durch die CLI.
 - Datenschutztest: eindeutige Testnamen anlegen und `stderr`, Betriebsprotokoll, Übersicht, Analyse und Statistik danach durchsuchen.
 - Zustimmungstest: kein Datenverlust über `apply_plan`; ohne Sicherung kein Datenverlust.

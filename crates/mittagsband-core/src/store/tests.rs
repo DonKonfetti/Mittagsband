@@ -1851,3 +1851,173 @@ fn a_saved_change_is_recognized_although_the_database_sorts_its_records() {
     assert!(saved.same_records(prepared.snapshot()));
     assert!(!old.same_records(prepared.snapshot()));
 }
+
+#[test]
+fn import_names_overwritten_values_without_counting_them_as_loss() {
+    let mut snapshot = with_optional_fields();
+    let stored = parse_json_value(r#"{"haus":1,"bleibt":true}"#).unwrap();
+    snapshot.input.students[0].attributes = stored.as_object().unwrap().clone();
+    let (_dir, store, old) = setup(&snapshot);
+    let ctx = Context::background();
+    let text = r#"{"schema_version":1,
+        "students":[{"id":"s1","first_name":"Neu","last_name":"Beispiel","gender":"female",
+            "attributes":{"haus":2,"bleibt":true,"dazu":1}}],
+        "student_years":[{"start_year":2026,"student_id":"s1","grade":4,"status":"active","home_group":"Eulen"}],
+        "courses":[{"id":"c1","name":"Basketball","leader":"Neue Leitung"}],
+        "restrictions":[{"offer_id":"o1","condition":{"max_participants":{"value":5}}}]}"#;
+    let input = model::decode_import(&ctx, text.as_bytes()).unwrap();
+    let prepared = store.prepare_import(&ctx, &old, &input, true).unwrap();
+    assert!(prepared.effects().losses().is_empty());
+    let changed = prepared.effects().changed_values.iter();
+    let changed: Vec<_> = changed
+        .map(|v| {
+            let key = (v.collection, v.start_year, v.field);
+            (key, v.before.to_string(), v.after.to_string())
+        })
+        .collect();
+    let expected = [
+        (("students", None, "first_name"), r#""Mira""#, r#""Neu""#),
+        (
+            ("students", None, "attributes"),
+            r#"{"haus":1}"#,
+            r#"{"haus":2}"#,
+        ),
+        (("student_years", Some(2026), "grade"), "3", "4"),
+        (
+            ("student_years", Some(2026), "home_group"),
+            r#""Koalas""#,
+            r#""Eulen""#,
+        ),
+        (
+            ("courses", None, "leader"),
+            r#""Beispielleitung""#,
+            r#""Neue Leitung""#,
+        ),
+        (
+            ("offers", None, "conditions"),
+            r#"[{"max_participants":{"value":20}}]"#,
+            r#"[{"max_participants":{"value":5}}]"#,
+        ),
+    ];
+    let expected = expected.map(|(key, before, after)| (key, before.into(), after.into()));
+    assert_eq!(changed, expected);
+    // The same file again changes nothing.
+    store.commit(&ctx, &prepared).unwrap();
+    let old = store.export(&ctx).unwrap();
+    let again = store.prepare_import(&ctx, &old, &input, true).unwrap();
+    assert!(again.effects().changed_values.is_empty());
+}
+
+#[test]
+fn removed_courses_aliases_and_conditions_are_losses() {
+    let (_dir, store, old) = setup(&with_optional_fields());
+    let ctx = Context::background();
+    let mut data = old.input.clone();
+    data.restrictions.clear();
+    let prepared = store.prepare(&ctx, &old, data.clone()).unwrap();
+    let losses = prepared.effects().losses();
+    let expected = Losses {
+        values: 1,
+        ..Losses::default()
+    };
+    assert_eq!(losses, expected);
+    let [removed] = &prepared.effects().removed_values[..] else {
+        panic!("{:?}", prepared.effects().removed_values);
+    };
+    assert_eq!(
+        (removed.collection, removed.field),
+        ("offers", "conditions")
+    );
+    assert!(
+        removed
+            .to_string()
+            .starts_with(r#"Angebot "o1": Gespeicherte Bedingungen entfallen: "#)
+    );
+
+    data.course_aliases.clear();
+    let prepared = store.prepare(&ctx, &old, data.clone()).unwrap();
+    assert_eq!(prepared.effects().deleted_course_aliases, ["alias"]);
+    data.offers.clear();
+    data.wishes.clear();
+    data.courses.clear();
+    let prepared = store.prepare(&ctx, &old, data).unwrap();
+    let losses = prepared.effects().losses();
+    let expected = Losses {
+        courses: 1,
+        course_aliases: 1,
+        offers: 1,
+        wishes: 2,
+        allocations: 2,
+        period_results: 2,
+        ..Losses::default()
+    };
+    // The conditions of a deleted offer go with it and are not counted again.
+    assert_eq!(losses, expected);
+    assert_eq!(prepared.effects().deleted_courses, ["c1"]);
+}
+
+#[test]
+fn import_names_overwritten_wish_priorities() {
+    let mut snapshot = fixture();
+    snapshot.allocations.clear();
+    snapshot.period_results.clear();
+    snapshot.allocation_runs.clear();
+    let data = &mut snapshot.input;
+    let mut offer = data.offers[0].clone();
+    offer.id = "o2".into();
+    data.offers.push(offer);
+    let mut wish = data.wishes[0].clone();
+    wish.priority = 1;
+    data.wishes[0] = wish.clone();
+    data.wishes.truncate(1);
+    wish.priority = 2;
+    wish.offer_id = "o2".into();
+    data.wishes.push(wish.clone());
+    let (_dir, store, old) = setup(&snapshot);
+    let ctx = Context::background();
+    let mut swapped = old.input.wishes.clone();
+    for wish in &mut swapped {
+        wish.priority = 3 - wish.priority;
+    }
+    let wishes = serde_json::to_string(&swapped).unwrap();
+    let text = format!(r#"{{"schema_version":1,"wishes":{wishes}}}"#);
+    let input = model::decode_import(&ctx, text.as_bytes()).unwrap();
+    let prepared = store.prepare_import(&ctx, &old, &input, true).unwrap();
+    assert!(prepared.effects().losses().is_empty());
+    let changed = prepared.effects().changed_values.iter().map(|v| {
+        assert_eq!(
+            (v.collection, v.field, &v.id),
+            ("wishes", "priority", &wish.student_id)
+        );
+        assert_eq!(v.day_id.as_ref(), Some(&wish.day_id));
+        let priorities = (v.before.to_string(), v.after.to_string());
+        (v.offer_id.clone().unwrap(), priorities)
+    });
+    let mut changed: Vec<_> = changed.collect();
+    changed.sort();
+    let expected = [("o1", ("1", "2")), ("o2", ("2", "1"))];
+    let expected = expected.map(|(id, (a, b))| (id.to_string(), (a.to_string(), b.to_string())));
+    assert_eq!(changed, expected);
+}
+
+#[test]
+fn order_of_grades_and_genders_changes_nothing() {
+    let mut snapshot = fixture();
+    let condition = |grades: &str| {
+        let text = format!(r#"{{"offer_id":"o1","condition":{{"grades":{{"value":{grades}}}}}}}"#);
+        serde_json::from_str::<model::Restriction>(&text).unwrap()
+    };
+    snapshot
+        .input
+        .restrictions
+        .push(condition("[1,2,3,4,5,6,7]"));
+    let (_dir, store, old) = setup(&snapshot);
+    let ctx = Context::background();
+    let restriction = serde_json::to_string(&condition("[7,6,5,4,3,2,1]")).unwrap();
+    let text = format!(r#"{{"schema_version":1,"restrictions":[{restriction}]}}"#);
+    let input = model::decode_import(&ctx, text.as_bytes()).unwrap();
+    let prepared = store.prepare_import(&ctx, &old, &input, true).unwrap();
+    assert_eq!(*prepared.snapshot(), old);
+    assert!(prepared.effects().changed_values.is_empty());
+    assert!(prepared.effects().stale_periods.is_empty());
+}

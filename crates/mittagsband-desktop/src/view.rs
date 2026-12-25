@@ -1,5 +1,6 @@
 //! Ansicht des gespeicherten Standes für die Oberfläche. Enthält keine Fachregeln.
 use mittagsband_core::{
+    application,
     model::{self, Condition, StudentStatus},
     store::Snapshot,
 };
@@ -80,24 +81,7 @@ pub fn build(snapshot: &Snapshot) -> View {
     let input = &snapshot.input;
     let mut view = View::default();
     let students: HashMap<_, _> = input.students.iter().map(|s| (s.id.as_str(), s)).collect();
-    let mut marks = BTreeSet::new();
-    for restriction in &input.restrictions {
-        // Nur Ja/Nein-Werte sind Merkmale; andere Attribute bleiben unberührt.
-        if let Condition::Attribute { attribute, value } = &restriction.condition
-            && value.is_boolean()
-        {
-            marks.insert(attribute.clone());
-        }
-    }
-    let years = input.student_years.iter().map(|y| &y.attributes);
-    for attributes in input.students.iter().map(|s| &s.attributes).chain(years) {
-        marks.extend(
-            attributes
-                .iter()
-                .filter(|(_, value)| value.is_boolean())
-                .map(|(name, _)| name.clone()),
-        );
-    }
+    let marks = application::known_marks(input);
     for student in &input.students {
         view.students.insert(
             student.id.clone(),
@@ -115,9 +99,7 @@ pub fn build(snapshot: &Snapshot) -> View {
         let Some(student) = students.get(year.student_id.as_str()) else {
             continue;
         };
-        let on = |name: &&String| {
-            model::attribute(student, year, name).and_then(|v| v.as_bool()) == Some(true)
-        };
+        let on = |name: &&String| application::has_mark(student, year, name);
         let other =
             |name: &&String| model::attribute(student, year, name).is_some_and(|v| !v.is_boolean());
         view.years.entry(year.start_year).or_default().insert(

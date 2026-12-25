@@ -8,6 +8,8 @@ use std::{
 };
 
 pub const MAX_JSON_DEPTH: usize = 10_000;
+/// SQLite rejects deeper values.
+const MAX_STORED_DEPTH: usize = 1_000;
 #[derive(Default)]
 pub enum JsonValue {
     #[default]
@@ -262,6 +264,21 @@ pub fn validate_json_depth(text: &[u8]) -> Result<()> {
     }
     Ok(())
 }
+/// Whether the database can store the value.
+pub fn is_storable(value: &JsonValue) -> bool {
+    let mut todo = vec![(value, 1)];
+    while let Some((value, depth)) = todo.pop() {
+        let mut add = |inner| todo.push((inner, depth + 1));
+        match value {
+            JsonValue::Array(_) | JsonValue::Object(_) if depth > MAX_STORED_DEPTH => return false,
+            JsonValue::Array(values) => values.iter().for_each(&mut add),
+            JsonValue::Object(values) => values.values().for_each(&mut add),
+            _ => {}
+        }
+    }
+    true
+}
+
 /// Parses a validated token stream in one pass, keeping all work on heap stacks.
 pub fn parse_json_value(text: &str) -> Result<JsonValue> {
     validate_json_depth(text.as_bytes())?;

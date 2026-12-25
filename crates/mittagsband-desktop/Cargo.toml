@@ -21,8 +21,7 @@ tauri = { version = "2.13", default-features = false, features = ["wry", "x11", 
 anyhow.workspace = true
 serde.workspace = true
 tempfile.workspace = true
-tracing = { version = "0.1", default-features = false, features = ["std"] }
-tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt"] }
+tracing.workspace = true
 rfd = { version = "0.17", default-features = false }
 
 # Das GTK von rfd passt nicht zu dem von Tauri; das Portal zeigt den Dateidialog des Desktops.

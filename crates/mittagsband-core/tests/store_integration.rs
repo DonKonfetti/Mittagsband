@@ -689,6 +689,7 @@ fn deep_json_storage_lifecycle_child() {
         let copy = decode_backup(&ctx, backup.as_slice()).unwrap();
         assert_eq!(stored(&copy).export(), before);
         // A wish for the offer with this condition would be lost, so change another student value.
+        // No condition names it, but the comparison still reads the deep value of the condition.
         let mut change = Dataset::default();
         change.students.push(before.input.students[0].clone());
         change.students[0].attributes.insert(
@@ -696,9 +697,9 @@ fn deep_json_storage_lifecycle_child() {
             parse_json_value(&nested(995, "5e+0")).unwrap(),
         );
         let review = db.import(&change, true).unwrap();
-        assert_eq!(review.effects().stale_periods, ["previous"]);
-        let stale = db.export();
-        assert_eq!(stale.allocation_runs[0].result_state, "stale");
+        assert!(review.effects().stale_periods.is_empty());
+        let changed = db.export();
+        assert_eq!(changed.allocation_runs[0].result_state, "valid");
         // The JSON format permits 10,000 container levels. SQLite independently limits
         // json_valid to 1,000; deeper values are rejected without changing anything.
         let deepest_text = nested(9_990, "5e0");
@@ -707,18 +708,18 @@ fn deep_json_storage_lifecycle_child() {
             .attributes
             .insert("deep".into(), deepest.clone());
         assert!(db.import(&change, false).is_err());
-        assert_eq!(db.export(), stale);
+        assert_eq!(db.export(), changed);
         // Databases edited by other programs must also be read and backed up safely.
         let sql = db.direct();
         sql.execute_batch("PRAGMA ignore_check_constraints=ON")
             .unwrap();
-        let changed = sql
+        let updated = sql
             .execute(
                 "UPDATE student_attributes SET value_json=? WHERE student_id=? AND name='other'",
-                [&deepest_text, &stale.input.students[0].id],
+                [&deepest_text, &changed.input.students[0].id],
             )
             .unwrap();
-        assert_eq!(changed, 1);
+        assert_eq!(updated, 1);
         let exported = db.export();
         let first = &exported.input.students[0];
         assert_eq!(first.attributes["other"], deepest);

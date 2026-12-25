@@ -765,7 +765,7 @@ fn changed_candidate_invalidates_later_history_and_replaces_root_atomically() {
 }
 
 #[test]
-fn school_year_attribute_changes_affect_all_periods_but_overridden_permanent_values_do_not() {
+fn overridden_permanent_attributes_do_not_affect_results() {
     let mut snapshot = with_future();
     snapshot.input.student_years[0]
         .attributes
@@ -778,10 +778,52 @@ fn school_year_attribute_changes_affect_all_periods_but_overridden_permanent_val
         .insert("haus".into(), crate::json_value!(3));
     let prepared = store.prepare(&ctx, &old, input).unwrap();
     assert!(prepared.effects().stale_periods.is_empty());
-    let mut input = old.input.clone();
-    input.student_years[0].grade = 4;
-    let prepared = store.prepare(&ctx, &old, input).unwrap();
-    assert_eq!(prepared.effects().stale_periods.len(), 2);
+}
+
+#[test]
+fn student_data_affects_only_results_of_periods_with_a_condition_on_it() {
+    let ctx = Context::background();
+    // Nobody wishes for this offer, so a changed eligibility rejects no wish.
+    let with_condition = |day: &str, condition: Condition| {
+        let mut snapshot = with_future();
+        let mut offer = snapshot.input.offers[0].clone();
+        offer.id = "unwished".into();
+        offer.day_id = day.into();
+        snapshot.input.offers.push(offer);
+        snapshot.input.restrictions.push(model::Restriction {
+            offer_id: "unwished".into(),
+            condition,
+        });
+        snapshot
+    };
+    let grades = || Condition::Grades { value: vec![4] };
+    let member = || Condition::Attribute {
+        attribute: "member".into(),
+        value: crate::json_value!(null),
+    };
+    let stale = |snapshot: &Snapshot, change: fn(&mut model::Dataset)| {
+        let (_dir, store, old) = setup(snapshot);
+        let mut input = old.input.clone();
+        change(&mut input);
+        let prepared = store.prepare(&ctx, &old, input).unwrap();
+        assert!(prepared.effects().removed_wishes.is_empty());
+        prepared.effects().stale_periods.clone()
+    };
+    let next_grade = |input: &mut model::Dataset| input.student_years[0].grade = 4;
+    // An explicit null is a value, unlike a missing attribute.
+    let join = |input: &mut model::Dataset| {
+        let attributes = &mut input.students[0].attributes;
+        attributes.insert("member".into(), crate::json_value!(null));
+    };
+    assert!(stale(&with_future(), next_grade).is_empty());
+    assert!(stale(&with_future(), join).is_empty());
+    assert!(stale(&with_condition("d1", member()), next_grade).is_empty());
+    assert!(stale(&with_condition("d1", grades()), join).is_empty());
+    // The later period follows through its history, but never the other way round.
+    for (day, expected) in [("d1", vec!["p1", "p2"]), ("d2", vec!["p2"])] {
+        assert_eq!(stale(&with_condition(day, grades()), next_grade), expected);
+        assert_eq!(stale(&with_condition(day, member()), join), expected);
+    }
 }
 
 #[test]
@@ -886,7 +928,8 @@ fn partial_json_import_is_validated_against_the_stored_snapshot() {
     let result = store.export(&ctx).unwrap();
     assert_eq!(result.input.student_years[0].grade, 4);
     assert_eq!(result.input.student_years[1].grade, 3);
-    assert_eq!(result.allocation_runs[0].result_state, "stale");
+    // No condition of this period names the grade.
+    assert_eq!(result.allocation_runs[0].result_state, "valid");
 }
 
 #[test]

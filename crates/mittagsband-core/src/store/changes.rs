@@ -2,7 +2,7 @@ use super::Snapshot;
 use crate::{
     context::Context,
     domain::{Allocation, Attributes, JsonValue, PeriodResult},
-    model::{self, Dataset, Wish},
+    model::{self, Condition, Dataset, Wish},
     validation::{RejectedWish, WishRules},
 };
 use anyhow::{Context as _, Result, bail};
@@ -582,6 +582,17 @@ fn signature(input: &Dataset, id: &str) -> Result<String> {
         period.max_wishes,
         &period.scores,
     ))?];
+    let restrictions: Vec<_> = (input.restrictions.iter())
+        .filter(|r| offers.contains(r.offer_id.as_str()))
+        .collect();
+    // Only what a condition of this period names can change its result.
+    let uses_grade = (restrictions.iter()).any(|r| matches!(r.condition, Condition::Grades { .. }));
+    let used_attributes: HashSet<_> = (restrictions.iter())
+        .filter_map(|r| match &r.condition {
+            Condition::Attribute { attribute, .. } => Some(attribute.as_str()),
+            _ => None,
+        })
+        .collect();
     let students = index(&input.students, |s| s.id.as_str());
     let years = index(&input.student_years, |y| {
         (y.start_year, y.student_id.as_str())
@@ -595,11 +606,12 @@ fn signature(input: &Dataset, id: &str) -> Result<String> {
             .context("Schuljahresdaten fehlen")?;
         let mut attributes = student.attributes.clone();
         attributes.extend(year.attributes.clone());
+        attributes.retain(|name, _| used_attributes.contains(name.as_str()));
         parts.push(serde_json::to_string(&(
             "student",
             &student.id,
             &student.gender,
-            year.grade,
+            uses_grade.then_some(year.grade),
             attributes,
         ))?);
     }
@@ -618,11 +630,7 @@ fn signature(input: &Dataset, id: &str) -> Result<String> {
             &offer.course_id,
         ))?);
     }
-    for restriction in input
-        .restrictions
-        .iter()
-        .filter(|r| offers.contains(r.offer_id.as_str()))
-    {
+    for restriction in restrictions {
         parts.push(serde_json::to_string(&("restriction", restriction))?);
     }
     for wish in input

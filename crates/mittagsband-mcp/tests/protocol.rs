@@ -338,7 +338,12 @@ fn help_and_wrong_options() {
             .unwrap()
             .contains("--data-dir")
     );
-    let wrong = run(&["--port", "80"]);
-    assert!(!wrong.status.success() && wrong.stdout.is_empty());
-    assert!(String::from_utf8(wrong.stderr).unwrap().contains("--port"));
+    // Auch eine falsch geschriebene Option kann Namen oder Pfade enthalten.
+    for args in [&["--Geheim", "80"][..], &["/home/Geheim"], &["--data-dir"]] {
+        let wrong = run(args);
+        assert!(!wrong.status.success() && wrong.stdout.is_empty());
+        let message = String::from_utf8(wrong.stderr).unwrap();
+        assert!(message.contains("ption") || message.contains("--data-dir"));
+        assert!(!message.contains("Geheim"), "{message}");
+    }
 }

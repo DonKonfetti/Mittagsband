@@ -65,7 +65,7 @@ Namen und Felder sind englisch, Beschreibungen und Meldungen deutsch. Die Client
 | `find_students` | Schüler einer Periode oder eines Schuljahres nach Name, Klasse, Stammgruppe, Status, Merkmal oder fehlenden Wünschen; seitenweise |
 | `list_courses` | Kurse einer Periode als Matrix aus Kurs und Tag mit Bedingungen, Plätzen und Zahl der Wünsche; auf Wunsch auch derzeit nicht angebotene Kurse |
 | `get_wishes` | Wünsche nach Periode, Schüler, Tag oder Angebot; seitenweise |
-| `get_wish_options` | Zulässige und unzulässige Angebote eines Schülers mit Grund |
+| `get_wish_options` | Zulässige und unzulässige Angebote eines Schülers mit Grund; seitenweise |
 | `analyze_period` | Machbarkeit je Tag, Engpässe mit fehlenden Plätzen; keine Beispielzuteilung |
 | `get_results` | `view`: `summary`, `course_lists`, `student_lists` oder `run_details` |
 
@@ -318,11 +318,12 @@ Der Server gibt nach der bestätigten Entscheidung echte Namen aus. Er hält die
 - Der Kern arbeitet blockierend; Aufrufe laufen in eigenen Threads. Ein Abbruch durch den Client wird an `Context` weitergereicht.
 - Pläne und Jobs liegen im Speicher des Serverprozesses. Pläne gelten 30 Minuten und einmal, höchstens acht gleichzeitig. Das passt zum zustandslosen Protokoll, das für solche Fälle Kennungen vom Server vorsieht. Nach einem Neustart sind sie unbekannt; der Server meldet das und verweist auf `get_overview`.
 - Geht nach dem Speichern die Antwort verloren, darf der Agent nicht blind wiederholen. Ein bereits übernommener Plan liefert beim zweiten Aufruf dasselbe Ergebnis, statt noch einmal zu speichern.
+- Lesewerkzeuge öffnen die Datenbank ohne Schreibzugriff, ändern keine Rechte und räumen nicht auf. Nur wenn ein Programm mitten im Speichern abgebrochen ist, nimmt SQLite das vor dem Lesen zurück.
 - Der Server hält die Datenbank nicht offen und fragt bei jedem Aufruf den Kern nach der aktiven Datei. Nach dem Retten einer beschädigten Planung ist das `mittagsband-wiederhergestellt-1.sqlite` oder eine höhere Nummer. Oberfläche und Agent können gleichzeitig laufen. Die Oberfläche bemerkt fremde Änderungen derzeit erst beim nächsten Speichern und schließt dann ein offenes Formular; ein Neuladen beim Fensterwechsel wäre eine sinnvolle Ergänzung.
 - Fachfehler kommen als Werkzeugergebnis mit `isError: true` und `code`, `message`, `field` und einem Hinweis, ab M3 auch mit `references` und `operation_index`, damit der Agent sie korrigieren kann. Das gilt auch für Angaben, die nicht zum Schema passen.
 - Ergebnisse sind JSON als Text in der Reihenfolge der Felder, das Handbuch Markdown. `structuredContent` und `outputSchema` entfallen: Sie brächten dieselben Daten doppelt.
-- Die Eingabeschemas entstehen aus den Rust-Typen und sind flach, ohne `$ref` und ohne `null`-Varianten. Ein gesendetes `null` gilt trotzdem als „keine Angabe“.
-- Ein lesender Aufruf endet nach 45 Sekunden mit `time_limit`, also bevor Codex ihn abbricht. Bei 500 Schülern dauert er auf dem Entwicklungsrechner unter 30 Millisekunden.
+- Die Eingabeschemas entstehen aus den Rust-Typen und sind flach, ohne `$ref` und ohne `null`-Varianten. Ein gesendetes `null` gilt trotzdem als „keine Angabe“. Nur zu einem genannten Merkmal weist `find_students` `attribute_value: null` ab, weil sonst unbemerkt nach `true` gesucht würde.
+- Ein lesender Aufruf endet nach 45 Sekunden mit `time_limit`, also bevor Codex ihn abbricht. Bemerkt ein hängender Zugriff das Zeitlimit nicht, antwortet der Server nach 50 Sekunden, ohne auf ihn zu warten. Bei 500 Schülern dauert er auf dem Entwicklungsrechner unter 30 Millisekunden.
 
 ### Lange Berechnungen
 

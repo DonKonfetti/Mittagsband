@@ -35,7 +35,8 @@ pub fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
             return ExitCode::SUCCESS;
         }
         Err(error) => {
-            eprintln!("{error:#}");
+            // Agenten bewahren stderr auf; deshalb nur der feste Text, ohne Eingaben und Pfade.
+            eprintln!("{error}");
             return ExitCode::FAILURE;
         }
     };
@@ -48,7 +49,8 @@ pub fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
         });
     if let Err(error) = &result {
         journal::failure("server", started, error);
-        eprintln!("Der MCP-Server musste enden: {error:#}");
+        // Die Ursachen könnten Daten enthalten. Das Betriebsprotokoll nennt sie in fester Form.
+        eprintln!("Der MCP-Server musste enden: {error}");
     }
     tracing::info!("Programm beendet");
     journal::flush();
@@ -72,7 +74,7 @@ fn options(mut args: impl Iterator<Item = OsString>) -> Result<Option<PathBuf>> 
                     .into_string()
                     .map_err(|_| anyhow::anyhow!("Der Ordnername ist nicht lesbar."))?;
             }
-            _ => anyhow::bail!("Unbekannte Option {}. Siehe --help.", arg.display()),
+            _ => anyhow::bail!("Unbekannte Option. Siehe --help."),
         }
     }
     config::directory(&data_dir).map(Some)

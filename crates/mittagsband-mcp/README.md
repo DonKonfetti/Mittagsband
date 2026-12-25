@@ -32,10 +32,11 @@ codex mcp add mittagsband -- /pfad/mittagsband-mcp --data-dir /pfad/planung
 | `analyze_period` | Reichen die zulässigen Plätze, und wenn nicht, wo fehlen sie? |
 | `get_results` | Kennzahlen, Kurslisten, Schülerlisten und Nachweis einer Verteilung |
 
-- Listen kommen seitenweise: ohne Angabe 50 Einträge, höchstens 200, mit Gesamtzahl und `next_cursor`. Eine Seite endet auch bei rund 40.000 Zeichen, weil Claude Code längere Antworten kürzt. Ändert sich die Planung zwischen zwei Seiten, meldet der Server `conflict`, statt Einträge zu überspringen.
+- Listen kommen seitenweise: ohne Angabe 50 Einträge, höchstens 200, mit Gesamtzahl `total` und `next_cursor`. Eine Seite endet auch bei rund 40.000 Zeichen, weil Claude Code längere Antworten kürzt. Ändert sich die Planung zwischen zwei Seiten, meldet der Server `conflict`, statt Einträge zu überspringen.
 - Übersicht, Analyse, Kursübersicht und Kennzahlen nennen keine Schüler. Stammgruppen, Geschlecht und Merkmale gibt es nur auf Anforderung.
 - Fehler kommen als Werkzeugergebnis mit `code`, `message`, `field` und einem Hinweis, damit der Agent seine Angaben berichtigen kann.
-- Jeder Aufruf liest den aktuellen Stand; Oberfläche und CLI können gleichzeitig laufen. Nach 45 Sekunden endet ein Aufruf mit `time_limit`, bevor Codex ihn nach 60 abbricht.
+- Jeder Aufruf liest den aktuellen Stand; Oberfläche und CLI können gleichzeitig laufen. Nach 45 Sekunden endet ein Aufruf mit `time_limit`, bevor Codex ihn nach 60 abbricht. Hängt ein Zugriff des Betriebssystems, antwortet der Server nach 50 Sekunden trotzdem.
+- Der Server öffnet die Planung ohne Schreibzugriff und ändert auch keine Dateirechte. Einzige Ausnahme: Brach ein anderes Programm mitten im Speichern ab, muss SQLite diesen Vorgang vor dem Lesen zurücknehmen.
 
 ## Aufbau
 

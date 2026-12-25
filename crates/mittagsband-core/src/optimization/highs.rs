@@ -276,3 +276,32 @@ impl Backend for Highs {
         highs.solution(r.model.variables)
     }
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_binary_values_are_accepted() {
+        for (value, want) in [
+            (0.0, false),
+            (-0.0, false),
+            (-1e-8, false),
+            (1e-8, false),
+            (1.0 - 1e-8, true),
+            (1.0 + 1e-8, true),
+        ] {
+            assert_eq!(binary(value).unwrap(), want, "{value}");
+        }
+        for value in [
+            0.5,
+            2.0,
+            -1.0,
+            1e-6,
+            1.0 - 1e-6,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+        ] {
+            assert!(binary(value).is_err(), "{value}");
+        }
+    }
+}

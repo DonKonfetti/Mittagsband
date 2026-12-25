@@ -78,7 +78,7 @@ fn only_version_three_and_known_fields_are_accepted() {
 }
 
 #[test]
-fn home_group_is_optional_trimmed_and_always_written() {
+fn home_group_is_optional_normalized_and_always_written() {
     let ctx = Context::background();
     let base = serde_json::to_value(fixture()).unwrap();
     assert_eq!(base["student_years"][0]["home_group"], "Koalas");
@@ -99,6 +99,7 @@ fn home_group_is_optional_trimmed_and_always_written() {
         (Some(json!("")), ""),
         (Some(json!(" \t")), ""),
         (Some(json!(" Rote Füchse\u{85}")), "Rote Füchse"),
+        (Some(json!("Rote \n\tFüchse")), "Rote Füchse"),
     ] {
         assert_eq!(read(value.clone()).unwrap(), expected, "{value:?}");
     }
@@ -108,9 +109,11 @@ fn home_group_is_optional_trimmed_and_always_written() {
     let text = serde_json::to_string(&data).unwrap();
     assert!(text.contains(r#""home_group":"""#));
     // A database edited by hand must not split a group invisibly.
-    data.student_years[0].home_group = "Koalas ".into();
-    let error = validate(&ctx, &data).unwrap_err();
-    assert!(error.to_string().contains("Stammgruppe"), "{error}");
+    for name in ["Koalas ", "Rote  Füchse", "Rote\nFüchse"] {
+        data.student_years[0].home_group = name.into();
+        let error = validate(&ctx, &data).unwrap_err();
+        assert!(error.to_string().contains("Stammgruppe"), "{error}");
+    }
 }
 
 #[test]

@@ -58,7 +58,7 @@ erDiagram
 - **Teilnehmer** einer neuen Periode sind zunächst alle aktiven Schüler des Schuljahres. Danach ändert sich die Liste nur ausdrücklich; Statuswechsel und neue Schüler führen zu einem Hinweis. Hinzufügen lässt sich jeder Schüler des Schuljahres, unabhängig vom Status.
 - **Kurse** mit gleichem Namen sind derselbe Kurs. Bedingungen gehören immer zum Angebot, nie zum Kurs. Mehrere Angebote desselben Kurses am selben Tag sind möglich und werden über ihre Variante unterschieden.
 - **Klassenstufe, Stammgruppe und Attribute** gelten in ihrem aktuellen Stand; frühere Werte innerhalb eines Schuljahres werden nicht gespeichert.
-- **Stammgruppen** sind freiwillig und bestehen nur aus ihrem Namen; gleiche Schreibweise bedeutet gleiche Gruppe. Sie dienen der Anzeige und den Listen nach der Verteilung, sind keine Teilnahmebedingung und beeinflussen weder Wünsche noch Verteilung.
+- **Stammgruppen** sind freiwillig und bestehen nur aus ihrem Namen; gleiche Schreibweise bedeutet gleiche Gruppe, überflüssiger Leerraum zählt nicht. Sie dienen der Anzeige und den Listen nach der Verteilung, sind keine Teilnahmebedingung und beeinflussen weder Wünsche noch Verteilung.
 
 ### Teilnahmebedingungen
 

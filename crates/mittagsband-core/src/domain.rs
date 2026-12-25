@@ -172,18 +172,12 @@ impl<'de> Deserialize<'de> for Score {
         Self::new(&text).map_err(serde::de::Error::custom)
     }
 }
-fn null_default<'de, D, T>(d: D) -> std::result::Result<T, D::Error>
+pub(crate) fn null_default<'de, D, T>(d: D) -> std::result::Result<T, D::Error>
 where
     D: Deserializer<'de>,
     T: Deserialize<'de> + Default,
 {
     Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
-}
-/// Text whose surrounding whitespace is never meaningful; null is empty.
-pub(crate) fn deserialize_trimmed<'de, D: Deserializer<'de>>(
-    d: D,
-) -> std::result::Result<String, D::Error> {
-    Ok(null_default::<D, String>(d)?.trim().into())
 }
 pub(crate) fn deserialize_exact_value<'de, D: Deserializer<'de>>(
     d: D,

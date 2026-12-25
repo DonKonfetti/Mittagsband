@@ -5,14 +5,17 @@ use mittagsband_core::{
     application::{self, Current, Error, LocalBackend, Review, Service},
     context::Context,
     domain::JsonValue,
-    model::{Condition, Dataset, Participation, Student, StudentStatus, StudentYear, Wish},
+    model::{
+        Condition, Dataset, Participation, Student, StudentStatus, StudentYear, Wish,
+        normalize_home_group,
+    },
     optimization::Backend,
     solver::{self, Provider},
     store::Snapshot,
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError},
     time::{Duration, Instant},
@@ -432,9 +435,15 @@ impl App {
                 });
             let year = &mut data.student_years[position];
             year.grade = input.grade;
-            year.home_group = input.group.trim().into();
+            let group = normalize_home_group(&input.group);
+            let regrouped = year.home_group != group;
+            year.home_group = group;
             year.status = input.status;
-            if let Some(marks) = &input.marks {
+            // Ein verlangtes Nein nachzutragen, ließe Verteilungen veralten. Wer nur die
+            // Stammgruppe wechselt, rechnet damit nicht.
+            if let Some(marks) = &input.marks
+                && !(regrouped && has_marks(old, start_year, &year.student_id, marks))
+            {
                 set_marks(old, &data.students[index].attributes, year, marks);
             }
             let participation = Participation {
@@ -648,6 +657,15 @@ impl App {
             }
         }
     }
+}
+
+/// Hat der Schüler in diesem Schuljahr schon genau diese Merkmale?
+fn has_marks(old: &Snapshot, start_year: i16, student: &str, marks: &[String]) -> bool {
+    let view = view::build(old);
+    let year = view.years.get(&start_year).and_then(|y| y.get(student));
+    year.is_some_and(|y| {
+        y.marks.iter().collect::<BTreeSet<_>>() == marks.iter().collect::<BTreeSet<_>>()
+    })
 }
 
 /// Ja/Nein-Merkmale setzen. Dauerhafte Merkmale bleiben unberührt; Abweichungen gelten für

@@ -181,18 +181,22 @@ fn old_files_are_rejected_without_changing_a_byte() {
 
 #[test]
 fn version_one_without_home_groups_is_rejected_unchanged() {
-    let (dir, store, _) = setup(&fixture());
-    drop(store);
-    let ctx = Context::background();
-    let path = dir.path().join("db.sqlite");
-    let db = second_connection(dir.path());
-    db.execute_batch("ALTER TABLE student_years DROP COLUMN home_group;")
-        .unwrap();
-    drop(db);
-    let before = std::fs::read(&path).unwrap();
-    let error = Store::open(&ctx, &path).err().unwrap();
-    assert!(error.downcast_ref::<SchemaError>().is_some(), "{error:#}");
-    assert_eq!(std::fs::read(&path).unwrap(), before);
+    let drop_column = "ALTER TABLE student_years DROP COLUMN home_group;";
+    // SQLite would turn a group named "42" into a number.
+    let wrong_type = "ALTER TABLE student_years DROP COLUMN home_group;
+        ALTER TABLE student_years ADD COLUMN home_group INTEGER NOT NULL DEFAULT 0;";
+    for sql in [drop_column, wrong_type] {
+        let (dir, store, _) = setup(&fixture());
+        drop(store);
+        let path = dir.path().join("db.sqlite");
+        let db = second_connection(dir.path());
+        db.execute_batch(sql).unwrap();
+        drop(db);
+        let before = std::fs::read(&path).unwrap();
+        let error = Store::open(&Context::background(), &path).err().unwrap();
+        assert!(error.downcast_ref::<SchemaError>().is_some(), "{error:#}");
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
 }
 
 #[test]

@@ -243,10 +243,8 @@ fn patch_rows(draft: &mut application::SchoolYearDraft, value: &Value) -> Result
             } else {
                 value.as_str()
             };
-            row.home_group = text
-                .context("home_group muss Text oder null sein")?
-                .trim()
-                .into();
+            row.home_group =
+                model::normalize_home_group(text.context("home_group muss Text oder null sein")?);
         }
         if let Some(value) = fields.get("status") {
             row.status = domain::from_json_value(value)?;

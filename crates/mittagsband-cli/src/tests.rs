@@ -784,7 +784,7 @@ fn school_year_row_patches_change_or_clear_the_home_group() {
             plan["preview"]["rows"][0]["home_group"].clone()
         })
     };
-    assert_eq!(preview(r#"" Eulen ""#).unwrap(), "Eulen");
+    assert_eq!(preview(r#"" Rote  Eulen ""#).unwrap(), "Rote Eulen");
     assert_eq!(preview(r#""""#).unwrap(), "");
     assert_eq!(preview("null").unwrap(), "");
     assert!(preview("7").is_err());

@@ -3,9 +3,7 @@ use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-use crate::domain::{
-    Attributes, Course, CourseAlias, Day, Offer, Score, deserialize_attributes, deserialize_trimmed,
-};
+use crate::domain::{Attributes, Course, CourseAlias, Day, Offer, Score, deserialize_attributes};
 
 mod validation;
 pub use validation::{
@@ -79,7 +77,7 @@ pub struct StudentYear {
     pub grade: i64,
     /// Mixed-grade class such as "Koalas"; empty if there is none. For display only: neither
     /// eligibility nor the allocation depends on it. Always written, like [`Course::leader`].
-    #[serde(default, deserialize_with = "deserialize_trimmed")]
+    #[serde(default, deserialize_with = "deserialize_home_group")]
     pub home_group: String,
     pub status: StudentStatus,
     #[serde(default, deserialize_with = "deserialize_attributes")]
@@ -103,6 +101,15 @@ pub struct Period {
 pub struct Participation {
     pub period_id: String,
     pub student_id: String,
+}
+
+/// Lists are grouped by this name, so whitespace that nobody sees must not split a group:
+/// none around it and single spaces within, which also keeps it on one line.
+pub fn normalize_home_group(name: &str) -> String {
+    name.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+fn deserialize_home_group<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    crate::domain::null_default::<D, String>(d).map(|name| normalize_home_group(&name))
 }
 
 /// The student source is unambiguous: school-year value, then permanent value.

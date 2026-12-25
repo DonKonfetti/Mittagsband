@@ -361,6 +361,34 @@ fn only_yes_no_values_are_changed_and_a_required_no_is_stored() {
 }
 
 #[test]
+fn a_new_home_group_alone_does_not_store_a_required_no() {
+    let directory = tempfile::tempdir().unwrap();
+    let app = App::own(directory.path(), None);
+    app.create().unwrap();
+    import_own(directory.path());
+    app.reload().unwrap();
+    let input = |group: &str, marks: &[&str]| StudentInput {
+        id: Some("s\"1".into()),
+        group: group.into(),
+        marks: Some(marks.iter().map(|m| m.to_string()).collect()),
+        ..mia("p1")
+    };
+    let stored = || app.snapshot_input().student_years[0].clone();
+    saved(
+        app.save_student(input(" Rote  Füchse ", &[]), false)
+            .unwrap(),
+    );
+    assert_eq!(stored().home_group, "Rote Füchse");
+    assert!(stored().attributes.is_empty());
+    // Gleichzeitig geänderte Merkmale gelten.
+    saved(app.save_student(input("Eulen", &["Chor"]), false).unwrap());
+    assert_eq!(stored().attributes["Chor"].as_bool(), Some(true));
+    // Ohne neue Stammgruppe hält das Formular ein verlangtes Nein wie bisher fest.
+    saved(app.save_student(input("Eulen", &[]), false).unwrap());
+    assert_eq!(stored().attributes["Chor"].as_bool(), Some(false));
+}
+
+#[test]
 fn saved_change_is_not_reported_as_failed_when_rereading_fails() {
     let (directory, app) = app(20, Duration::ZERO);
     let before = app.snapshot_input();

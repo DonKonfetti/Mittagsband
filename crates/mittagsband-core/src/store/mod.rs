@@ -392,7 +392,7 @@ fn check_schema(db: &Connection) -> Result<()> {
         return Err(SchemaError { version, cause }.into());
     }
     // Version 1 changed before the first release; older files lack one of these columns.
-    let columns: i64 = db.query_row("SELECT count(*) FROM pragma_table_info('student_years') WHERE (name='status' AND type='INTEGER') OR name='home_group'", [], |r| r.get(0))?;
+    let columns: i64 = db.query_row("SELECT count(*) FROM pragma_table_info('student_years') WHERE (name='status' AND type='INTEGER') OR (name='home_group' AND type='TEXT')", [], |r| r.get(0))?;
     if columns != 2 {
         return Err(SchemaError { version, cause }.into());
     }

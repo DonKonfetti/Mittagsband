@@ -311,7 +311,7 @@ function vLists(p){ const r=p.result; if(!r)return`<div class="empty"><h2>Noch k
   let first=0,more=0,none=0,free=0; const wished=(k,d)=>(p.wishes[k]?.[d]||[]).length;
   for(const k in r.assign)for(const d in r.assign[k]){ const w=r.assign[k][d][1]; w===1?first++:w?more++:wished(k,d)?none++:free++ }
   const ks=byName(assigned(r)); if(!p.days.includes(U.ld))U.ld=p.days[0];
-  const hs=byHome(p,ks), home=hs.some(([g])=>g); if(U.lt==='g'&&!home)U.lt='k';
+  const home=homes(p.year).length>0; if(U.lt==='g'&&!home)U.lt='k';
   const tag=(k,d)=>{ if(r.stale)return''; const w=r.assign[k][d][1]; return w?`<span class="tag ${w===1?'w1':''}">${w}. Wunsch</span>`:wished(k,d)?'<span class="tag no">nicht gewünscht</span>':'' };
   const grade=k=>S.years[p.year][k]?.grade??'';
   const table=ks=>`<table class="lt"><thead><tr><th>Name</th><th>Klasse</th>${p.days.map(d=>`<th>${DAY[d]}</th>`).join('')}</tr></thead><tbody>${ks.map(k=>`<tr><td>${fit(sname(k),55,9.5)}</td><td>${grade(k)}</td>${p.days.map(d=>{const a=r.assign[k][d],o=a&&p.offers.find(o=>o.id===a[0]);return`<td>${o?esc(cname(o))+' '+tag(k,d):'<span class="mut">fehlt</span>'}</td>`}).join('')}</tr>`).join('')}</tbody></table>`;
@@ -319,7 +319,7 @@ function vLists(p){ const r=p.result; if(!r)return`<div class="empty"><h2>Noch k
   ${!r.stale&&!r.optimal&&START.solver?.state!=='test'?`<div class="np">${note('warn',`<b>Vielleicht geht es noch besser.</b> ${r.timed_out?'Die Rechenzeit war zu Ende, bevor die beste Verteilung feststand.':'Es ist nicht nachgewiesen, dass dies die beste Verteilung ist.'} Alle Plätze sind gültig vergeben.`)}</div>`:''}
   <div class="head"><div class="seg"><button data-act="lt" data-v="k" aria-pressed="${U.lt==='k'}">Nach Kurs</button><button data-act="lt" data-v="s" aria-pressed="${U.lt==='s'}">Nach Schüler</button>${home?`<button data-act="lt" data-v="g" aria-pressed="${U.lt==='g'}">Nach Stammgruppe</button>`:''}</div>${U.lt==='k'?`<div class="seg">${p.days.map(d=>`<button data-act="ld" data-v="${d}" aria-pressed="${U.ld===d}">${DAY[d]}</button>`).join('')}</div>`:''}<span class="grow"></span><button data-act="print">Drucken</button></div>
   ${U.lt==='k'?`<h2 style="margin-bottom:12px">${DAY[U.ld]}</h2><div class="lists">${p.offers.filter(o=>o.day===U.ld).sort((a,b)=>cmp(cname(a),cname(b))).map(o=>{const l=ks.filter(k=>r.assign[k][U.ld]?.[0]===o.id);return`<section><h3>${esc(cname(o))}<span class="mut">${l.length}${o.cap==null?'':' von '+o.cap}</span></h3>${l.map(k=>`<div><span>${esc(sname(k))}</span><span class="mut">Kl. ${grade(k)}</span></div>`).join('')||'<p class="mut">Niemand zugeteilt</p>'}</section>`}).join('')}</div>`
-  :U.lt==='g'?hs.map(([g,l])=>`<section class="home"><h2>${esc(homeTitle(g))} <span class="mut">${pl(l.length,'Schüler','Schüler')}</span></h2>${table(l)}</section>`).join(''):table(ks)}` }
+  :U.lt==='g'?byHome(p,ks).map(([g,l])=>`<section class="home"><h2>${esc(homeTitle(g))} <span class="mut">${pl(l.length,'Schüler','Schüler')}</span></h2>${table(l)}</section>`).join(''):table(ks)}` }
 
 /* Druckseiten selbst zusammenstellen: Seitenumbruch, Kopfwiederholung und Spalten
    verhalten sich in WebKit und WebView2 zu unterschiedlich. ROWS passt auf A4. */
@@ -339,7 +339,7 @@ function printPages(){ const p=P(),r=p.result,ks=byName(assigned(r)),grade=k=>S.
       c.push(`<tr><th>${fit(cname(o),41,9,'bold')}</th><th>${l.length}</th></tr>`); if(!l.length)c.push('<tr><td colspan="2">Niemand zugeteilt</td></tr>');
       for(const k of l){ if(c.length===ROWS){ flush(); c.push(`<tr><th colspan="2">${esc(cname(o))} (Fortsetzung)</th></tr>`) } c.push(`<tr><td>${fit(sname(k),41,9)}</td><td>Kl. ${grade(k)}</td></tr>`) } }
     flush(); const n=Math.ceil(columns.length/3); for(let i=0;i<columns.length;i+=3)pages.push([`${when} · ${DAY[U.ld]}`,columns.slice(i,i+3).map(c=>`<table class="col"><colgroup><col><col class="grade"></colgroup>${c.join('')}</table>`).join(''),i/3+1,n]) }
-  return pages.map(([title,body,i,n])=>`<section><h1>${esc(title)}</h1>${body}<p>${r.stale?'Veralteter Stand. ':''}Seite ${i} von ${n}</p></section>`).join('') }
+  return pages.map(([title,body,i,n])=>`<section><h1>${fit(title,150,15,'bold')}</h1>${body}<p>${r.stale?'Veralteter Stand. ':''}Seite ${i} von ${n}</p></section>`).join('') }
 
 /* ---------- Bedienung ---------- */
 /* Laufendes im Kern abbrechen; wiederholen, falls er den Auftrag gerade erst annimmt. */

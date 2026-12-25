@@ -20,7 +20,7 @@ Beschreibt Schema 1: die JSON-Dateien für Planungsdaten und Backups und die SQL
 | --- | --- | --- |
 | `school_years` | `start_year` | 1000 bis 9998; 2026 steht für 2026/27. Unveränderlich. |
 | `students` | `id`, `first_name`, `last_name`, `gender`, `attributes` | Namen und Geschlecht sind Pflicht; das Geschlecht eines vorhandenen Schülers ist unveränderlich. `attributes` gilt dauerhaft. |
-| `student_years` | `start_year`, `student_id`, `grade`, `home_group`, `status`, `attributes` | Klassenstufe 1 bis 10; `home_group` ist die Stammgruppe als Text, Leerraum am Rand wird beim Lesen entfernt; Status `active`, `inactive` oder `departed`; `attributes` gilt nur in diesem Schuljahr. |
+| `student_years` | `start_year`, `student_id`, `grade`, `home_group`, `status`, `attributes` | Klassenstufe 1 bis 10; `home_group` ist die Stammgruppe als Text, Leerraum am Rand entfällt beim Lesen, sonstiger wird zu je einem Leerzeichen; Status `active`, `inactive` oder `departed`; `attributes` gilt nur in diesem Schuljahr. |
 | `periods` | `id`, `start_year`, `name`, `start`, `end`, `max_wishes`, `scores` | Daten als `JJJJ-MM-TT`, beide Grenzen einschließlich, innerhalb der zwei Kalenderjahre des Schuljahres. Perioden überlappen einander nicht. `max_wishes` ist mindestens 1; `scores` hat genau so viele Einträge, beginnt mit 1 und steigt nie an. |
 | `participations` | `period_id`, `student_id` | Braucht den Schüler im Schuljahr der Periode, unabhängig von seinem Status. |
 | `courses` | `id`, `name`, `leader` | Namen sind eindeutig und ohne Leerraum am Rand; `import` entfernt ihn. |

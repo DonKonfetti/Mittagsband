@@ -12,10 +12,10 @@ Entscheidung vom 23.12.2026: Es gibt noch keine Benutzer und keine alten Dateien
 - [x] **A4 – Schema 1** festlegen, ableitbare Felder streichen und Module umbenennen.
 - [x] **A5 – Doku** zusammenführen und auf Aktuelles kürzen.
 - [x] **Native Abnahme:** Die [Pipeline](../.github/workflows/rust.yml) besteht unter Windows/x64, Linux/x64 und macOS/ARM64 einschließlich unabhängiger CLI-Abnahme ([Lauf vom 25.12.2026](https://github.com/DonKonfetti/Mittagsband/actions/runs/51808174734) am Stand `f9fdf2f`).
-- [ ] **Gesamtreview:** Ein eigener Review des gesamten Datenmodells prüft Beziehungen, Löschungen in einem Schritt, Veraltung, Übernahmen, Revisionsschutz und Statuskodierung; Findings sind behoben und nachgeprüft. Erst mit ihm und der nativen Abnahme ist auch die Umstellung auf Schuljahre abgeschlossen (bisher S6).
+- [x] **Gesamtreview:** Ein eigener Review des gesamten Datenmodells prüft Beziehungen, Löschungen in einem Schritt, Veraltung, Übernahmen, Revisionsschutz und Statuskodierung; Findings sind behoben und nachgeprüft. Erst mit ihm und der nativen Abnahme ist auch die Umstellung auf Schuljahre abgeschlossen (bisher S6).
   - Durchgeführt am 25.12.2026 am Stand `f9fdf2f`. Behoben: Änderungen an einer schon veralteten Verteilung ließen spätere gültige unnötig veralten. Behoben: Die Oberfläche konnte eine gespeicherte Änderung als fehlgeschlagen melden, wenn nur das anschließende Lesen scheiterte.
   - Vom Benutzer am 25.12.2026 entschieden und umgesetzt: Klassenstufe und Attribute lassen eine Verteilung nur veralten, wenn eine Bedingung der Periode sie nennt. Der Kurs eines vorhandenen Angebots ist unveränderlich.
-  - Offen: Nachprüfung der Korrekturen, für die Oberfläche durch die Pipeline.
+  - Nachgeprüft: Regressionstests im Kern und [Pipeline auf allen drei Plattformen](https://github.com/DonKonfetti/Mittagsband/actions/runs/51820493652) am Stand `9040199`, einschließlich der Oberfläche. Für deren Korrektur gibt es keinen eigenen Desktop-Test.
 
 ## Desktop-Oberfläche
 
@@ -60,7 +60,7 @@ Das Programm führt ein lokales Protokoll ohne personenbezogene Daten und übert
 
 Benutzerwunsch vom 05.12.2026: Ein Coding-Agent soll den vollständigen Funktionsumfang des Kerns über einen lokalen MCP-Server nutzen können. Werkzeuge, Datenmodell, Freigaben, Einrichtung und die Pakete M1 bis M6 beschreibt das [Konzept](MCP-Agentenanbindung.md); der Benutzer hat es am 25.12.2026 freigegeben. Der Server wird eine eigene Anwendung neben CLI und Oberfläche. Umgesetzt ist noch nichts.
 
-Seine bestätigten Punkte stehen dort unter [Entscheidungen](MCP-Agentenanbindung.md#entscheidungen). Die nächsten Schritte sind der Gesamtreview, M1 und danach die manuelle Abnahme der Oberfläche (T4).
+Seine bestätigten Punkte stehen dort unter [Entscheidungen](MCP-Agentenanbindung.md#entscheidungen). Der Gesamtreview ist abgeschlossen; die nächsten Schritte sind M1 und danach die manuelle Abnahme der Oberfläche (T4).
 
 - [ ] Abbildung der Kernfunktionen festlegen: Datenpflege, Import/Export, Analyse, Verteilung, Ergebnisse und Einstellungen.
 - [ ] Lokaler Start über stdio. Fachregeln, atomare Änderungen, Revisionsprüfung und Fehlercodes bleiben erhalten; auf stdout steht nur das Protokoll.

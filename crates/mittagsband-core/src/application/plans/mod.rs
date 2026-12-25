@@ -12,9 +12,10 @@ use super::{
 use crate::{
     context::Context,
     model,
-    store::{self, Losses, Snapshot, decode_backup},
+    store::{self, Losses, PreparedChange, Snapshot, decode_backup},
 };
 use anyhow::Result;
+use consequences::Origin;
 use serde::Serialize;
 use std::{collections::BTreeMap, io::Read, time::Duration};
 
@@ -35,6 +36,7 @@ pub struct Plan {
     losses: Losses,
     destructive: bool,
     unchanged: bool,
+    stale_periods: Vec<String>,
     consequences: Vec<Consequence>,
     replacement: Option<Replacement>,
     /// Binds cursors to this plan.
@@ -103,10 +105,7 @@ impl Plan {
     }
     /// Periods whose result becomes stale.
     pub fn stale_periods(&self) -> &[String] {
-        match &self.action {
-            Action::Change { review, .. } => &review.effects().stale_periods,
-            Action::Restore { .. } => &[],
-        }
+        &self.stale_periods
     }
     /// Number of consequences of each kind.
     pub fn counts(&self) -> BTreeMap<Effect, usize> {
@@ -156,7 +155,7 @@ impl Service {
             Ok(Review::new(&expected, change))
         })?;
         let losses = result.losses();
-        let consequences = consequences::list(result.review(), Some(&result));
+        let consequences = consequences::list(result.review(), Origin::Operations(&result));
         let created = result.created().clone();
         self::change(ctx, result.into_review(), created, losses, consequences)
     }
@@ -181,7 +180,7 @@ impl Service {
         let change = store::prepare_import(ctx, &expected, &input, strict).map_err(invalid)?;
         let review = Review::new(&expected, change);
         let losses = review.losses();
-        let consequences = consequences::list(&review, None);
+        let consequences = consequences::list(&review, Origin::Import);
         self::change(ctx, review, BTreeMap::new(), losses, consequences)
     }
 
@@ -199,14 +198,18 @@ impl Service {
             cause.context(Error::new("backup_invalid", &message))
         })?;
         let seen = self.inspect_read_only(ctx)?;
-        let (before, losses, unchanged) = match &seen {
+        let (before, change, unchanged) = match &seen {
             Current::Readable(old) => (
                 Some(Extent::of(old)),
-                Losses::between(old, &backup)?,
+                Some(Review::new(old, PreparedChange::replacement(old, &backup)?)),
                 old.same_records(&backup),
             ),
-            Current::Unreadable(_) | Current::Missing => (None, Losses::default(), false),
+            Current::Unreadable(_) | Current::Missing => (None, None, false),
         };
+        let losses = change.as_ref().map(Review::losses).unwrap_or_default();
+        let consequences = change.as_ref().filter(|_| !unchanged);
+        let consequences =
+            consequences.map_or(vec![], |change| consequences::list(change, Origin::Backup));
         let destructive = match &seen {
             Current::Readable(old) => **old != Snapshot::default() && !unchanged,
             Current::Unreadable(_) => true,
@@ -226,7 +229,8 @@ impl Service {
             losses,
             destructive,
             unchanged,
-            consequences: vec![],
+            stale_periods: change.map_or(vec![], |c| c.effects().stale_periods.clone()),
+            consequences,
             replacement: Some(replacement),
             origin: new_id()?[..12].into(),
             action: Action::Restore {
@@ -405,7 +409,7 @@ fn change(
 ) -> Result<Plan> {
     let unchanged = review.snapshot().same_records(review.change.expected());
     let summary = if unchanged {
-        summary::UNCHANGED.into()
+        summary::of_nothing(&consequences)
     } else {
         summary::of_change(&review, losses, &consequences)
     };
@@ -415,6 +419,7 @@ fn change(
         losses,
         destructive: !losses.is_empty(),
         unchanged,
+        stale_periods: review.effects().stale_periods.clone(),
         consequences,
         replacement: None,
         origin: new_id()?[..12].into(),

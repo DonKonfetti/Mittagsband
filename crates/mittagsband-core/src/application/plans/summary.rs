@@ -68,6 +68,21 @@ pub(super) fn of_change(review: &Review, losses: Losses, consequences: &[Consequ
     sentences.join(" ")
 }
 
+/// Rejected wishes and the like are worth knowing even if nothing changes.
+pub(super) fn of_nothing(consequences: &[Consequence]) -> String {
+    let rejected = |c: &&Consequence| c.effect == Effect::Rejected;
+    match consequences.iter().filter(rejected).count() {
+        0 => UNCHANGED.into(),
+        1 => {
+            "Nichts zu speichern: 1 Wunsch ist unzulässig, alles andere steht schon in der Planung."
+                .into()
+        }
+        n => format!(
+            "Nichts zu speichern: {n} Wünsche sind unzulässig, alles andere steht schon in der Planung."
+        ),
+    }
+}
+
 pub(super) fn of_restore(seen: &Current, sizes: &Replacement, destructive: bool) -> String {
     let after = extent(&sizes.after);
     match (seen, &sizes.before) {
@@ -83,7 +98,7 @@ pub(super) fn of_restore(seen: &Current, sizes: &Replacement, destructive: bool)
 }
 
 /// Names of [`Consequence::record`] in German.
-const RECORDS: [(&str, &str, &str); 11] = [
+const RECORDS: [(&str, &str, &str); 12] = [
     ("school_year", "Schuljahr", "Schuljahre"),
     ("period", "Periode", "Perioden"),
     ("day", "Veranstaltungstag", "Veranstaltungstage"),
@@ -103,6 +118,7 @@ const RECORDS: [(&str, &str, &str); 11] = [
     ("offer", "Angebot", "Angebote"),
     ("wish_list", "Wunschliste", "Wunschlisten"),
     ("wish", "Wunsch", "Wünsche"),
+    ("result", "Verteilung", "Verteilungen"),
 ];
 
 fn count(number: usize, one: &str, many: &str, names: &[String]) -> Option<String> {

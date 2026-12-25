@@ -137,51 +137,72 @@ fn is_zero(count: &usize) -> bool {
 }
 
 impl Losses {
-    /// What disappears if `next` replaces everything, by comparing all records and values.
-    pub fn between(old: &Snapshot, next: &Snapshot) -> Result<Self> {
-        let (a, b) = (&old.input, &next.input);
-        Ok(Self {
-            students: missing(&a.students, &b.students, |s| &s.id).len(),
-            school_years: missing(&a.school_years, &b.school_years, |y| y.start_year).len(),
-            student_years: missing(&a.student_years, &b.student_years, |y| {
-                (y.start_year, &y.student_id)
-            })
-            .len(),
-            periods: missing(&a.periods, &b.periods, |p| &p.id).len(),
-            participations: missing(&a.participations, &b.participations, |p| {
-                (&p.period_id, &p.student_id)
-            })
-            .len(),
-            days: missing(&a.days, &b.days, |d| &d.id).len(),
-            courses: missing(&a.courses, &b.courses, |c| &c.id).len(),
-            course_aliases: missing(&a.course_aliases, &b.course_aliases, |a| &a.id).len(),
-            offers: missing(&a.offers, &b.offers, |o| &o.id).len(),
-            wishes: missing(&a.wishes, &b.wishes, |w| {
-                (&w.student_id, &w.day_id, &w.offer_id)
-            })
-            .len(),
-            allocations: missing(&old.allocations, &next.allocations, |a| {
-                (&a.student_id, &a.day_id)
-            })
-            .len(),
-            period_results: missing(&old.period_results, &next.period_results, |r| {
-                (&r.student_id, &r.period_id)
-            })
-            .len(),
-            allocation_runs: missing(&old.allocation_runs, &next.allocation_runs, |r| {
-                &r.period_id
-            })
-            .len(),
-            values: Values::between(a, b)?.removed.len(),
-        })
-    }
-
     pub fn is_empty(&self) -> bool {
         *self == Self::default()
     }
 }
 
 impl Effects {
+    /// What disappears or changes if `next` takes the place of `old`.
+    fn between(
+        old: &Snapshot,
+        next: &Snapshot,
+        rejected_wishes: Vec<RejectedWish>,
+        adjustments: Vec<String>,
+    ) -> Result<Self> {
+        fn ids<'a, T: Clone, K: Ord + Hash>(
+            old: &'a [T],
+            next: &'a [T],
+            key: impl Fn(&T) -> K,
+        ) -> Vec<K> {
+            let gone = missing(old, next, &key);
+            BTreeSet::from_iter(gone.iter().map(key))
+                .into_iter()
+                .collect()
+        }
+        let (a, b) = (&old.input, &next.input);
+        let values = Values::between(a, b)?;
+        let was_valid = |period: &str| {
+            let mut runs = old.allocation_runs.iter();
+            runs.any(|r| r.period_id == period && r.result_state == "valid")
+        };
+        Ok(Self {
+            deleted_students: ids(&a.students, &b.students, |s| s.id.clone()),
+            deleted_school_years: ids(&a.school_years, &b.school_years, |y| y.start_year),
+            deleted_periods: ids(&a.periods, &b.periods, |p| p.id.clone()),
+            deleted_days: ids(&a.days, &b.days, |d| d.id.clone()),
+            deleted_offers: ids(&a.offers, &b.offers, |o| o.id.clone()),
+            deleted_courses: ids(&a.courses, &b.courses, |c| c.id.clone()),
+            deleted_course_aliases: ids(&a.course_aliases, &b.course_aliases, |a| a.id.clone()),
+            deleted_allocation_runs: ids(&old.allocation_runs, &next.allocation_runs, |r| {
+                r.period_id.clone()
+            }),
+            removed_participations: missing(&a.participations, &b.participations, |p| {
+                (&p.period_id, &p.student_id)
+            }),
+            removed_student_years: missing(&a.student_years, &b.student_years, |y| {
+                (y.start_year, &y.student_id)
+            }),
+            removed_wishes: missing(&a.wishes, &b.wishes, |w| {
+                (&w.student_id, &w.day_id, &w.offer_id)
+            }),
+            removed_allocations: missing(&old.allocations, &next.allocations, |a| {
+                (&a.student_id, &a.day_id)
+            }),
+            removed_period_results: missing(&old.period_results, &next.period_results, |r| {
+                (&r.student_id, &r.period_id)
+            }),
+            stale_periods: (next.allocation_runs.iter())
+                .filter(|r| r.result_state == "stale" && was_valid(&r.period_id))
+                .map(|r| r.period_id.clone())
+                .collect(),
+            rejected_wishes,
+            priority_adjustments: adjustments,
+            removed_values: values.removed,
+            changed_values: values.changed,
+        })
+    }
+
     pub fn losses(&self) -> Losses {
         Losses {
             students: self.deleted_students.len(),
@@ -563,6 +584,15 @@ pub struct PreparedChange {
     effects: Effects,
 }
 impl PreparedChange {
+    /// What a backup changes that replaces the whole plan. Only to show it: a backup may contain
+    /// what a change must not alter, and is restored in a different way.
+    pub(crate) fn replacement(old: &Snapshot, next: &Snapshot) -> Result<Self> {
+        Ok(Self {
+            effects: Effects::between(old, next, vec![], vec![])?,
+            expected: old.clone(),
+            next: next.clone(),
+        })
+    }
     pub fn effects(&self) -> &Effects {
         &self.effects
     }
@@ -695,6 +725,13 @@ pub(super) fn prepare(
             .any(|d| d.id == day.id && d.period_id != day.period_id)
         {
             bail!("Veranstaltungstag {} hat eine feste Periode", day.id)
+        }
+        // Otherwise wishes and results would silently move to another weekday.
+        if (previous.days.iter()).any(|d| d.id == day.id && d.weekday != day.weekday) {
+            bail!(
+                "Veranstaltungstag {} hat einen festen Wochentag; für einen anderen ist ein neuer Tag nötig",
+                day.id
+            )
         }
     }
     let removed_days: BTreeSet<_> = previous
@@ -925,68 +962,7 @@ pub(super) fn prepare(
     }
     invalidate(ctx, old, &mut next, &changed)?;
     next.validate(ctx)?;
-    let values = Values::between(previous, &next.input)?;
-    let effects = Effects {
-        deleted_students: missing(&previous.students, &next.input.students, |s| &s.id)
-            .into_iter()
-            .map(|s| s.id)
-            .collect(),
-        removed_participations: missing(
-            &previous.participations,
-            &next.input.participations,
-            |p| (&p.period_id, &p.student_id),
-        ),
-        removed_student_years: missing(&previous.student_years, &next.input.student_years, |y| {
-            (y.start_year, &y.student_id)
-        }),
-        rejected_wishes,
-        deleted_school_years: removed_years.into_iter().collect(),
-        deleted_periods: removed_periods.into_iter().collect(),
-        deleted_days: removed_days.into_iter().collect(),
-        deleted_offers: removed_offers.into_iter().collect(),
-        removed_wishes: missing(&previous.wishes, &next.input.wishes, |w| {
-            (&w.student_id, &w.day_id, &w.offer_id)
-        }),
-        removed_allocations: missing(&old.allocations, &next.allocations, |a| {
-            (&a.student_id, &a.day_id)
-        }),
-        removed_period_results: missing(&old.period_results, &next.period_results, |r| {
-            (&r.student_id, &r.period_id)
-        }),
-        stale_periods: next
-            .allocation_runs
-            .iter()
-            .filter(|r| {
-                r.result_state == "stale"
-                    && old
-                        .allocation_runs
-                        .iter()
-                        .any(|o| o.period_id == r.period_id && o.result_state == "valid")
-            })
-            .map(|r| r.period_id.clone())
-            .collect(),
-        priority_adjustments: adjustments,
-        removed_values: values.removed,
-        changed_values: values.changed,
-        deleted_courses: missing(&previous.courses, &next.input.courses, |c| &c.id)
-            .into_iter()
-            .map(|c| c.id)
-            .collect(),
-        deleted_course_aliases: missing(
-            &previous.course_aliases,
-            &next.input.course_aliases,
-            |a| &a.id,
-        )
-        .into_iter()
-        .map(|a| a.id)
-        .collect(),
-        deleted_allocation_runs: missing(&old.allocation_runs, &next.allocation_runs, |r| {
-            &r.period_id
-        })
-        .into_iter()
-        .map(|r| r.period_id)
-        .collect(),
-    };
+    let effects = Effects::between(old, &next, rejected_wishes, adjustments)?;
     Ok(PreparedChange {
         expected: old.clone(),
         next,

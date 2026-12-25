@@ -7,7 +7,7 @@ use crate::{
     },
     domain::{Attributes, Course, Day, JsonValue, Offer, from_json_value},
     model::{Condition, Dataset, Period, Student, StudentStatus, StudentYear, Wish},
-    store::RemovedValue,
+    store::{RemovedValue, Snapshot},
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -72,12 +72,25 @@ pub(super) fn quoted(name: &str) -> String {
     format!("„{start}…“")
 }
 
-pub(super) fn list(review: &Review, operations: Option<&OperationReview>) -> Vec<Consequence> {
+/// Where a change comes from. The reasons depend on it.
+#[derive(Clone, Copy)]
+pub(super) enum Origin<'a> {
+    Operations(&'a OperationReview),
+    Import,
+    Backup,
+}
+
+pub(super) fn list(review: &Review, origin: Origin<'_>) -> Vec<Consequence> {
+    let operations = match origin {
+        Origin::Operations(operations) => Some(operations),
+        Origin::Import | Origin::Backup => None,
+    };
     let mut list = List {
         old: Index::new(&review.change.expected().input),
         next: Index::new(&review.snapshot().input),
         review,
         operations,
+        restoring: matches!(origin, Origin::Backup),
         references: operations.map_or_else(HashMap::new, |o| {
             let created = o.created().iter();
             created
@@ -177,6 +190,8 @@ struct List<'a> {
     next: Index<'a>,
     review: &'a Review,
     operations: Option<&'a OperationReview>,
+    /// A backup replaces everything.
+    restoring: bool,
     /// Provisional ID by final ID.
     references: HashMap<&'a str, &'a str>,
     out: Vec<Consequence>,
@@ -283,13 +298,18 @@ impl<'a> List<'a> {
             let days: HashSet<_> = days.map(|d| d.id.as_str()).collect();
             let here = |day: &str| days.contains(day);
             let participants = old.input.participations.iter();
+            let means = old.period_results.iter();
+            let runs = old.allocation_runs.iter();
             let text = format!(
-                "Periode {} entfällt mit allem, was dazugehört (Teilnehmer: {}, Angebote: {}, Wünsche: {}, Zuteilungen: {})",
+                "Periode {} entfällt mit allem, was dazugehört (Teilnehmer: {}, Veranstaltungstage: {}, Angebote: {}, Wünsche: {}, Zuteilungen: {}, Periodenmittel: {}, Laufnachweise: {})",
                 self.period(id),
                 participants.filter(|p| p.period_id == *id).count(),
+                days.len(),
                 old.input.offers.iter().filter(|o| here(&o.day_id)).count(),
                 old.input.wishes.iter().filter(|w| here(&w.day_id)).count(),
                 old.allocations.iter().filter(|a| here(&a.day_id)).count(),
+                means.filter(|r| r.period_id == *id).count(),
+                runs.filter(|r| r.period_id == *id).count(),
             );
             let period_id = Some(id.clone());
             let ids = Ids {
@@ -368,8 +388,13 @@ impl<'a> List<'a> {
         let effects = self.review.effects();
         let gone: HashSet<_> = effects.deleted_students.iter().collect();
         for id in &effects.deleted_students {
+            let reason = if self.restoring {
+                "weil der Schüler in der Sicherung fehlt"
+            } else {
+                "weil kein Schuljahr und keine Verteilung den Schüler mehr nennt"
+            };
             let text = format!(
-                "{} wird mit allen Angaben gelöscht, weil kein Schuljahr und keine Verteilung den Schüler mehr nennt",
+                "{} wird mit allen Angaben gelöscht, {reason}",
                 self.student(id)
             );
             let student_id = Some(id.clone());
@@ -563,6 +588,7 @@ impl<'a> List<'a> {
             }
             Some(_) => match known {
                 Some(reason) => reason.into(),
+                None if self.restoring => "weil er in der Sicherung fehlt".into(),
                 None if self.operations.is_some() => "weil die Wunschliste geleert wird".into(),
                 None => "weil andere Wünsche an seine Stelle treten".into(),
             },
@@ -605,6 +631,52 @@ impl<'a> List<'a> {
                 ..Ids::default()
             };
             self.add(Effect::Stale, "result", text, ids);
+        }
+        if self.restoring {
+            self.replaced_results();
+        }
+    }
+
+    /// Only a backup brings other results with it.
+    fn replaced_results(&mut self) {
+        let (old, next) = (self.review.change.expected(), self.review.snapshot());
+        for period in &self.next.input.periods {
+            let id = period.id.as_str();
+            let results = |snapshot: &Snapshot, index: &Index<'_>| {
+                let here = |day: &str| index.days.get(day).is_some_and(|d| d.period_id == id);
+                Snapshot {
+                    allocations: (snapshot.allocations.iter())
+                        .filter(|a| here(&a.day_id))
+                        .cloned()
+                        .collect(),
+                    period_results: (snapshot.period_results.iter())
+                        .filter(|r| r.period_id == id)
+                        .cloned()
+                        .collect(),
+                    allocation_runs: (snapshot.allocation_runs.iter())
+                        .filter(|r| r.period_id == id)
+                        .cloned()
+                        .collect(),
+                    ..Snapshot::default()
+                }
+            };
+            let [was, now] = [results(old, &self.old), results(next, &self.next)];
+            if now.allocation_runs.is_empty() || was.same_records(&now) {
+                continue;
+            }
+            let name = quoted(&period.name);
+            let (effect, text) = if was.allocation_runs.is_empty() {
+                let text = format!("{name}: Die Verteilung kommt aus der Sicherung");
+                (Effect::Created, text)
+            } else {
+                let text = format!("{name}: Die Verteilung der Sicherung ersetzt die jetzige");
+                (Effect::Changed, text)
+            };
+            let ids = Ids {
+                period_id: self.period_id(id),
+                ..Ids::default()
+            };
+            self.add(effect, "result", text, ids);
         }
     }
 
@@ -690,6 +762,7 @@ impl<'a> List<'a> {
                 let mut changes = Changes::default();
                 changes.text("Vorname", &before.first_name, &after.first_name);
                 changes.text("Nachname", &before.last_name, &after.last_name);
+                changes.value("Geschlecht", &before.gender, &after.gender);
                 changes.attributes(&before.attributes, &after.attributes);
                 self.changed("students", &before.id, None, changes, None);
             }
@@ -710,13 +783,11 @@ impl<'a> List<'a> {
             if let Some(after) = self.next.periods.get(before.id.as_str()) {
                 let mut changes = Changes::default();
                 changes.text("Name", &before.name, &after.name);
+                let years = [before, after].map(|p| year_name(p.start_year));
+                changes.value("Schuljahr", &years[0], &years[1]);
                 changes.value("Beginn", &before.start, &after.start);
                 changes.value("Ende", &before.end, &after.end);
                 changes.value("Wünsche je Tag", &before.max_wishes, &after.max_wishes);
-                let scores = |period: &Period| {
-                    let scores: Vec<_> = period.scores.iter().map(ToString::to_string).collect();
-                    scores.join(", ")
-                };
                 changes.value("Punkte", &scores(before), &scores(after));
                 if !changes.0.is_empty() {
                     let text =
@@ -728,6 +799,25 @@ impl<'a> List<'a> {
                     };
                     self.add(Effect::Changed, "period", text, ids);
                 }
+            }
+        }
+        // Only a backup can contain the same day differently.
+        for before in &old.days {
+            if let Some(after) = self.next.days.get(before.id.as_str())
+                && before != *after
+            {
+                let text = format!(
+                    "Veranstaltungstag {}, {} → {}, {}",
+                    self.period(&before.period_id),
+                    weekday_name(before.weekday),
+                    self.period(&after.period_id),
+                    weekday_name(after.weekday)
+                );
+                let ids = Ids {
+                    period_id: self.period_id(&after.period_id),
+                    ..Ids::default()
+                };
+                self.add(Effect::Changed, "day", text, ids);
             }
         }
         for before in &old.courses {
@@ -747,6 +837,10 @@ impl<'a> List<'a> {
                 };
                 let days = (weekday(&self.old, before), weekday(&self.next, after));
                 changes.value("Tag", &days.0, &days.1);
+                if before.course_id != after.course_id {
+                    let courses = [before, after].map(|o| self.course(&o.course_id));
+                    changes.text("Kurs", &courses[0], &courses[1]);
+                }
                 changes.text("Variante", &before.variant, &after.variant);
                 let conditions = [&self.old, &self.next].map(|i| i.conditions(&before.id));
                 let [was, now] = &conditions;
@@ -799,13 +893,14 @@ impl<'a> List<'a> {
                 let participants = next.participations.iter();
                 let participants = participants.filter(|p| p.period_id == period.id).count();
                 let text = format!(
-                    "Periode {} im Schuljahr {}, {} bis {} (Tage: {}; Wünsche je Tag: {}; Teilnehmer: {participants})",
+                    "Periode {} im Schuljahr {}, {} bis {} (Tage: {}; Wünsche je Tag: {}; Punkte: {}; Teilnehmer: {participants})",
                     quoted(&period.name),
                     year_name(period.start_year),
                     period.start,
                     period.end,
                     self.next.weekdays(&period.id),
-                    period.max_wishes
+                    period.max_wishes,
+                    scores(period)
                 );
                 let ids = Ids {
                     reference: self.reference(&period.id),
@@ -937,15 +1032,10 @@ impl<'a> List<'a> {
                 self.add(Effect::Created, "course", text, ids);
             }
         }
-        let known: HashSet<_> = self
-            .old
-            .input
-            .course_aliases
-            .iter()
-            .map(|a| &a.id)
-            .collect();
+        let known = &self.old.input.course_aliases;
         for alias in &next.course_aliases {
-            if !known.contains(&alias.id) {
+            // One that leads to another course is news as well.
+            if !known.contains(alias) {
                 let course = quoted(&self.course(&alias.course_id));
                 let text = format!(
                     "Kurs {course} ist auch unter der Kennung {} bekannt",
@@ -992,6 +1082,11 @@ impl<'a> List<'a> {
             });
         }
     }
+}
+
+fn scores(period: &Period) -> String {
+    let scores: Vec<_> = period.scores.iter().map(ToString::to_string).collect();
+    scores.join(", ")
 }
 
 fn status(status: StudentStatus) -> &'static str {

@@ -167,7 +167,7 @@ fn losses_need_a_backup_first() {
         only(&plan),
         [(
             Effect::Lost,
-            "Periode „Herbst“ entfällt mit allem, was dazugehört (Teilnehmer: 1, Angebote: 1, Wünsche: 1, Zuteilungen: 1)"
+            "Periode „Herbst“ entfällt mit allem, was dazugehört (Teilnehmer: 1, Veranstaltungstage: 1, Angebote: 1, Wünsche: 1, Zuteilungen: 1, Periodenmittel: 1, Laufnachweise: 1)"
         )]
     );
     // Something else is in the place of the directory.
@@ -202,7 +202,7 @@ fn every_loss_is_named() {
             json_value!([{"op": "delete_school_year", "start_year": 2026}]),
             vec![
                 "Schuljahr 2026/27 entfällt mit allem, was dazugehört (Schüler: 1, Perioden: 1)",
-                "Periode „Herbst“ entfällt mit allem, was dazugehört (Teilnehmer: 1, Angebote: 1, Wünsche: 1, Zuteilungen: 1)",
+                "Periode „Herbst“ entfällt mit allem, was dazugehört (Teilnehmer: 1, Veranstaltungstage: 1, Angebote: 1, Wünsche: 1, Zuteilungen: 1, Periodenmittel: 1, Laufnachweise: 1)",
                 "Mira Beispiel wird mit allen Angaben gelöscht, weil kein Schuljahr und keine Verteilung den Schüler mehr nennt",
             ],
         ),
@@ -335,7 +335,7 @@ fn a_new_year_names_who_and_what_was_taken_over() {
             (Effect::Created, "Schuljahr 2027/28"),
             (
                 Effect::Created,
-                "Periode „Herbst 27“ im Schuljahr 2027/28, 2027-09-01 bis 2027-12-31 (Tage: Dienstag; Wünsche je Tag: 2; Teilnehmer: 1)"
+                "Periode „Herbst 27“ im Schuljahr 2027/28, 2027-09-01 bis 2027-12-31 (Tage: Dienstag; Wünsche je Tag: 2; Punkte: 1, 1/2; Teilnehmer: 1)"
             ),
         ]
     );
@@ -432,6 +432,156 @@ fn an_import_shows_what_it_changes_and_what_it_cannot_use() {
             .unwrap_err();
         assert_eq!(describe(&error).code, "invalid", "{wrong}: {error:#}");
     }
+}
+
+#[test]
+fn an_import_names_a_period_in_another_year_but_moves_no_day() {
+    let f = Fixture::new();
+    let prepared = json_value!({"schema_version": 1, "school_years": [{"start_year": 2027}],
+        "student_years": [{"start_year": 2027, "student_id": "s1", "grade": 4, "status": "active",
+            "attributes": {"basketball": true}}],
+        "days": [{"id": "empty", "period_id": "p1", "weekday": 5}]});
+    f.apply(&f.import(&prepared, true).unwrap()).unwrap();
+    let before = f.stored();
+    // Wishes and results belong to the weekday they were made for.
+    for (id, weekday) in [("empty", 4), ("d1", 3)] {
+        let day = json_value!({"schema_version": 1, "days": [{"id": id, "period_id": "p1", "weekday": weekday}]});
+        let error = f.import(&day, false).unwrap_err();
+        assert_eq!(describe(&error).code, "invalid");
+        assert!(error.to_string().contains("festen Wochentag"), "{error}");
+    }
+    assert_eq!(f.stored(), before);
+
+    let period = json_value!({"schema_version": 1, "periods": [{"id": "p1", "start_year": 2027,
+        "name": "Herbst", "start": "2027-09-01", "end": "2027-12-31", "max_wishes": 2,
+        "scores": ["1", "1/2"]}]});
+    let plan = f.import(&period, true).unwrap();
+    assert_eq!(
+        texts(&plan, Effect::Changed),
+        [
+            "Periode „Herbst“: Schuljahr 2026/27 → 2027/28; Beginn 2026-09-01 → 2027-09-01; Ende 2026-12-31 → 2027-12-31"
+        ]
+    );
+}
+
+#[test]
+fn an_import_of_only_unusable_wishes_says_why() {
+    let f = Fixture::new();
+    let data = json_value!({"schema_version": 1, "wishes": [
+        {"student_id": "s1", "day_id": "d1", "offer_id": "fehlt", "priority": 1}]});
+    let plan = f.import(&data, false).unwrap();
+    assert!(plan.is_unchanged());
+    assert_eq!(
+        plan.summary(),
+        "Nichts zu speichern: 1 Wunsch ist unzulässig, alles andere steht schon in der Planung."
+    );
+    assert_eq!(texts(&plan, Effect::Rejected).len(), 1);
+}
+
+/// Equal numbers before and after do not mean that nothing changes.
+#[test]
+fn a_backup_names_everything_it_replaces() {
+    let f = Fixture::new();
+    let now = f.stored();
+    type Alter = fn(&mut Snapshot);
+    let cases: [(Alter, Effect, &str); 14] = [
+        (
+            |s| s.input.students[0].first_name = "Mara".into(),
+            Effect::Changed,
+            "Mara Beispiel: Vorname „Mira“ → „Mara“",
+        ),
+        (
+            |s| s.input.students[0].gender = "male".into(),
+            Effect::Changed,
+            "Mira Beispiel: Geschlecht female → male",
+        ),
+        (
+            |s| s.input.student_years[0].grade = 4,
+            Effect::Changed,
+            "Mira Beispiel, Schuljahr 2026/27: Klasse 3 → 4",
+        ),
+        (
+            |s| s.input.student_years[0].home_group = "Eulen".into(),
+            Effect::Changed,
+            "Mira Beispiel, Schuljahr 2026/27: Stammgruppe „Koalas“ → „Eulen“",
+        ),
+        (
+            |s| s.input.periods[0].name = "Winter".into(),
+            Effect::Changed,
+            "Periode „Herbst“: Name „Herbst“ → „Winter“",
+        ),
+        (
+            |s| s.input.days[0].weekday = 3,
+            Effect::Changed,
+            "Veranstaltungstag „Herbst“, Dienstag → „Herbst“, Mittwoch",
+        ),
+        (
+            |s| s.input.courses[0].leader = "Neu".into(),
+            Effect::Changed,
+            "Kurs „Basketball“: Leitung „Beispielleitung“ → „Neu“",
+        ),
+        (
+            |s| s.input.offers[0].variant = "Spät".into(),
+            Effect::Changed,
+            "„Herbst“, Dienstag: Basketball (Spät): Variante neu „Spät“",
+        ),
+        (
+            |s| s.input.wishes.clear(),
+            Effect::Lost,
+            "„Herbst“, Dienstag, Mira Beispiel: Wunsch 1 Basketball entfällt, weil er in der Sicherung fehlt",
+        ),
+        (
+            |s| s.input.participations.clear(),
+            Effect::Lost,
+            "„Herbst“: Mira Beispiel nimmt nicht mehr teil (entfallende Wünsche: 1)",
+        ),
+        (
+            |s| {
+                s.allocations.clear();
+                s.period_results.clear();
+            },
+            Effect::Lost,
+            "„Herbst“: Teile der Verteilung entfallen (Zuteilungen: 1, Periodenmittel: 1)",
+        ),
+        (
+            |s| s.allocation_runs[0].result_state = "stale".into(),
+            Effect::Stale,
+            "„Herbst“: Die Verteilung veraltet und muss neu berechnet werden",
+        ),
+        (
+            |s| s.allocations[0].score = crate::domain::Score::new("1/2").unwrap(),
+            Effect::Changed,
+            "„Herbst“: Die Verteilung der Sicherung ersetzt die jetzige",
+        ),
+        (
+            |s| *s = Snapshot::default(),
+            Effect::Lost,
+            "Mira Beispiel wird mit allen Angaben gelöscht, weil der Schüler in der Sicherung fehlt",
+        ),
+    ];
+    for (alter, effect, text) in cases {
+        let mut other = now.clone();
+        alter(&mut other);
+        let change = PreparedChange::replacement(&now, &other).unwrap();
+        let review = Review::new(&now, change);
+        let list = consequences::list(&review, Origin::Backup);
+        let found = list.iter().any(|c| c.effect == effect && c.text == text);
+        assert!(found, "{text}: {list:#?}");
+    }
+    let mut renamed = now.clone();
+    renamed.input.students[0].first_name = "Mara".into();
+    let plan = f.restore(&renamed);
+    assert!(plan.is_destructive() && plan.losses().is_empty());
+    assert_eq!(plan.counts(), BTreeMap::from([(Effect::Changed, 1)]));
+    // And back from nothing.
+    let empty = Snapshot::default();
+    let review = Review::new(&empty, PreparedChange::replacement(&empty, &now).unwrap());
+    let list = consequences::list(&review, Origin::Backup);
+    let text = "„Herbst“: Die Verteilung kommt aus der Sicherung";
+    assert!(
+        list.iter()
+            .any(|c| c.effect == Effect::Created && c.text == text)
+    );
 }
 
 #[test]

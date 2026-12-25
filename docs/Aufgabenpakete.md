@@ -62,7 +62,7 @@ Benutzerwunsch vom 05.12.2026: Ein Coding-Agent soll den vollständigen Funktion
 
 Seine bestätigten Punkte stehen dort unter [Entscheidungen](MCP-Agentenanbindung.md#entscheidungen). Der Gesamtreview ist abgeschlossen. Nach M1 folgt die manuelle Abnahme der Oberfläche (T4).
 
-- [x] **M1 – Operationen im Kern:** Die Oberfläche übersetzt ihre Formulare in die Operationen des Kerns und verhält sich wie zuvor. Sechs Reviewrunden, Findings behoben oder begründet abgelehnt. Die Pipeline besteht einschließlich der Fenstertests unter Windows/x64, Linux/x64 und macOS/ARM64 ([Lauf vom 25.12.2026](https://github.com/DonKonfetti/Mittagsband/actions/runs/51832041836) am Stand `0879f55`); die letzten Korrekturen prüft die Pipeline im [PR 15](https://github.com/DonKonfetti/Mittagsband/pull/15).
+- [x] **M1 – Operationen im Kern:** Die Oberfläche übersetzt ihre Formulare in die Operationen des Kerns und verhält sich wie zuvor. Sechs Reviewrunden, Findings behoben oder begründet abgelehnt. Die Pipeline besteht unter Windows/x64, Linux/x64 und macOS/ARM64, die Fenstertests laufen darin unter Linux ([Lauf vom 25.12.2026](https://github.com/DonKonfetti/Mittagsband/actions/runs/51832041836) am Stand `0879f55`); die letzten Korrekturen prüft die Pipeline im [PR 15](https://github.com/DonKonfetti/Mittagsband/pull/15).
 
 - [ ] Abbildung der Kernfunktionen festlegen: Datenpflege, Import/Export, Analyse, Verteilung, Ergebnisse und Einstellungen.
 - [ ] Lokaler Start über stdio. Fachregeln, atomare Änderungen, Revisionsprüfung und Fehlercodes bleiben erhalten; auf stdout steht nur das Protokoll.

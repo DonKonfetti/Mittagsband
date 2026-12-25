@@ -752,7 +752,16 @@ fn an_interrupted_write_is_rolled_back_on_the_next_start() {
         std::fs::metadata(&crashed.db_path).unwrap().len(),
         std::fs::metadata(&app.db_path).unwrap().len()
     );
-    assert_eq!(crashed.snapshot(&Context::background()).unwrap(), old);
+    let ctx = Context::background();
+    let copy = Service::new(dir.path().join("lesen"), None);
+    std::fs::create_dir(&copy.directory).unwrap();
+    for suffix in ["", "-journal"] {
+        let name = |path: &Path| format!("{}{suffix}", path.display());
+        std::fs::copy(name(&crashed.db_path), name(&copy.db_path)).unwrap();
+    }
+    assert_eq!(crashed.snapshot(&ctx).unwrap(), old);
+    // Auch der lesende Zugang braucht dafür einmal Schreibrechte.
+    assert_eq!(copy.reader(&ctx).unwrap().snapshot(), &old);
 }
 
 #[test]

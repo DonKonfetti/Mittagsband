@@ -166,7 +166,13 @@ impl Service {
     /// Whether there is a plan, readable or not.
     pub fn has_database(&self) -> Result<bool> {
         self.remove_leftovers();
-        Ok(self.active_path()?.try_exists()?)
+        Ok(self.stored()?.is_some())
+    }
+
+    /// The database in use if it exists; unlike [`Service::has_database`] without cleaning up.
+    fn stored(&self) -> Result<Option<PathBuf>> {
+        let path = self.active_path()?;
+        Ok(path.try_exists()?.then_some(path))
     }
 
     /// Check an export destination against all files of this plan.
@@ -213,16 +219,17 @@ impl Service {
     pub fn open(&self, ctx: &Context) -> Result<Store> {
         ctx.check()?;
         if !self.has_database()? {
-            return Err(Error::new(
-                "not_initialized",
-                "Datenbank fehlt; bitte zuerst initialisieren.",
-            )
-            .into());
+            return Err(not_initialized());
         }
         Store::open(ctx, &self.active_path()?)
     }
     pub fn snapshot(&self, ctx: &Context) -> Result<Snapshot> {
         self.open(ctx)?.export(ctx)
+    }
+    /// Like [`Service::snapshot`], but changes nothing in the data directory.
+    fn read_only(&self, ctx: &Context) -> Result<Snapshot> {
+        let path = self.stored()?.ok_or_else(not_initialized)?;
+        Store::read_only(ctx, &path)
     }
 
     pub fn prepare_change(
@@ -348,6 +355,14 @@ impl Service {
         }
         backup::sync_directory(parent)
     }
+}
+
+fn not_initialized() -> anyhow::Error {
+    Error::new(
+        "not_initialized",
+        "Datenbank fehlt; bitte zuerst initialisieren.",
+    )
+    .into()
 }
 
 fn invalid(error: anyhow::Error) -> anyhow::Error {

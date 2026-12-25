@@ -107,6 +107,8 @@ fn an_example_with_a_wrong_answer_is_noticed() {
 
 #[test]
 fn the_guide_stays_short_and_names_only_what_exists() {
+    // Sonst bekämen Agenten unter Windows einen anderen Text.
+    assert!(!guide::INSTRUCTIONS.contains('\r'));
     let first = guide::INSTRUCTIONS.split("\n\n").next().unwrap();
     assert!(first.chars().count() < 512, "{}", first.chars().count());
     assert!(guide::INSTRUCTIONS.chars().count() < 4096);
@@ -220,8 +222,10 @@ fn wrong_arguments_and_the_values_of_absent_fields() {
     ] {
         assert_eq!(code(tool, input), "invalid", "{tool} {input}");
     }
+    let null = r#"{"period_id": "current", "attribute": "haus", "attribute_value": null}"#;
+    assert_eq!(code("find_students", null), "invalid");
     // Manche Agenten senden jedes freiwillige Feld als `null`.
-    let sparse = r#"{"period_id": "current", "name": null, "limit": null, "include": null}"#;
+    let sparse = r#"{"period_id": "current", "name": null, "limit": null, "include": null, "attribute": null, "attribute_value": null}"#;
     assert_eq!(
         answer(&service, "find_students", sparse).unwrap(),
         answer(&service, "find_students", r#"{"period_id": "current"}"#).unwrap()

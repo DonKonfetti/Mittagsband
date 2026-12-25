@@ -4,7 +4,7 @@ Je Periode gibt es höchstens ein gespeichertes Ergebnis. `get_results` zeigt es
 
 | `view` | Inhalt | Namen |
 | --- | --- | --- |
-| `summary` | Kennzahlen und Belegung aller Angebote | nein |
+| `summary` | Kennzahlen, dazu je Angebot die Belegung in `items` | nein |
 | `course_lists` | Wer besucht welches Angebot? | ja |
 | `student_lists` | Welche Kurse und Punkte hat ein Schüler? | ja |
 | `run_details` | Womit wurde gerechnet: Punkte, bewiesene Ziele, Ausgleichsgewichte | ja |
@@ -15,7 +15,7 @@ Beginne mit `summary`. Nimm für einzelne Personen, Kurse oder Gruppen die Filte
 
 `result_state` ist `valid` oder `stale`. **Veraltet** heißt: Seit der Verteilung hat sich etwas geändert, das ihr Ergebnis beeinflusst, etwa Teilnehmer, Angebote, Bedingungen, Wünsche, Punkte oder eine frühere Periode. Namen und Stammgruppen gehören nicht dazu.
 
-Gib veraltete Listen nicht als aktuell aus, sondern sage dazu, dass die Periode neu verteilt werden muss. Sie können Lücken haben; dann ist `complete` falsch und die Kennzahlen fehlen. Wie viele Schüler damals keine Wünsche hatten, ist nicht mehr bekannt. In `run_details` fehlen dann die bewiesenen Ziele und die Gewichte.
+Gib veraltete Listen nicht als aktuell aus, sondern sage dazu, dass die Periode neu verteilt werden muss. Sie können Lücken haben; dann ist `complete` falsch und die Kennzahlen fehlen. Wie viele Schüler damals keine Wünsche hatten, ist nicht mehr bekannt, ebenso die damaligen Platzzahlen: Statt `max_participants` steht dort `current_max_participants`, die heutige Grenze. Schließe daraus nicht, dass ein Kurs damals voll oder überfüllt war. In `run_details` fehlen dann die bewiesenen Ziele und die Gewichte.
 
 ## Was bewiesen ist
 
@@ -46,7 +46,7 @@ Ein Engpass ist eine Gruppe von Schülern, der zusammen zu wenige zulässige Pl�
 
 ```text zwei-perioden
 get_results {"period_id": "previous", "view": "summary"}
-→ {"result_state": "valid", "status": "feasible", "complete": true, "statistics": {"students": 2, "students_without_fulfilled_wish": 0, "fulfilled_by_priority": {"1": 2, "2": 2}, "average_period_score": "3/4"}}
+→ {"result_state": "valid", "status": "feasible", "complete": true, "statistics": {"students": 2, "students_without_fulfilled_wish": 0, "fulfilled_by_priority": {"1": 2, "2": 2}, "average_period_score": "3/4"}, "total": 4, "items": [{"offer_id": "old-tue-chess", "allocated": 1, "max_participants": 1}]}
 
 get_results {"period_id": "previous", "view": "course_lists", "weekday": 2, "offer_id": "old-tue-chess"}
 → {"total": 1, "items": [{"course_name": "Schach", "allocated": 1, "students": [{"student_id": "student-a", "grade": 3, "priority": 1}]}]}

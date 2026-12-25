@@ -162,6 +162,29 @@ impl Store {
         Ok(Self { database })
     }
 
+    /// Read the stored state without write access: neither the file nor its permissions change,
+    /// and a prepared change of another program does not block reading.
+    pub fn read_only(ctx: &Context, path: &Path) -> Result<Snapshot> {
+        let read = |flags| -> Result<Snapshot> {
+            ctx.check()?;
+            let mut db = Connection::open_with_flags(path, flags)?;
+            Database::configure(&mut db, ctx)?;
+            let tx = db.transaction()?;
+            check_schema(&tx)?;
+            let snapshot = persistence::load(ctx, &tx)?;
+            tx.commit()?;
+            Ok(snapshot)
+        };
+        let snapshot = match read(OpenFlags::SQLITE_OPEN_READ_ONLY) {
+            // Only after a crash: SQLite must roll back the interrupted write before reading.
+            Err(cause) if needs_recovery(&cause) => read(OpenFlags::SQLITE_OPEN_READ_WRITE),
+            result => result,
+        };
+        let snapshot = context_result(ctx, snapshot)?;
+        context_result(ctx, snapshot.validate(ctx))?;
+        Ok(snapshot)
+    }
+
     pub fn export(&self, ctx: &Context) -> Result<Snapshot> {
         let snapshot = self.read(ctx)?;
         context_result(ctx, snapshot.validate(ctx))?;

@@ -8,12 +8,14 @@ use super::{Error, Service, backup::explain_reading, revision};
 use crate::{
     context::Context,
     domain::{self, Offer},
-    model::{Condition, Dataset, Period, Student, StudentYear, student_sort_key},
+    model::{
+        Condition, Dataset, Period, Student, StudentYear, normalize_home_group, student_sort_key,
+    },
     store::Snapshot,
 };
 use anyhow::Result;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 mod analysis;
 mod courses;
@@ -44,9 +46,10 @@ pub struct Reader {
 }
 
 impl Service {
-    /// Read the current state. Each question should start with a new one.
+    /// Read the current state without changing anything in the data directory. Each question should
+    /// start with a new one.
     pub fn reader(&self, ctx: &Context) -> Result<Reader> {
-        let snapshot = self.snapshot(ctx).map_err(explain_reading)?;
+        let snapshot = self.read_only(ctx).map_err(explain_reading)?;
         let revision = revision(&snapshot)?;
         Ok(Reader { snapshot, revision })
     }
@@ -131,6 +134,41 @@ fn fingerprint(value: &impl Serialize) -> Result<String> {
 
 fn missing(message: &str, field: &str) -> anyhow::Error {
     Error::new("not_found", message).at(field).into()
+}
+
+/// Names what exists, because an empty list would hide a mistake.
+fn unknown(kind: &str, field: &str, names: &BTreeSet<&str>) -> anyhow::Error {
+    let names: Vec<_> = names.iter().copied().filter(|n| !n.is_empty()).collect();
+    let names = match names.as_slice() {
+        [] => "Es gibt keine.".into(),
+        names => format!("Vorhanden: {}.", names.join(", ")),
+    };
+    missing(&format!("{kind} nicht gefunden. {names}"), field)
+}
+
+/// Stored home groups differ by case. Another spelling is therefore only accepted if it can mean
+/// just one of them. An empty name stands for students without a home group.
+fn find_home_group<'a>(groups: &BTreeSet<&'a str>, name: &str) -> Result<&'a str> {
+    let name = normalize_home_group(name);
+    if name.is_empty() {
+        return Ok("");
+    }
+    if let Some(group) = groups.get(name.as_str()) {
+        return Ok(group);
+    }
+    let lowercase = name.to_lowercase();
+    let similar = groups.iter().filter(|g| g.to_lowercase() == lowercase);
+    match similar.copied().collect::<Vec<_>>().as_slice() {
+        [] => Err(unknown("Stammgruppe", "home_group", groups)),
+        [group] => Ok(group),
+        several => {
+            let message = format!(
+                "Mehrere Stammgruppen unterscheiden sich nur in der Groß- und Kleinschreibung. Bitte genau so angeben: {}.",
+                several.join(", ")
+            );
+            Err(Error::new("invalid", &message).at("home_group").into())
+        }
+    }
 }
 
 /// Part of a long list. `total` counts all entries that match the query.

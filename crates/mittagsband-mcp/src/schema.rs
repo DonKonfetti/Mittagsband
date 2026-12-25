@@ -33,6 +33,9 @@ fn simplify(schema: &mut Schema) {
     for name in ["format", "writeOnly"] {
         schema.remove(name);
     }
+    if schema.get("default").is_some_and(Value::is_null) {
+        schema.remove("default");
+    }
     if let Some(Value::Array(types)) = schema.get_mut("type") {
         types.retain(|t| t != "null");
         if let [only] = types.as_slice() {

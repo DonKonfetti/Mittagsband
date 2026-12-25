@@ -1,11 +1,11 @@
 //! Saved results in several views. Only the lists and the run details name students.
-use super::{Page, PeriodIndex, Reader, StudentName, missing};
+use super::{Page, PeriodIndex, Reader, StudentName, find_home_group, missing};
 use crate::{
     application::{Error, report_coverage, result_report},
     context::Context,
     domain::{AllocationHistory, Score},
-    model::{Student, normalize_home_group, student_sort_key},
-    results::{CourseList, Participant, Report, ScoreCount, StudentList},
+    model::{Student, student_sort_key},
+    results::{CourseList, Report, ScoreCount, StudentList},
 };
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -26,13 +26,13 @@ pub struct ResultQuery {
     pub offer_id: Option<String>,
     /// Nur dieser Schüler, für course_lists, student_lists und run_details.
     pub student_id: Option<String>,
-    /// Nur diese Stammgruppe, für course_lists und student_lists.
+    /// Nur diese Stammgruppe, für course_lists und student_lists; leerer Text für Schüler ohne Stammgruppe.
     pub home_group: Option<String>,
     /// true: nur Schüler, denen kein einziger Wunsch erfüllt wurde, für student_lists.
     pub only_without_fulfilled_wish: Option<bool>,
     /// true: die Stammgruppe jedes Schülers nennen, für course_lists und student_lists.
     pub include_home_group: Option<bool>,
-    /// Schüler je Seite, 1 bis 200; ohne Angabe 50. Ein Angebot ohne Schüler zählt in course_lists wie ein Eintrag.
+    /// Einträge je Seite, 1 bis 200; ohne Angabe 50. Gezählt werden Schüler, in summary Angebote. Ein Angebot ohne Schüler zählt in course_lists wie ein Eintrag.
     #[serde(skip_serializing)]
     #[cfg_attr(feature = "schema", schemars(range(min = 1, max = 200)))]
     pub limit: Option<usize>,
@@ -84,7 +84,8 @@ pub enum ResultContent {
 pub struct Summary {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub statistics: Option<ResultStatistics>,
-    pub offers: Vec<OfferUse>,
+    #[serde(flatten)]
+    pub offers: Page<OfferUse>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -113,8 +114,12 @@ pub struct OfferUse {
     #[serde(skip_serializing_if = "String::is_empty")]
     pub variant: String,
     pub allocated: usize,
+    /// Only for a valid result, whose limits still apply.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_participants: Option<i64>,
+    /// Today's limit of a stale result. The former one is not stored and can have been different.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current_max_participants: Option<i64>,
 }
 
 /// Students of an offer. A page can end within an offer; `allocated` always counts all.
@@ -213,7 +218,7 @@ impl Reader {
         let (_, _, partial) = report_coverage(&self.snapshot, &report);
         let content = match query.view {
             ResultView::Summary => {
-                ResultContent::Summary(Box::new(summary(&index, &report, partial)))
+                ResultContent::Summary(Box::new(self.summary(&index, &report, partial, query)?))
             }
             ResultView::CourseLists => {
                 ResultContent::CourseLists(self.course_members(&index, &report, query)?)
@@ -235,6 +240,44 @@ impl Reader {
             timed_out: report.timed_out,
             complete: !partial,
             content,
+        })
+    }
+
+    fn summary(
+        &self,
+        index: &PeriodIndex<'_>,
+        report: &Report,
+        partial: bool,
+        query: &ResultQuery,
+    ) -> Result<Summary> {
+        let mut fulfilled = BTreeMap::new();
+        let mut without = 0;
+        for allocation in &report.allocations {
+            match allocation.priority {
+                Some(priority) => *fulfilled.entry(priority).or_default() += 1,
+                None => without += 1,
+            }
+        }
+        let known = &report.statistics;
+        let statistics = ResultStatistics {
+            students: known.students,
+            students_without_fulfilled_wish: known.students_without_fulfilled_wish,
+            students_without_wishes: known.students_without_valid_wishes,
+            students_with_wishes_but_none_fulfilled: known
+                .students_with_valid_wishes_but_none_fulfilled,
+            fulfilled_by_priority: fulfilled,
+            seats_without_wish: without,
+            total_score: report.value.total_score.clone(),
+            average_period_score: known.average_score.clone(),
+            lowest_period_score: known.lowest_score.clone(),
+            period_scores: known.score_histogram.clone(),
+        };
+        let entry = |list: &CourseList| offer_use(index, report, list);
+        let rows = report.course_lists.iter().collect();
+        let offers = self.page(rows, query, query.cursor.as_deref(), query.limit, entry)?;
+        Ok(Summary {
+            statistics: (!partial).then_some(statistics),
+            offers,
         })
     }
 
@@ -265,28 +308,27 @@ impl Reader {
             }
             rows.extend(students.into_iter().map(|student| (list, Some(student))));
         }
-        let entry = |(list, row): (&CourseList, Option<(&Student, &Participant)>)| {
+        let mut current = None;
+        let (cursor, limit) = (query.cursor.as_deref(), query.limit);
+        let page = self.page(rows, query, cursor, limit, |(list, row)| {
+            // Each page names an offer once, with its first student.
+            let offer = list.offer_id.as_str();
+            let course = (current.replace(offer) != Some(offer)).then(|| CourseMembers {
+                offer: offer_use(index, report, list),
+                leader: list.leader.clone(),
+                students: vec![],
+            });
             let member = row.map(|(student, place)| Member {
                 student: StudentName::new(student),
                 grade: index.grade(&student.id),
                 home_group: filter.home_group(&student.id),
                 priority: place.priority,
             });
-            (list.offer_id.clone(), member)
-        };
-        let page = self.page(rows, query, query.cursor.as_deref(), query.limit, entry)?;
+            (course, member)
+        })?;
         let mut courses: Vec<CourseMembers> = vec![];
-        for (offer, member) in page.items {
-            if courses.last().is_none_or(|c| c.offer.offer_id != offer) {
-                let mut lists = report.course_lists.iter();
-                if let Some(list) = lists.find(|list| list.offer_id == offer) {
-                    courses.push(CourseMembers {
-                        offer: offer_use(index, list),
-                        leader: list.leader.clone(),
-                        students: vec![],
-                    });
-                }
-            }
+        for (course, member) in page.items {
+            courses.extend(course);
             if let Some(course) = courses.last_mut() {
                 course.students.extend(member);
             }
@@ -376,7 +418,7 @@ impl Reader {
 /// A filter that has no effect in this view would pass for an answer to another question.
 fn check_filters(query: &ResultQuery) -> Result<()> {
     use ResultView::*;
-    let fields: [(&str, bool, &[ResultView]); 8] = [
+    let fields: [(&str, bool, &[ResultView]); 6] = [
         (
             "weekday",
             query.weekday.is_some(),
@@ -403,16 +445,6 @@ fn check_filters(query: &ResultQuery) -> Result<()> {
             query.include_home_group == Some(true),
             &[CourseLists, StudentLists],
         ),
-        (
-            "limit",
-            query.limit.is_some(),
-            &[CourseLists, StudentLists, RunDetails],
-        ),
-        (
-            "cursor",
-            query.cursor.is_some(),
-            &[CourseLists, StudentLists, RunDetails],
-        ),
     ];
     for (field, given, views) in fields {
         if given && !views.contains(&query.view) {
@@ -423,54 +455,24 @@ fn check_filters(query: &ResultQuery) -> Result<()> {
     Ok(())
 }
 
-fn summary(index: &PeriodIndex<'_>, report: &Report, partial: bool) -> Summary {
-    let mut fulfilled = BTreeMap::new();
-    let mut without = 0;
-    for allocation in &report.allocations {
-        match allocation.priority {
-            Some(priority) => *fulfilled.entry(priority).or_default() += 1,
-            None => without += 1,
-        }
-    }
-    let known = &report.statistics;
-    let statistics = ResultStatistics {
-        students: known.students,
-        students_without_fulfilled_wish: known.students_without_fulfilled_wish,
-        students_without_wishes: known.students_without_valid_wishes,
-        students_with_wishes_but_none_fulfilled: known
-            .students_with_valid_wishes_but_none_fulfilled,
-        fulfilled_by_priority: fulfilled,
-        seats_without_wish: without,
-        total_score: report.value.total_score.clone(),
-        average_period_score: known.average_score.clone(),
-        lowest_period_score: known.lowest_score.clone(),
-        period_scores: known.score_histogram.clone(),
-    };
-    Summary {
-        statistics: (!partial).then_some(statistics),
-        offers: report
-            .course_lists
-            .iter()
-            .map(|list| offer_use(index, list))
-            .collect(),
-    }
-}
-
-fn offer_use(index: &PeriodIndex<'_>, list: &CourseList) -> OfferUse {
+fn offer_use(index: &PeriodIndex<'_>, report: &Report, list: &CourseList) -> OfferUse {
+    let limit = index.conditions(&list.offer_id).max_participants;
+    let stale = report.result_state == "stale";
     OfferUse {
         offer_id: list.offer_id.clone(),
         weekday: list.weekday,
         course_name: list.course_name.clone(),
         variant: list.variant.clone(),
         allocated: list.students.len(),
-        max_participants: index.conditions(&list.offer_id).max_participants,
+        max_participants: limit.filter(|_| !stale),
+        current_max_participants: limit.filter(|_| stale),
     }
 }
 
 /// Which students a list shows, and whether it names their home group.
 struct Filter<'a> {
     student: Option<&'a str>,
-    group: Option<String>,
+    group: Option<&'a str>,
     groups: HashMap<&'a str, &'a str>,
     shown: bool,
 }
@@ -482,13 +484,9 @@ impl<'a> Filter<'a> {
             .iter()
             .map(|(id, y)| (*id, y.home_group.as_str()));
         let groups: HashMap<_, _> = groups.collect();
+        let known = groups.values().copied().collect();
         let group = query.home_group.as_deref();
-        let group = group.map(|g| normalize_home_group(g).to_lowercase());
-        if let Some(wanted) = &group
-            && !groups.values().any(|g| g.to_lowercase() == *wanted)
-        {
-            return Err(missing("Stammgruppe nicht gefunden.", "home_group"));
-        }
+        let group = group.map(|g| find_home_group(&known, g)).transpose()?;
         Ok(Self {
             student: query.student_id.as_deref(),
             group,
@@ -502,9 +500,9 @@ impl<'a> Filter<'a> {
     }
 
     fn wants(&self, student: &str) -> bool {
-        let group = || self.groups.get(student).map_or("", |g| *g).to_lowercase();
+        let group = || self.groups.get(student).map_or("", |g| *g);
         self.student.is_none_or(|id| id == student)
-            && self.group.as_ref().is_none_or(|wanted| group() == *wanted)
+            && self.group.is_none_or(|wanted| group() == wanted)
     }
 
     fn home_group(&self, student: &str) -> Option<String> {

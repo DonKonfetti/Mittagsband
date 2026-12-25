@@ -80,7 +80,7 @@ pub const TOOLS: [Entry; 8] = [
     Entry {
         name: "get_wish_options",
         title: "Wählbare Angebote",
-        description: "Alle Angebote für einen einzelnen Schüler, zulässige zuerst; bei unzulässigen steht der Grund. Enthält auch seine bisherigen Wünsche.",
+        description: "Alle Angebote für einen einzelnen Schüler je Wochentag, zulässige zuerst; bei unzulässigen steht der Grund. Enthält auch seine bisherigen Wünsche. total zählt die Angebote, weitere folgen mit next_cursor.",
         schema: schema::of::<WishOptionQuery>,
         answer: |service, ctx, input| json(&service.reader(ctx)?.wish_options(&arguments(input)?)?),
     },

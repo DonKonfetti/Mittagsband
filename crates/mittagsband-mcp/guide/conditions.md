@@ -52,5 +52,5 @@ Warum darf ein Schüler einen Kurs nicht wählen?
 
 ```text zwei-perioden
 get_wish_options {"period_id": "current", "student_id": "student-b", "weekday": 4}
-→ {"days": [{"weekday": 4, "offers": [{"offer_id": "new-thu-chess", "eligible": true}, {"offer_id": "new-thu-sport", "eligible": false, "reason": "Schülerattribut \"basketball_member\" erfüllt die Teilnahmebedingung nicht; erwartet: true"}]}]}
+→ {"total": 2, "items": [{"weekday": 4, "offers": [{"offer_id": "new-thu-chess", "eligible": true}, {"offer_id": "new-thu-sport", "eligible": false, "reason": "Schülerattribut \"basketball_member\" erfüllt die Teilnahmebedingung nicht; erwartet: true"}]}]}
 ```

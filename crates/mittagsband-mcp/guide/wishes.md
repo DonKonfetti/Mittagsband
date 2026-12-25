@@ -2,7 +2,7 @@
 
 - Ein Schüler wünscht sich Angebote einzeln für jeden Wochentag. Priorität 1 ist der höchste Wunsch.
 - Je Tag sind höchstens `max_wishes` Wünsche möglich, jeder für ein anderes Angebot.
-- Die Prioritäten sind lückenlos. Entfällt ein Wunsch, rücken die übrigen auf: Aus Priorität 2 wird 1.
+- Ändert sich eine Wunschliste oder wird die Periode neu verteilt, nummeriert Mittagsband lückenlos ab 1: Entfällt der Erstwunsch, wird aus Priorität 2 die 1. Unveränderte Listen, etwa aus einer Sicherung, können Lücken haben. Maßgeblich ist immer die gespeicherte Priorität.
 - Gespeichert sind nur zulässige Wünsche. Erfüllt ein Schüler eine Bedingung später nicht mehr, entfällt der Wunsch.
 - Die Platzzahl spielt für Wünsche keine Rolle, nur für die Verteilung.
 

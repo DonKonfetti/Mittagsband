@@ -1,13 +1,13 @@
 //! Students of a period or a school year.
-use super::{Page, PeriodIndex, Reader, is_false, missing};
+use super::{Page, PeriodIndex, Reader, find_home_group, is_false, missing, unknown};
 use crate::{
     application::Error,
     domain::{Attributes, JsonValue},
-    model::{self, Student, StudentStatus, StudentYear, normalize_home_group, student_sort_key},
+    model::{self, Student, StudentStatus, StudentYear, student_sort_key},
 };
 use anyhow::Result;
-use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use serde::{Deserialize, Deserializer, Serialize};
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -22,13 +22,14 @@ pub struct StudentQuery {
     pub name: Option<String>,
     /// Klassenstufen von 1 bis 10, etwa [5, 6].
     pub grades: Option<Vec<i64>>,
-    /// Name der Stammgruppe, etwa „Koalas“; leerer Text für Schüler ohne Stammgruppe.
+    /// Name der Stammgruppe, etwa „Koalas“; leerer Text für Schüler ohne Stammgruppe. Groß- und Kleinschreibung zählt nur, wenn sich Gruppen allein darin unterscheiden.
     pub home_group: Option<String>,
     /// Status im Schuljahr.
     pub status: Option<StudentStatus>,
     /// Name eines Merkmals. Es gilt der Wert des Schuljahres, sonst der dauerhafte.
     pub attribute: Option<String>,
     /// Gesuchter Wert zu `attribute`; ohne Angabe true. „ja“, 1 und true sind verschieden.
+    #[serde(default, deserialize_with = "present")]
     #[cfg_attr(feature = "schema", schemars(with = "Option<AttributeValue>"))]
     pub attribute_value: Option<JsonValue>,
     /// true: nur Teilnehmer ohne Wunsch, mit `weekday` ohne Wunsch an diesem Tag, sonst ohne jeden Wunsch. Braucht `period_id`.
@@ -45,6 +46,11 @@ pub struct StudentQuery {
     /// `next_cursor` der vorherigen Seite bei sonst gleicher Abfrage.
     #[serde(skip_serializing)]
     pub cursor: Option<String>,
+}
+
+/// Keeps an explicit `null` apart from a missing field.
+fn present<'de, D: Deserializer<'de>>(value: D) -> Result<Option<JsonValue>, D::Error> {
+    JsonValue::deserialize(value).map(Some)
 }
 
 /// What an attribute can be compared with; nested values are only possible in import files.
@@ -170,23 +176,10 @@ impl Reader {
     }
 
     fn keep_matching(&self, query: &StudentQuery, records: &mut Vec<Record<'_>>) -> Result<()> {
-        // Unknown groups and attributes are mistakes that an empty list would hide.
-        let known = |kind: &str, field: &str, names: BTreeSet<&str>| {
-            let names: Vec<_> = names.into_iter().filter(|n| !n.is_empty()).collect();
-            let names = match names.as_slice() {
-                [] => "Es gibt keine.".into(),
-                names => format!("Vorhanden: {}.", names.join(", ")),
-            };
-            missing(&format!("{kind} nicht gefunden. {names}"), field)
-        };
         if let Some(group) = &query.home_group {
-            let wanted = normalize_home_group(group).to_lowercase();
-            let same = |(_, year): &Record<'_>| year.home_group.to_lowercase() == wanted;
-            if !wanted.is_empty() && !records.iter().any(same) {
-                let groups = records.iter().map(|(_, y)| y.home_group.as_str());
-                return Err(known("Stammgruppe", "home_group", groups.collect()));
-            }
-            records.retain(same);
+            let groups = records.iter().map(|(_, y)| y.home_group.as_str());
+            let group = find_home_group(&groups.collect(), group)?;
+            records.retain(|(_, year)| year.home_group == group);
         }
         if let Some(name) = &query.attribute {
             let own = |(student, year): &Record<'_>| {
@@ -196,17 +189,22 @@ impl Reader {
                 let names = records.iter();
                 let names = names.flat_map(|(s, y)| s.attributes.keys().chain(y.attributes.keys()));
                 let names = names.map(String::as_str).collect();
-                return Err(known("Merkmal", "attribute", names));
+                return Err(unknown("Merkmal", "attribute", &names));
             }
-            let wanted = query
-                .attribute_value
-                .clone()
-                .unwrap_or(JsonValue::Bool(true));
+            let wanted = match &query.attribute_value {
+                None => JsonValue::Bool(true),
+                Some(JsonValue::Null) => {
+                    let message = "Nach null lässt sich nicht suchen. Bitte den gesuchten Wert angeben oder attribute_value weglassen, das bedeutet true.";
+                    return Err(Error::new("invalid", message).at("attribute_value").into());
+                }
+                Some(value) => value.clone(),
+            };
             records.retain(|(student, year)| {
                 model::attribute(student, year, name)
                     .is_some_and(|value| crate::domain::equal(value, &wanted))
             });
-        } else if query.attribute_value.is_some() {
+        } else if query.attribute_value.as_ref().is_some_and(|v| !v.is_null()) {
+            // Without a name `null` is harmless: some agents send every optional field that way.
             let message = "attribute_value braucht den Namen des Merkmals in attribute.";
             return Err(Error::new("invalid", message).at("attribute").into());
         }

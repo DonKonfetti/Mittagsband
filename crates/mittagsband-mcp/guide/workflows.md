@@ -33,7 +33,7 @@ Dieser Server liest nur. Änderungen, Sicherungen und Verteilungen macht der Ben
 4. `get_results` mit `view: "course_lists"` und `offer_id`: War der gewünschte Kurs voll?
 5. Mit Thema `scoring` erklären. Behaupte keine Begründung, die daraus nicht folgt: Sind mehrere Verteilungen gleich gut, entscheidet keine Regel zwischen ihnen.
 
-Bei einem veralteten Ergebnis können sich Wünsche seit der Verteilung geändert haben. Dann lässt sich der Grund nicht sicher angeben.
+Bei einem veralteten Ergebnis können sich Wünsche seit der Verteilung geändert haben. Auch die Platzzahlen von damals sind nicht gespeichert; `current_max_participants` ist die heutige Grenze. Dann lässt sich der Grund nicht sicher angeben.
 
 ## Listen für Lehrkräfte
 

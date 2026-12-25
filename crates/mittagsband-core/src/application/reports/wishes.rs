@@ -65,6 +65,13 @@ pub struct WishOptionQuery {
     /// Nur dieser Wochentag: 1 = Montag bis 7 = Sonntag; ohne Angabe alle Tage der Periode.
     #[cfg_attr(feature = "schema", schemars(range(min = 1, max = 7)))]
     pub weekday: Option<i64>,
+    /// Angebote je Seite, 1 bis 200; ohne Angabe 50. Ein Tag ohne Angebote zählt wie eines.
+    #[serde(skip_serializing)]
+    #[cfg_attr(feature = "schema", schemars(range(min = 1, max = 200)))]
+    pub limit: Option<usize>,
+    /// `next_cursor` der vorherigen Seite bei sonst gleicher Abfrage.
+    #[serde(skip_serializing)]
+    pub cursor: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -75,9 +82,11 @@ pub struct WishOptionList {
     pub student: StudentName,
     pub grade: Option<i64>,
     pub max_wishes: i64,
-    pub days: Vec<DayOptions>,
+    #[serde(flatten)]
+    pub page: Page<DayOptions>,
 }
 
+/// Offers of a day. A page can end within a day; the next one repeats the wishes.
 #[derive(Clone, Debug, Serialize)]
 pub struct DayOptions {
     pub weekday: i64,
@@ -150,11 +159,13 @@ impl Reader {
         let index = PeriodIndex::new(input, period);
         index.check_weekday(query.weekday)?;
         let student = self.participant(&index, &query.student_id)?;
-        let mut wishes = self.wish_lists(&index, |id, _, _| id == student.id);
+        let wishes = self.wish_lists(&index, |id, _, _| id == student.id);
         let eligibility = Eligibility::new(input);
-        let days = index.sorted_weekdays().into_iter();
-        let days = days.filter(|day| query.weekday.is_none_or(|wanted| wanted == *day));
-        let days = days.map(|weekday| {
+        let mut rows = vec![];
+        for weekday in index.sorted_weekdays() {
+            if query.weekday.is_some_and(|wanted| wanted != weekday) {
+                continue;
+            }
             let offers = index
                 .offers
                 .values()
@@ -176,21 +187,42 @@ impl Reader {
                 let key = |o: &OfferOption| (!o.eligible, o.course_name.to_lowercase());
                 (key(a), &a.variant, &a.offer_id).cmp(&(key(b), &b.variant, &b.offer_id))
             });
-            DayOptions {
+            if offers.is_empty() {
+                rows.push((weekday, None));
+            }
+            rows.extend(offers.into_iter().map(|offer| (weekday, Some(offer))));
+        }
+        let mut current = None;
+        let entry = |(weekday, offer): (i64, Option<OfferOption>)| {
+            let day = (current.replace(weekday) != Some(weekday)).then(|| DayOptions {
                 weekday,
                 wishes: wishes
-                    .remove(&(student.id.as_str(), weekday))
+                    .get(&(student.id.as_str(), weekday))
+                    .cloned()
                     .unwrap_or_default(),
-                offers,
+                offers: vec![],
+            });
+            (day, offer)
+        };
+        let page = self.page(rows, query, query.cursor.as_deref(), query.limit, entry)?;
+        let mut days: Vec<DayOptions> = vec![];
+        for (day, offer) in page.items {
+            days.extend(day);
+            if let Some(day) = days.last_mut() {
+                day.offers.extend(offer);
             }
-        });
+        }
         Ok(WishOptionList {
             revision: self.revision.clone(),
             period_id: period.id.clone(),
             student: StudentName::new(student),
             grade: index.grade(&student.id),
             max_wishes: period.max_wishes,
-            days: days.collect(),
+            page: Page {
+                total: page.total,
+                next_cursor: page.next_cursor,
+                items: days,
+            },
         })
     }
 

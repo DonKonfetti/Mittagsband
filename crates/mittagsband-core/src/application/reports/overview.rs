@@ -137,7 +137,7 @@ impl Service {
             let step = OpenStep::new("settings_unreadable", message);
             overview.open_steps.push(step);
         }
-        if self.has_database()? {
+        if self.stored()?.is_some() {
             self.reader(ctx)?.describe(&mut overview);
         } else {
             let message = "In diesem Datenordner gibt es noch keine Planung.";

@@ -714,9 +714,10 @@ fn options_put_permitted_offers_first_and_explain_the_others() {
         student_id: student.into(),
         period_id: "current".into(),
         weekday: Some(2),
+        ..Default::default()
     };
     let options = reader.wish_options(&query("student-b")).unwrap();
-    let [day] = options.days.as_slice() else {
+    let [day] = options.page.items.as_slice() else {
         panic!("Ein Tag erwartet");
     };
     assert_eq!(day.wishes[0].course_name, "Schach");
@@ -825,6 +826,7 @@ fn results_in_every_view() {
     assert!(
         content
             .offers
+            .items
             .iter()
             .all(|o| (o.allocated, o.max_participants) == (1, Some(1)))
     );
@@ -907,10 +909,10 @@ fn unsuitable_filters_and_missing_results_are_refused() {
     let summary = results_of("previous", ResultView::Summary);
     assert_eq!(
         ask(ResultQuery {
-            limit: Some(5),
+            home_group: Some("Koalas".into()),
             ..summary.clone()
         }),
-        pair("invalid", "limit")
+        pair("invalid", "home_group")
     );
     assert_eq!(
         ask(ResultQuery {
@@ -1000,6 +1002,13 @@ fn stale_and_incomplete_results_carry_a_warning() {
             panic!("Kennzahlen erwartet");
         };
         assert_eq!(content.statistics.is_some(), complete);
+        // The limits can have changed since the allocation.
+        for offer in &content.offers.items {
+            assert_eq!(
+                (offer.max_participants, offer.current_max_participants),
+                (None, Some(1))
+            );
+        }
         if let Some(statistics) = content.statistics {
             assert_eq!(statistics.students_without_wishes, None);
         }
@@ -1010,4 +1019,234 @@ fn stale_and_incomplete_results_carry_a_warning() {
         };
         assert!(run.history.items.is_empty() && run.proven_stages.is_empty());
     }
+}
+
+/// Every page with its size in bytes; `ask` answers for a cursor.
+fn all_pages<T: Serialize>(mut ask: impl FnMut(Option<String>) -> Page<T>) -> Vec<Page<T>> {
+    let mut pages = vec![ask(None)];
+    while let Some(cursor) = pages.last().unwrap().next_cursor.clone() {
+        pages.push(ask(Some(cursor)));
+    }
+    for page in &pages {
+        let size = serde_json::to_string(&page.items).unwrap().len();
+        assert!(size < PAGE_BYTES + 2_000, "{size}");
+    }
+    pages
+}
+
+/// Offers of "previous" on Tuesday without students and with long descriptions.
+fn add_offers(snapshot: &mut Snapshot, count: usize) {
+    let input = &mut snapshot.input;
+    let offer = input.offers.iter().find(|o| o.id == "old-tue-chess");
+    let offer = offer.unwrap().clone();
+    for number in 0..count {
+        input.offers.push(Offer {
+            id: format!("extra-{number:03}"),
+            variant: format!("{number:03} {}", "Ä".repeat(500)),
+            ..offer.clone()
+        });
+    }
+}
+
+#[test]
+fn many_offers_come_in_pages_without_gaps() {
+    let mut snapshot = example();
+    add_offers(&mut snapshot, 100);
+    let reader = reader(&snapshot);
+    let limit = Some(MAX_PAGE);
+
+    let pages = all_pages(|cursor| {
+        let query = WishOptionQuery {
+            student_id: "student-a".into(),
+            period_id: "previous".into(),
+            limit,
+            cursor,
+            ..Default::default()
+        };
+        reader.wish_options(&query).unwrap().page
+    });
+    assert!(pages.len() > 1);
+    let mut found = vec![];
+    for page in &pages {
+        assert_eq!(page.total, 104);
+        for day in &page.items {
+            assert!(!day.wishes.is_empty(), "{}", day.weekday);
+            found.extend(day.offers.iter().map(|o| o.offer_id.clone()));
+        }
+    }
+    let days: Vec<_> = pages.last().unwrap().items.iter().collect();
+    assert_eq!(days.last().unwrap().weekday, 4);
+    assert_eq!(found.len(), 104);
+    found.sort();
+    found.dedup();
+    assert_eq!(found.len(), 104);
+
+    let results = |view| {
+        all_pages(|cursor| {
+            let query = ResultQuery {
+                limit,
+                cursor,
+                ..results_of("previous", view)
+            };
+            match reader.results(&context(), &query).unwrap().content {
+                ResultContent::Summary(summary) => {
+                    assert!(summary.statistics.is_some());
+                    let Page {
+                        total,
+                        next_cursor,
+                        items,
+                    } = summary.offers;
+                    Page {
+                        total,
+                        next_cursor,
+                        items: items.into_iter().map(|o| (o, 0)).collect(),
+                    }
+                }
+                ResultContent::CourseLists(page) => Page {
+                    total: page.total,
+                    next_cursor: page.next_cursor,
+                    items: (page.items.into_iter())
+                        .map(|c| (c.offer, c.students.len()))
+                        .collect(),
+                },
+                _ => panic!("Angebote erwartet"),
+            }
+        })
+    };
+    for (view, students) in [(ResultView::Summary, 0), (ResultView::CourseLists, 4)] {
+        let pages = results(view);
+        assert!(pages.len() > 1, "{view:?}");
+        let rows: Vec<_> = pages.iter().flat_map(|page| &page.items).collect();
+        assert_eq!((pages[0].total, rows.len()), (104, 104));
+        assert_eq!(rows.iter().map(|(_, count)| count).sum::<usize>(), students);
+    }
+}
+
+#[test]
+fn a_day_without_offers_stays_visible() {
+    let mut snapshot = example();
+    let input = &mut snapshot.input;
+    let thursday = |id: &str| id.starts_with("new-thu-");
+    input.offers.retain(|o| !thursday(&o.id));
+    input.restrictions.retain(|r| !thursday(&r.offer_id));
+    input.wishes.retain(|w| !thursday(&w.offer_id));
+    let query = WishOptionQuery {
+        student_id: "student-a".into(),
+        period_id: "current".into(),
+        ..Default::default()
+    };
+    let page = reader(&snapshot).wish_options(&query).unwrap().page;
+    let days = page.items.iter().map(|d| (d.weekday, d.offers.len()));
+    assert_eq!(days.collect::<Vec<_>>(), [(2, 2), (4, 0)]);
+    assert_eq!(page.total, 3);
+}
+
+#[test]
+fn groups_that_differ_only_by_case_are_told_apart() {
+    let mut snapshot = example();
+    add_students(&mut snapshot, 1);
+    for (year, group) in (snapshot.input.student_years.iter_mut())
+        .filter(|y| y.start_year == 2025)
+        .zip(["Koalas", "KOALAS", ""])
+    {
+        year.home_group = group.into();
+    }
+    let reader = reader(&snapshot);
+    let find = |group: &str| {
+        let query = StudentQuery {
+            home_group: Some(group.into()),
+            ..in_year(2025)
+        };
+        let list = reader.find_students(&query)?;
+        let first = list.page.items.iter().map(|s| s.student_id.clone());
+        let query = ResultQuery {
+            home_group: Some(group.into()),
+            ..results_of("previous", ResultView::StudentLists)
+        };
+        let ResultContent::StudentLists(page) = reader.results(&context(), &query)?.content else {
+            panic!("Schülerlisten erwartet");
+        };
+        let second = page.items.iter().map(|s| s.student.student_id.clone());
+        Ok((first.collect::<Vec<_>>(), second.collect::<Vec<_>>()))
+    };
+    let only = |id: &str| (vec![id.to_owned()], vec![id.to_owned()]);
+    assert_eq!(find(" Koalas ").unwrap(), only("student-a"));
+    assert_eq!(find("KOALAS").unwrap(), only("student-b"));
+    assert_eq!(find("").unwrap(), (vec!["neu-000".into()], vec![]));
+    let error = describe(&find("koalas").unwrap_err());
+    assert_eq!(
+        (error.code.as_str(), error.field),
+        ("invalid", Some("home_group".into()))
+    );
+    assert!(
+        error.message.ends_with("angeben: KOALAS, Koalas."),
+        "{}",
+        error.message
+    );
+}
+
+#[test]
+fn an_explicit_null_is_no_attribute_value() {
+    let reader = reader(&example());
+    let find = |json: &str| reader.find_students(&serde_json::from_str(json).unwrap());
+    assert_eq!(
+        problem(find(
+            r#"{"period_id": "current", "attribute": "haus", "attribute_value": null}"#
+        )),
+        pair("invalid", "attribute_value")
+    );
+    let sparse = r#"{"period_id": "current", "attribute": null, "attribute_value": null}"#;
+    assert_eq!(find(sparse).unwrap().page.total, 2);
+}
+
+/// Reading leaves the files alone, also if another program is about to write.
+#[test]
+fn reading_changes_nothing_and_does_not_wait_for_a_prepared_change() {
+    let (directory, app) = stored(&example());
+    let path = app.active_path().unwrap();
+    // Left behind by a crash while restoring a backup.
+    let name = path.file_name().unwrap().to_str().unwrap();
+    let staging = directory.path().join(format!(".{name}.neu-rest"));
+    fs::create_dir(&staging).unwrap();
+    let mut permissions = fs::metadata(&path).unwrap().permissions();
+    permissions.set_readonly(true);
+    let state = || {
+        let entries = fs::read_dir(directory.path()).unwrap();
+        let mut entries: Vec<_> = entries
+            .map(|entry| {
+                let entry = entry.unwrap();
+                let data = entry.metadata().unwrap();
+                let content = fs::read(entry.path()).unwrap_or_default();
+                (
+                    entry.file_name(),
+                    data.permissions(),
+                    data.modified().unwrap(),
+                    content,
+                )
+            })
+            .collect();
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        entries
+    };
+
+    let writer = rusqlite::Connection::open(&path).unwrap();
+    #[cfg(windows)]
+    writer.execute_batch("PRAGMA journal_mode=PERSIST").unwrap();
+    writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+    fs::set_permissions(&path, permissions.clone()).unwrap();
+    let before = state();
+    let started = std::time::Instant::now();
+    assert_eq!(app.overview(&context()).unwrap().status, "ready");
+    app.reader(&context()).unwrap();
+    assert!(started.elapsed() < std::time::Duration::from_secs(4));
+    assert!(state() == before);
+    writer.execute_batch("ROLLBACK").unwrap();
+    drop(writer);
+
+    #[cfg(unix)]
+    std::os::unix::fs::PermissionsExt::set_mode(&mut permissions, 0o600);
+    #[cfg(windows)]
+    #[allow(clippy::permissions_set_readonly_false)]
+    permissions.set_readonly(false);
+    fs::set_permissions(&path, permissions).unwrap();
 }

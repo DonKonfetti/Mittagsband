@@ -1,7 +1,7 @@
 use super::Snapshot;
 use crate::{
     context::Context,
-    domain::{Allocation, Attributes, JsonValue, PeriodResult},
+    domain::{Allocation, Attributes, JsonValue, PeriodResult, to_json_value},
     model::{self, Condition, Dataset, Wish},
     validation::{RejectedWish, WishRules},
 };
@@ -20,6 +20,10 @@ pub struct Effects {
     pub deleted_periods: Vec<String>,
     pub deleted_days: Vec<String>,
     pub deleted_offers: Vec<String>,
+    pub deleted_courses: Vec<String>,
+    pub deleted_course_aliases: Vec<String>,
+    /// Periods whose stored run disappears together with its evidence.
+    pub deleted_allocation_runs: Vec<String>,
     pub removed_participations: Vec<model::Participation>,
     pub removed_student_years: Vec<model::StudentYear>,
     pub rejected_wishes: Vec<RejectedWish>,
@@ -30,6 +34,73 @@ pub struct Effects {
     pub priority_adjustments: Vec<String>,
     /// Values that remaining records lose without a replacement.
     pub removed_values: Vec<RemovedValue>,
+    /// Stored values that remaining records exchange for others.
+    pub changed_values: Vec<ChangedValue>,
+}
+
+/// How many stored records and values a change removes. Overwritten values are named in
+/// [`Effects::changed_values`], but they are no loss.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Losses {
+    #[serde(skip_serializing_if = "is_zero")]
+    pub students: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub school_years: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub student_years: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub periods: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub participations: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub days: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub courses: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub course_aliases: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub offers: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub wishes: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub allocations: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub period_results: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub allocation_runs: usize,
+    #[serde(skip_serializing_if = "is_zero")]
+    pub values: usize,
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
+}
+
+impl Losses {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl Effects {
+    pub fn losses(&self) -> Losses {
+        Losses {
+            students: self.deleted_students.len(),
+            school_years: self.deleted_school_years.len(),
+            student_years: self.removed_student_years.len(),
+            periods: self.deleted_periods.len(),
+            participations: self.removed_participations.len(),
+            days: self.deleted_days.len(),
+            courses: self.deleted_courses.len(),
+            course_aliases: self.deleted_course_aliases.len(),
+            offers: self.deleted_offers.len(),
+            wishes: self.removed_wishes.len(),
+            allocations: self.removed_allocations.len(),
+            period_results: self.removed_period_results.len(),
+            allocation_runs: self.deleted_allocation_runs.len(),
+            values: self.removed_values.len(),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -40,10 +111,25 @@ pub struct RemovedValue {
     pub id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start_year: Option<i16>,
-    /// `attributes`, `home_group`, `leader` or `variant`.
+    /// `attributes`, `home_group`, `leader`, `variant` or `conditions`.
     pub field: &'static str,
-    /// For attributes an object with only the removed ones.
+    /// For attributes an object and for conditions a list, both with only the removed ones.
     pub value: JsonValue,
+}
+
+/// A stored value that a change overwrites. New values where nothing was stored are not listed.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ChangedValue {
+    /// Name of the list in the file format; conditions belong to `offers`.
+    pub collection: &'static str,
+    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start_year: Option<i16>,
+    /// Name in the file format, or `conditions`.
+    pub field: &'static str,
+    /// For attributes and conditions only those that change.
+    pub before: JsonValue,
+    pub after: JsonValue,
 }
 impl std::fmt::Display for RemovedValue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -60,6 +146,7 @@ impl std::fmt::Display for RemovedValue {
             "home_group" => ("Stammgruppe", "entfällt"),
             "leader" => ("Kursleitung", "entfällt"),
             "variant" => ("Variante", "entfällt"),
+            "conditions" => ("Bedingungen", "entfallen"),
             _ => ("Attribute", "entfallen"),
         };
         write!(f, ": Gespeicherte {field} {verb}: ")?;
@@ -77,65 +164,218 @@ impl std::fmt::Display for RemovedValue {
     }
 }
 
-/// Changed values are not listed, and neither are the values of deleted records.
-fn removed_values(old: &Dataset, next: &Dataset) -> Vec<RemovedValue> {
-    let mut out = vec![];
-    let mut add = |collection, id: &str, start_year, field, value| {
-        out.push(RemovedValue {
+/// Compares the values of all records that exist before and after the change.
+#[derive(Default)]
+struct Values {
+    removed: Vec<RemovedValue>,
+    changed: Vec<ChangedValue>,
+}
+
+/// The record a value belongs to.
+#[derive(Clone)]
+struct Owner {
+    collection: &'static str,
+    id: String,
+    start_year: Option<i16>,
+}
+
+impl Values {
+    fn between(old: &Dataset, next: &Dataset) -> Result<Self> {
+        let mut out = Self::default();
+        let owner = |collection, id: &str| Owner {
             collection,
             id: id.into(),
+            start_year: None,
+        };
+        let fields = ["first_name", "last_name", "attributes"];
+        out.records(
+            &old.students,
+            &next.students,
+            |s| &s.id,
+            &fields,
+            |s| owner("students", &s.id),
+        )?;
+        out.records(
+            &old.student_years,
+            &next.student_years,
+            |y| (y.start_year, &y.student_id),
+            &["grade", "status", "attributes", "home_group"],
+            |y| Owner {
+                start_year: Some(y.start_year),
+                ..owner("student_years", &y.student_id)
+            },
+        )?;
+        let fields = ["start_year", "name", "start", "end", "max_wishes", "scores"];
+        out.records(
+            &old.periods,
+            &next.periods,
+            |p| &p.id,
+            &fields,
+            |p| owner("periods", &p.id),
+        )?;
+        let fields = ["name", "leader"];
+        out.records(
+            &old.courses,
+            &next.courses,
+            |c| &c.id,
+            &fields,
+            |c| owner("courses", &c.id),
+        )?;
+        out.records(
+            &old.course_aliases,
+            &next.course_aliases,
+            |a| &a.id,
+            &["course_id"],
+            |a| owner("course_aliases", &a.id),
+        )?;
+        out.records(
+            &old.days,
+            &next.days,
+            |d| &d.id,
+            &["weekday"],
+            |d| owner("days", &d.id),
+        )?;
+        let fields = ["day_id", "variant"];
+        out.records(
+            &old.offers,
+            &next.offers,
+            |o| &o.id,
+            &fields,
+            |o| owner("offers", &o.id),
+        )?;
+        out.conditions(old, next, |id| owner("offers", id))?;
+        Ok(out)
+    }
+
+    fn records<'a, T: PartialEq + Serialize, K: Eq + Hash>(
+        &mut self,
+        old: &'a [T],
+        next: &'a [T],
+        key: impl Fn(&'a T) -> K,
+        fields: &[&'static str],
+        owner: impl Fn(&T) -> Owner,
+    ) -> Result<()> {
+        let next = index(next, &key);
+        for before in old {
+            let Some(after) = next.get(&key(before)).filter(|after| **after != before) else {
+                continue;
+            };
+            let owner = owner(before);
+            let (before, after) = (to_json_value(before)?, to_json_value(after)?);
+            for field in fields {
+                let (before, after) = (before[*field].clone(), after[*field].clone());
+                match (before.as_object(), after.as_object()) {
+                    (Some(before), Some(after)) => {
+                        self.attributes(&owner, field, before.clone(), after.clone());
+                    }
+                    _ => self.value(&owner, field, before, after),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn value(&mut self, owner: &Owner, field: &'static str, before: JsonValue, after: JsonValue) {
+        if before == after || before == "" {
+            return;
+        }
+        if after == "" {
+            return self.remove(owner, field, before);
+        }
+        self.change(owner, field, before, after);
+    }
+
+    fn attributes(
+        &mut self,
+        owner: &Owner,
+        field: &'static str,
+        mut before: Attributes,
+        mut after: Attributes,
+    ) {
+        let mut removed = before.clone();
+        removed.retain(|name, _| !after.contains_key(name));
+        before.retain(|name, value| after.get(name).is_some_and(|after| after != value));
+        after.retain(|name, _| before.contains_key(name));
+        if !removed.is_empty() {
+            self.remove(owner, field, JsonValue::Object(removed));
+        }
+        if !before.is_empty() {
+            let (before, after) = (JsonValue::Object(before), JsonValue::Object(after));
+            self.change(owner, field, before, after);
+        }
+    }
+
+    fn conditions(
+        &mut self,
+        old: &Dataset,
+        next: &Dataset,
+        owner: impl Fn(&str) -> Owner,
+    ) -> Result<()> {
+        let after = index(&next.restrictions, |r| (&r.offer_id, r.condition.slot()));
+        let kept: HashSet<_> = next.offers.iter().map(|o| &o.id).collect();
+        let mut offers = BTreeMap::<_, [Vec<&Condition>; 3]>::new();
+        for restriction in old
+            .restrictions
+            .iter()
+            .filter(|r| kept.contains(&r.offer_id))
+        {
+            let condition = &restriction.condition;
+            let after = after.get(&(&restriction.offer_id, condition.slot()));
+            if after.is_some_and(|after| condition.same(&after.condition)) {
+                continue;
+            }
+            let id = restriction.offer_id.as_str();
+            let [removed, before, now] = offers.entry(id).or_default();
+            match after {
+                None => removed.push(condition),
+                Some(after) => {
+                    before.push(condition);
+                    now.push(&after.condition);
+                }
+            }
+        }
+        for (id, [removed, before, after]) in offers {
+            if !removed.is_empty() {
+                self.remove(&owner(id), "conditions", to_json_value(&removed)?);
+            }
+            if !before.is_empty() {
+                let (before, after) = (to_json_value(&before)?, to_json_value(&after)?);
+                self.change(&owner(id), "conditions", before, after);
+            }
+        }
+        Ok(())
+    }
+
+    fn remove(&mut self, owner: &Owner, field: &'static str, value: JsonValue) {
+        let Owner {
+            collection,
+            id,
+            start_year,
+        } = owner.clone();
+        self.removed.push(RemovedValue {
+            collection,
+            id,
             start_year,
             field,
             value,
         });
-    };
-    let attributes = |old: &Attributes, next: &Attributes| {
-        let mut removed = old.clone();
-        removed.retain(|name, _| !next.contains_key(name));
-        (!removed.is_empty()).then_some(JsonValue::Object(removed))
-    };
-    let text =
-        |old: &str, next: &str| (!old.is_empty() && next.is_empty()).then(|| JsonValue::from(old));
-    let students = index(&next.students, |s| s.id.as_str());
-    for old in &old.students {
-        if let Some(next) = students.get(old.id.as_str())
-            && let Some(value) = attributes(&old.attributes, &next.attributes)
-        {
-            add("students", &old.id, None, "attributes", value);
-        }
     }
-    let years = index(&next.student_years, |y| {
-        (y.start_year, y.student_id.as_str())
-    });
-    for old in &old.student_years {
-        let Some(next) = years.get(&(old.start_year, old.student_id.as_str())) else {
-            continue;
-        };
-        let year = Some(old.start_year);
-        if let Some(value) = attributes(&old.attributes, &next.attributes) {
-            add("student_years", &old.student_id, year, "attributes", value);
-        }
-        if let Some(value) = text(&old.home_group, &next.home_group) {
-            add("student_years", &old.student_id, year, "home_group", value);
-        }
+
+    fn change(&mut self, owner: &Owner, field: &'static str, before: JsonValue, after: JsonValue) {
+        let Owner {
+            collection,
+            id,
+            start_year,
+        } = owner.clone();
+        self.changed.push(ChangedValue {
+            collection,
+            id,
+            start_year,
+            field,
+            before,
+            after,
+        });
     }
-    let courses = index(&next.courses, |c| c.id.as_str());
-    for old in &old.courses {
-        if let Some(next) = courses.get(old.id.as_str())
-            && let Some(value) = text(&old.leader, &next.leader)
-        {
-            add("courses", &old.id, None, "leader", value);
-        }
-    }
-    let offers = index(&next.offers, |o| o.id.as_str());
-    for old in &old.offers {
-        if let Some(next) = offers.get(old.id.as_str())
-            && let Some(value) = text(&old.variant, &next.variant)
-        {
-            add("offers", &old.id, None, "variant", value);
-        }
-    }
-    out
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -172,7 +412,8 @@ impl Snapshot {
     }
 }
 
-fn delete_blocks<'a>(
+/// Students that the given records refer to.
+pub(crate) fn delete_blocks<'a>(
     years: &'a [model::StudentYear],
     runs: impl IntoIterator<Item = &'a crate::domain::AllocationRun>,
 ) -> BTreeMap<&'a str, StudentDeleteBlock> {
@@ -523,6 +764,7 @@ pub(super) fn prepare(
     }
     invalidate(ctx, old, &mut next, &changed)?;
     next.validate(ctx)?;
+    let values = Values::between(previous, &next.input)?;
     let effects = Effects {
         deleted_students: missing(&previous.students, &next.input.students, |s| &s.id)
             .into_iter()
@@ -563,7 +805,26 @@ pub(super) fn prepare(
             .map(|r| r.period_id.clone())
             .collect(),
         priority_adjustments: adjustments,
-        removed_values: removed_values(previous, &next.input),
+        removed_values: values.removed,
+        changed_values: values.changed,
+        deleted_courses: missing(&previous.courses, &next.input.courses, |c| &c.id)
+            .into_iter()
+            .map(|c| c.id)
+            .collect(),
+        deleted_course_aliases: missing(
+            &previous.course_aliases,
+            &next.input.course_aliases,
+            |a| &a.id,
+        )
+        .into_iter()
+        .map(|a| a.id)
+        .collect(),
+        deleted_allocation_runs: missing(&old.allocation_runs, &next.allocation_runs, |r| {
+            &r.period_id
+        })
+        .into_iter()
+        .map(|r| r.period_id)
+        .collect(),
     };
     Ok(PreparedChange {
         expected: old.clone(),

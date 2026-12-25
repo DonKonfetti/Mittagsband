@@ -180,13 +180,7 @@ pub fn validate(ctx: &Context, d: &Dataset) -> Result<()> {
         if let Some(issue) = condition_issue(&restriction.condition) {
             bail!("Angebot {}: {issue}", restriction.offer_id);
         }
-        let (kind, name) = match &restriction.condition {
-            Condition::MaxParticipants { .. } => ("max_participants", ""),
-            Condition::Grades { .. } => ("grades", ""),
-            Condition::Genders { .. } => ("genders", ""),
-            Condition::Attribute { attribute, .. } => ("attribute", attribute.as_str()),
-        };
-        if !conditions.insert((restriction.offer_id.as_str(), kind, name)) {
+        if !conditions.insert((restriction.offer_id.as_str(), restriction.condition.slot())) {
             bail!(
                 "Angebot {}: mehrfache Teilnahmebedingung",
                 restriction.offer_id

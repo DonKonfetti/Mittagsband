@@ -1851,3 +1851,107 @@ fn a_saved_change_is_recognized_although_the_database_sorts_its_records() {
     assert!(saved.same_records(prepared.snapshot()));
     assert!(!old.same_records(prepared.snapshot()));
 }
+
+#[test]
+fn import_names_overwritten_values_without_counting_them_as_loss() {
+    let mut snapshot = with_optional_fields();
+    let stored = parse_json_value(r#"{"haus":1,"bleibt":true}"#).unwrap();
+    snapshot.input.students[0].attributes = stored.as_object().unwrap().clone();
+    let (_dir, store, old) = setup(&snapshot);
+    let ctx = Context::background();
+    let text = r#"{"schema_version":1,
+        "students":[{"id":"s1","first_name":"Neu","last_name":"Beispiel","gender":"female",
+            "attributes":{"haus":2,"bleibt":true,"dazu":1}}],
+        "student_years":[{"start_year":2026,"student_id":"s1","grade":4,"status":"active","home_group":"Eulen"}],
+        "courses":[{"id":"c1","name":"Basketball","leader":"Neue Leitung"}],
+        "restrictions":[{"offer_id":"o1","condition":{"max_participants":{"value":5}}}]}"#;
+    let input = model::decode_import(&ctx, text.as_bytes()).unwrap();
+    let prepared = store.prepare_import(&ctx, &old, &input, true).unwrap();
+    assert!(prepared.effects().losses().is_empty());
+    let changed = prepared.effects().changed_values.iter();
+    let changed: Vec<_> = changed
+        .map(|v| {
+            let key = (v.collection, v.start_year, v.field);
+            (key, v.before.to_string(), v.after.to_string())
+        })
+        .collect();
+    let expected = [
+        (("students", None, "first_name"), r#""Mira""#, r#""Neu""#),
+        (
+            ("students", None, "attributes"),
+            r#"{"haus":1}"#,
+            r#"{"haus":2}"#,
+        ),
+        (("student_years", Some(2026), "grade"), "3", "4"),
+        (
+            ("student_years", Some(2026), "home_group"),
+            r#""Koalas""#,
+            r#""Eulen""#,
+        ),
+        (
+            ("courses", None, "leader"),
+            r#""Beispielleitung""#,
+            r#""Neue Leitung""#,
+        ),
+        (
+            ("offers", None, "conditions"),
+            r#"[{"max_participants":{"value":20}}]"#,
+            r#"[{"max_participants":{"value":5}}]"#,
+        ),
+    ];
+    let expected = expected.map(|(key, before, after)| (key, before.into(), after.into()));
+    assert_eq!(changed, expected);
+    // The same file again changes nothing.
+    store.commit(&ctx, &prepared).unwrap();
+    let old = store.export(&ctx).unwrap();
+    let again = store.prepare_import(&ctx, &old, &input, true).unwrap();
+    assert!(again.effects().changed_values.is_empty());
+}
+
+#[test]
+fn removed_courses_aliases_and_conditions_are_losses() {
+    let (_dir, store, old) = setup(&with_optional_fields());
+    let ctx = Context::background();
+    let mut data = old.input.clone();
+    data.restrictions.clear();
+    let prepared = store.prepare(&ctx, &old, data.clone()).unwrap();
+    let losses = prepared.effects().losses();
+    let expected = Losses {
+        values: 1,
+        ..Losses::default()
+    };
+    assert_eq!(losses, expected);
+    let [removed] = &prepared.effects().removed_values[..] else {
+        panic!("{:?}", prepared.effects().removed_values);
+    };
+    assert_eq!(
+        (removed.collection, removed.field),
+        ("offers", "conditions")
+    );
+    assert!(
+        removed
+            .to_string()
+            .starts_with(r#"Angebot "o1": Gespeicherte Bedingungen entfallen: "#)
+    );
+
+    data.course_aliases.clear();
+    let prepared = store.prepare(&ctx, &old, data.clone()).unwrap();
+    assert_eq!(prepared.effects().deleted_course_aliases, ["alias"]);
+    data.offers.clear();
+    data.wishes.clear();
+    data.courses.clear();
+    let prepared = store.prepare(&ctx, &old, data).unwrap();
+    let losses = prepared.effects().losses();
+    let expected = Losses {
+        courses: 1,
+        course_aliases: 1,
+        offers: 1,
+        wishes: 2,
+        allocations: 2,
+        period_results: 2,
+        ..Losses::default()
+    };
+    // The conditions of a deleted offer go with it and are not counted again.
+    assert_eq!(losses, expected);
+    assert_eq!(prepared.effects().deleted_courses, ["c1"]);
+}

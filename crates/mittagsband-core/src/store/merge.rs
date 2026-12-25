@@ -3,7 +3,7 @@ use super::{RejectedWish, change_error, changes::adjustment};
 use crate::{
     context::Context,
     domain::{Course, CourseAlias, Offer, id_valid, key},
-    model::{self, Condition, Dataset, Import, Student, StudentYear, Wish},
+    model::{self, Dataset, Import, Student, StudentYear, Wish},
     validation::{self, WishRules},
 };
 use anyhow::{Result, bail};
@@ -295,12 +295,7 @@ pub(super) fn merge_input(
     }
     next.offers = merge(&old.offers, &offers, id)?;
     next.restrictions = merge(&old.restrictions, &input.restrictions, |r| {
-        let (kind, attribute) = match &r.condition {
-            Condition::MaxParticipants { .. } => ("max_participants", ""),
-            Condition::Grades { .. } => ("grades", ""),
-            Condition::Genders { .. } => ("genders", ""),
-            Condition::Attribute { attribute, .. } => ("attribute", attribute.as_str()),
-        };
+        let (kind, attribute) = r.condition.slot();
         key(&[&r.offer_id, kind, attribute])
     })?;
     // Conditions and participants may change with the same import.

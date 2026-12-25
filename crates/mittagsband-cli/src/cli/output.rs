@@ -2,34 +2,28 @@ use super::*;
 use mittagsband_core::store::Effects;
 
 pub(super) fn needs_confirmation(e: &Effects) -> bool {
-    !e.deleted_students.is_empty()
-        || !e.deleted_school_years.is_empty()
-        || !e.deleted_periods.is_empty()
-        || !e.deleted_days.is_empty()
-        || !e.deleted_offers.is_empty()
-        || !e.removed_participations.is_empty()
-        || !e.removed_student_years.is_empty()
-        || !e.removed_wishes.is_empty()
-        || !e.removed_allocations.is_empty()
-        || !e.removed_period_results.is_empty()
-        || !e.removed_values.is_empty()
+    !e.losses().is_empty()
 }
 pub(super) fn show_effects(out: &mut dyn Write, e: &Effects) -> Result<()> {
-    if needs_confirmation(e) {
+    let losses = e.losses();
+    if !losses.is_empty() {
         writeln!(
             out,
-            "Folgen: {} Schüler, {} Schuljahre, {} Perioden, {} Tage, {} Angebote, {} Teilnahmen, {} Schuljahresdatensätze, {} Wünsche, {} Zuteilungen, {} Periodenmittel und {} Feldwerte werden entfernt.",
-            e.deleted_students.len(),
-            e.deleted_school_years.len(),
-            e.deleted_periods.len(),
-            e.deleted_days.len(),
-            e.deleted_offers.len(),
-            e.removed_participations.len(),
-            e.removed_student_years.len(),
-            e.removed_wishes.len(),
-            e.removed_allocations.len(),
-            e.removed_period_results.len(),
-            e.removed_values.len()
+            "Folgen: {} Schüler, {} Schuljahre, {} Perioden, {} Tage, {} Kurse, {} Kursaliase, {} Angebote, {} Teilnahmen, {} Schuljahresdatensätze, {} Wünsche, {} Zuteilungen, {} Periodenmittel, {} Laufnachweise und {} Feldwerte werden entfernt.",
+            losses.students,
+            losses.school_years,
+            losses.periods,
+            losses.days,
+            losses.courses,
+            losses.course_aliases,
+            losses.offers,
+            losses.participations,
+            losses.student_years,
+            losses.wishes,
+            losses.allocations,
+            losses.period_results,
+            losses.allocation_runs,
+            losses.values
         )?;
     }
     for value in &e.removed_values {

@@ -853,6 +853,54 @@ fn replacement_announces_deleted_students() {
 }
 
 #[test]
+fn replacement_announces_removed_courses_and_conditions() {
+    type Change<'a> = &'a dyn Fn(&mut Value);
+    let dir = tempfile::tempdir().unwrap();
+    init_fixture(dir.path());
+    let export = || invoke(dir.path(), &["export", "--input-only", "--output", "-"]).1;
+    let path = dir.path().join("ersatz.json");
+    let replace = |change: Change, confirmed: bool| {
+        let mut data: Value = serde_json::from_str(&export()).unwrap();
+        change(&mut data);
+        fs::write(&path, data.to_string()).unwrap();
+        let service = mittagsband_core::application::Service::new(dir.path(), None);
+        let snapshot = service.snapshot(&Context::background()).unwrap();
+        let revision = mittagsband_core::application::revision(&snapshot).unwrap();
+        let mut args = vec!["replace-input", "--input", path.to_str().unwrap()];
+        args.extend(["--revision", &revision]);
+        args.extend(confirmed.then_some("--yes"));
+        let (result, _, err) = invoke(dir.path(), &args);
+        (result, err)
+    };
+    // A course that nobody offers is a loss as well.
+    let add = |data: &mut Value| {
+        let courses = data["courses"].as_array_mut().unwrap();
+        courses.push(serde_json::json!({"id": "c9", "name": "Schach"}));
+    };
+    let (result, err) = replace(&add, true);
+    result.unwrap();
+    assert!(!err.contains("Folgen:"), "{err}");
+    let before = export();
+    let courses = |data: &mut Value| {
+        data["courses"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|c| c["id"] != "c9");
+    };
+    let conditions = |data: &mut Value| data["restrictions"] = serde_json::json!([]);
+    let changes: [(Change, &str); 2] = [
+        (&courses, " 1 Kurse,"),
+        (&conditions, "Gespeicherte Bedingungen entfallen"),
+    ];
+    for (change, text) in changes {
+        let (result, err) = replace(change, false);
+        assert!(result.is_err());
+        assert!(err.contains("Folgen:") && err.contains(text), "{err}");
+        assert_eq!(export(), before);
+    }
+}
+
+#[test]
 fn restoring_waits_for_a_running_allocation() {
     let dir = tempfile::tempdir().unwrap();
     init_fixture(dir.path());

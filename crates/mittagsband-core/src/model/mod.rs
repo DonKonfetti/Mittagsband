@@ -136,6 +136,30 @@ pub enum Condition {
     },
 }
 
+impl Condition {
+    /// An offer has at most one condition of each kind, and one for each attribute.
+    pub fn slot(&self) -> (&'static str, &str) {
+        match self {
+            Self::MaxParticipants { .. } => ("max_participants", ""),
+            Self::Grades { .. } => ("grades", ""),
+            Self::Genders { .. } => ("genders", ""),
+            Self::Attribute { attribute, .. } => ("attribute", attribute),
+        }
+    }
+
+    /// Whether both mean the same: grades and genders are sets, so their order does not matter.
+    pub fn same(&self, other: &Self) -> bool {
+        fn set<T: Ord>(values: &[T]) -> BTreeSet<&T> {
+            values.iter().collect()
+        }
+        match (self, other) {
+            (Self::Grades { value: a }, Self::Grades { value: b }) => set(a) == set(b),
+            (Self::Genders { value: a }, Self::Genders { value: b }) => set(a) == set(b),
+            _ => self == other,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Restriction {

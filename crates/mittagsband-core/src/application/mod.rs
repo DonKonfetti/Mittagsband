@@ -257,33 +257,6 @@ impl Service {
         db.commit(ctx, &review.change)?;
         db.export(&Context::background().with_timeout(Duration::from_secs(5)))
     }
-    pub fn prepare_wishes(
-        &self,
-        ctx: &Context,
-        expected: &Snapshot,
-        student: &str,
-        day: &str,
-        wishes: Vec<model::Wish>,
-    ) -> Result<Review> {
-        if wishes
-            .iter()
-            .any(|w| w.student_id != student || w.day_id != day)
-        {
-            return Err(
-                Error::new("invalid", "Wunschliste passt nicht zu Schüler und Tag.").into(),
-            );
-        }
-        let mut input = expected.input.clone();
-        input
-            .wishes
-            .retain(|w| w.student_id != student || w.day_id != day);
-        input.wishes.extend(wishes);
-        let review = self.prepare_change(ctx, expected, input)?;
-        if !review.effects().rejected_wishes.is_empty() {
-            return Err(Error::new("invalid", "Wunschliste enthält unzulässige Wünsche.").into());
-        }
-        Ok(review)
-    }
     pub fn prepare_participation(
         &self,
         ctx: &Context,

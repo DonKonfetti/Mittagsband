@@ -1,16 +1,16 @@
-//! Schuljahre, Perioden, Kurse und Angebote pflegen. Alle Regeln prüft der Kern.
-use crate::app::{App, Ask, Reply, day_id};
+//! Schuljahre, Perioden, Kurse und Angebote pflegen. Alle Regeln stehen im Kern; hier werden
+//! die Formulare in seine Operationen übersetzt.
+use crate::app::{App, Ask, Reply};
 use anyhow::Result;
 use mittagsband_core::{
-    application::{self, Error, Service},
+    application::{self, ConditionKind, Conditions, Error, Operation, Service},
     context::Context,
-    domain::{Course, Day, JsonValue, Offer, Score},
-    model::{self, Condition, Dataset, Period, Restriction, StudentStatus},
+    domain::{JsonValue, Offer},
+    model::{self, Condition, Dataset, Period, StudentStatus},
     store::Snapshot,
-    validation::PeriodField,
 };
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeSet, sync::Arc};
+use std::sync::Arc;
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct PeriodInput {
@@ -76,461 +76,283 @@ pub struct OfferInput {
     pub marks: Vec<String>,
 }
 
-/// Fehler, den die Oberfläche direkt am genannten Feld zeigt.
-fn field_error(field: &str, message: &str) -> anyhow::Error {
-    let mut error = Error::new("invalid", message);
-    error.field = Some(field.into());
-    error.into()
-}
-
-fn missing(what: &str) -> anyhow::Error {
-    Error::new("not_found", &format!("{what} nicht gefunden.")).into()
-}
-
 impl App {
     /// Eingaben prüfen und zeigen, was entstehen würde. Speichert nichts.
     pub fn plan_period(&self, input: &PeriodInput) -> Result<PeriodPlan> {
         let ctx = Context::background();
         let old = self.current()?;
-        let year = model::start_year_of(&input.start)
-            .ok_or_else(|| field_error("start", "Bitte ein gültiges Beginndatum eingeben."))?;
-        check_period(&ctx, &old.input, &period(input, String::new(), year, &[]))?;
-        let source = source_year(&old.input, year);
-        let mut rows = vec![];
-        if let Some(source) = source {
-            let draft =
-                Service::draft_school_year_from_source(&ctx, old.clone(), year, Some(source))?;
-            for row in draft.rows() {
-                let record = old.input.student_years.iter();
-                let previous = record
-                    .clone()
-                    .find(|y| y.start_year == source && y.student_id == row.student_id())
-                    .map_or(row.grade, |y| y.grade);
-                // Zwischen den Schuljahren können Jahre fehlen; die Schüler sind dann weiter.
-                let grade = previous + i64::from(year - source);
-                rows.push(TakeoverRow {
-                    id: row.student_id().into(),
-                    previous,
-                    grade: grade.min(10),
-                    leaves: grade > 10,
-                    selected: grade <= 10 && row.status == StudentStatus::Active,
-                    status: row.status,
-                });
-            }
-        }
-        Ok(PeriodPlan { year, source, rows })
+        let year = start_year(input)?;
+        let period = Period {
+            id: String::new(),
+            start_year: year,
+            name: input.name.trim().into(),
+            start: input.start.clone(),
+            end: input.end.clone(),
+            max_wishes: input.wishes,
+            scores: application::scores_for(input.wishes, &[]),
+        };
+        application::check_period(&ctx, &old.input, &period).map_err(form_error)?;
+        let draft = school_year(&ctx, &old, year)?;
+        let source = draft.as_ref().and_then(|d| d.source_year());
+        let rows = draft.iter().flat_map(|d| d.rows()).map(|row| TakeoverRow {
+            id: row.student_id().into(),
+            previous: row.previous_grade(),
+            grade: row.grade,
+            leaves: row.leaves(),
+            selected: row.selected,
+            status: row.status,
+        });
+        Ok(PeriodPlan {
+            year,
+            source,
+            rows: rows.collect(),
+        })
     }
 
     pub fn save_period(&self, input: &PeriodInput, confirmed: bool) -> Result<Reply> {
-        let ask = Ask::unless(confirmed, Ask::OnLoss);
-        match &input.id {
-            Some(id) => self.change(ask, |ctx, old| {
-                let data = edit_period(ctx, &old.input, id, input)?;
-                self.service.prepare_change(ctx, old, data)
-            }),
-            None => self.change(ask, |ctx, old| self.new_period(ctx, old, input)),
-        }
-    }
-
-    fn new_period(
-        &self,
-        ctx: &Context,
-        old: &Arc<Snapshot>,
-        input: &PeriodInput,
-    ) -> Result<application::Review> {
-        let start_year = model::start_year_of(&input.start)
-            .ok_or_else(|| field_error("start", "Bitte ein gültiges Beginndatum eingeben."))?;
-        let known = has_year(&old.input, start_year);
-        let year = if known {
-            None
-        } else {
-            let source = source_year(&old.input, start_year);
-            let mut draft =
-                Service::draft_school_year_from_source(ctx, old.clone(), start_year, source)?;
-            for row in draft.rows_mut() {
-                let chosen = input.students.iter().find(|s| s.id == row.student_id());
-                row.selected = chosen.is_some();
-                row.grade = chosen.map_or(row.grade, |s| s.grade);
-            }
-            Some(draft)
-        };
-        let base = match &year {
-            Some(year) => Arc::new(year.preview()),
-            None => old.clone(),
-        };
-        let mut draft = Service::draft_period_from(ctx, base, start_year, input.source.as_deref())?;
-        draft.set_weekdays(input.days.clone())?;
-        for offer in draft.offers_mut() {
-            offer.selected = offer.weekday.is_some();
-        }
-        let id = draft.period.id.clone();
-        draft.period = period(input, id, start_year, &draft.period.scores);
-        check_period(ctx, &old.input, &draft.period)?;
-        match &year {
-            Some(year) => self
-                .service
-                .prepare_school_year_with_period(ctx, year, &draft),
-            None => self.service.prepare_period(ctx, &draft),
-        }
+        self.operate(
+            Ask::unless(confirmed, Ask::OnLoss),
+            |ctx, old| match &input.id {
+                Some(id) => Ok(vec![update_period(id, input).into()]),
+                None => new_period(ctx, old, input),
+            },
+        )
     }
 
     pub fn delete_period(&self, id: &str, confirmed: bool) -> Result<Reply> {
-        self.change(Ask::unless(confirmed, Ask::Always), |ctx, old| {
-            let mut data = old.input.clone();
-            data.periods.retain(|p| p.id != id);
-            if data.periods.len() == old.input.periods.len() {
-                return Err(missing("Periode"));
-            }
-            forget_students(old, &mut data);
-            self.service.prepare_change(ctx, old, data)
+        self.operate(Ask::unless(confirmed, Ask::Always), |_, _| {
+            let period_id = id.into();
+            Ok(vec![application::DeletePeriod { period_id }.into()])
         })
     }
 
     /// Schuljahr samt Schülern löschen, die in keinem anderen Schuljahr vorkommen.
     pub fn delete_school_year(&self, year: i16, confirmed: bool) -> Result<Reply> {
-        self.change(Ask::unless(confirmed, Ask::Always), |ctx, old| {
-            if !has_year(&old.input, year) {
-                return Err(missing("Schuljahr"));
-            }
-            let mut data = old.input.clone();
-            data.school_years.retain(|y| y.start_year != year);
-            data.student_years.retain(|y| y.start_year != year);
-            data.periods.retain(|p| p.start_year != year);
-            forget_students(old, &mut data);
-            self.service.prepare_change(ctx, old, data)
+        self.operate(Ask::unless(confirmed, Ask::Always), |_, _| {
+            let start_year = year;
+            Ok(vec![application::DeleteSchoolYear { start_year }.into()])
         })
     }
 
     pub fn save_course(&self, input: &CourseInput, confirmed: bool) -> Result<Reply> {
-        self.change(Ask::unless(confirmed, Ask::OnLoss), |ctx, old| {
-            let data = edit_course(old, input)?;
-            self.service.prepare_change(ctx, old, data)
+        self.operate(Ask::unless(confirmed, Ask::OnLoss), |_, _| {
+            let (name, leader) = (input.name.clone(), Some(input.lead.clone()));
+            Ok(vec![match &input.id {
+                Some(id) => application::UpdateCourse {
+                    course_id: id.clone(),
+                    name: Some(name),
+                    leader,
+                }
+                .into(),
+                None => application::CreateCourse {
+                    reference: "new:kurs".into(),
+                    name,
+                    leader,
+                    period_id: Some(input.period.clone()),
+                    weekdays: input.days.clone(),
+                    max_participants: input.cap,
+                }
+                .into(),
+            }])
         })
     }
 
     /// Kurs aus einer Periode entfernen. Ein nirgends mehr angebotener Kurs verschwindet ganz.
     pub fn remove_course(&self, period: &str, course: &str, confirmed: bool) -> Result<Reply> {
-        self.change(Ask::unless(confirmed, Ask::Always), |ctx, old| {
-            let mut data = old.input.clone();
-            let in_period = |offer: &Offer| {
-                let day = old.input.days.iter().find(|d| d.id == offer.day_id);
-                day.is_some_and(|d| d.period_id == period)
+        self.operate(Ask::unless(confirmed, Ask::Always), |_, _| {
+            let (course_id, period_id) = (course.into(), period.into());
+            let operation = application::RemoveCourseFromPeriod {
+                course_id,
+                period_id,
             };
-            data.offers
-                .retain(|o| o.course_id != course || !in_period(o));
-            remove_restrictions(&mut data);
-            if !data.offers.iter().any(|o| o.course_id == course) {
-                data.courses.retain(|c| c.id != course);
-                // Aliase halten nur weitere Import-IDs dieses Kurses fest, der Import auch die eigene.
-                data.course_aliases.retain(|a| a.course_id != course);
-            }
-            self.service.prepare_change(ctx, old, data)
+            Ok(vec![operation.into()])
         })
     }
 
     pub fn save_offer(&self, input: &OfferInput, confirmed: bool) -> Result<Reply> {
-        self.change(Ask::unless(confirmed, Ask::OnLoss), |ctx, old| {
-            let data = edit_offer(old, input)?;
-            self.service.prepare_change(ctx, old, data)
+        self.operate(Ask::unless(confirmed, Ask::OnLoss), |_, old| {
+            Ok(vec![set_offer(&old.input, input)?.into()])
         })
     }
 
     pub fn delete_offer(&self, id: &str, confirmed: bool) -> Result<Reply> {
-        self.change(Ask::unless(confirmed, Ask::Always), |ctx, old| {
-            let mut data = old.input.clone();
-            data.offers.retain(|o| o.id != id);
-            remove_restrictions(&mut data);
-            self.service.prepare_change(ctx, old, data)
+        self.operate(Ask::unless(confirmed, Ask::Always), |_, _| {
+            let offer_id = id.into();
+            Ok(vec![application::DeleteOffer { offer_id }.into()])
         })
     }
 
     /// Schüler aus einem Schuljahr entfernen. Andere Schuljahre bleiben erhalten; verweist
     /// danach nichts mehr auf den Schüler, wird er ganz gelöscht.
     pub fn remove_student(&self, id: &str, year: i16, confirmed: bool) -> Result<Reply> {
-        self.change(Ask::unless(confirmed, Ask::Always), |ctx, old| {
-            let mut data = old.input.clone();
-            data.student_years
-                .retain(|y| y.start_year != year || y.student_id != id);
-            let periods = old.input.periods.iter().filter(|p| p.start_year == year);
-            let periods: Vec<_> = periods.map(|p| p.id.as_str()).collect();
-            data.participations
-                .retain(|p| p.student_id != id || !periods.contains(&p.period_id.as_str()));
-            forget_students(old, &mut data);
-            self.service.prepare_change(ctx, old, data)
+        self.operate(Ask::unless(confirmed, Ask::Always), |_, _| {
+            let (student_id, start_year) = (id.into(), year);
+            let operation = application::RemoveStudentFromYear {
+                student_id,
+                start_year,
+            };
+            Ok(vec![operation.into()])
         })
     }
 }
 
-/// Schüler ganz löschen, deren letzte Schuljahresdaten oder letzter Laufnachweis mit dieser
-/// Änderung entfallen. Wer schon vorher nirgends vorkam, bleibt unberührt.
-fn forget_students(old: &Snapshot, data: &mut Dataset) {
-    let before = old.student_delete_blocks();
-    let mut runs = old.allocation_runs.clone();
-    runs.retain(|r| data.periods.iter().any(|p| p.id == r.period_id));
-    let rest = Snapshot {
-        input: data.clone(),
-        allocation_runs: runs,
-        ..Default::default()
+/// Der Kern nennt Felder seiner Operationen, die Oberfläche zeigt Fehler an denen ihres Formulars.
+pub fn form_error(error: anyhow::Error) -> anyhow::Error {
+    let mut known = match error.downcast::<application::OperationErrors>() {
+        Ok(errors) => errors.first().error.clone(),
+        Err(error) => match error.downcast::<Error>() {
+            Ok(known) => known,
+            Err(error) => return error,
+        },
     };
-    let blocks = rest.student_delete_blocks();
-    data.students
-        .retain(|s| blocks.contains_key(s.id.as_str()) || !before.contains_key(s.id.as_str()));
+    known.field = known.field.and_then(|field| {
+        let field = match field.as_str() {
+            "name" | "start" | "end" => return Some(field),
+            "max_wishes" | "scores" => "wishes",
+            "weekdays" => "days",
+            _ => return None,
+        };
+        Some(field.into())
+    });
+    known.into()
 }
 
-fn has_year(data: &Dataset, year: i16) -> bool {
-    data.school_years.iter().any(|y| y.start_year == year)
+fn start_year(input: &PeriodInput) -> Result<i16> {
+    model::start_year_of(&input.start).ok_or_else(|| {
+        let error = Error::new("invalid", "Bitte ein gültiges Beginndatum eingeben.");
+        error.at("start").into()
+    })
 }
 
-/// Jüngstes früheres Schuljahr, falls `year` noch nicht existiert.
-fn source_year(data: &Dataset, year: i16) -> Option<i16> {
-    if has_year(data, year) {
-        return None;
+/// Entwurf des Schuljahres mit den Schülern des jüngsten früheren, falls es noch nicht existiert.
+fn school_year(
+    ctx: &Context,
+    old: &Arc<Snapshot>,
+    year: i16,
+) -> Result<Option<application::SchoolYearDraft>> {
+    if old.input.school_years.iter().any(|y| y.start_year == year) {
+        return Ok(None);
     }
-    let years = data.school_years.iter().map(|y| y.start_year);
-    years.filter(|y| *y < year).max()
+    let source = application::previous_school_year(&old.input, year);
+    Service::draft_school_year_from_source(ctx, old.clone(), year, source).map(Some)
 }
 
-fn period(input: &PeriodInput, id: String, start_year: i16, scores: &[Score]) -> Period {
-    Period {
-        id,
-        start_year,
-        name: input.name.trim().into(),
+fn new_period(ctx: &Context, old: &Arc<Snapshot>, input: &PeriodInput) -> Result<Vec<Operation>> {
+    let year = start_year(input)?;
+    let mut operations = vec![];
+    if let Some(draft) = school_year(ctx, old, year)? {
+        let students = draft.rows().iter().map(|row| {
+            let chosen = input.students.iter().find(|s| s.id == row.student_id());
+            application::StudentTakeover {
+                student_id: row.student_id().into(),
+                selected: Some(chosen.is_some()),
+                grade: chosen.map(|s| s.grade),
+                ..Default::default()
+            }
+        });
+        let operation = application::CreateSchoolYear {
+            start_year: year,
+            source_year: draft.source_year(),
+            students: students.collect(),
+        };
+        operations.push(operation.into());
+    }
+    let weekday = |offer: &Offer| {
+        let mut days = old.input.days.iter();
+        let day =
+            days.find(|d| d.id == offer.day_id && Some(&d.period_id) == input.source.as_ref());
+        day.map(|d| d.weekday)
+    };
+    // Angebote an nicht gewählten Tagen entfallen; das Formular nennt vorher ihre Zahl.
+    let offers = old.input.offers.iter();
+    let offers = offers.filter(|o| weekday(o).is_some_and(|day| !input.days.contains(&day)));
+    let offers = offers.map(|offer| application::OfferTakeover {
+        source_offer_id: offer.id.clone(),
+        selected: Some(false),
+        ..Default::default()
+    });
+    let operation = application::CreatePeriod {
+        reference: "new:periode".into(),
+        name: input.name.clone(),
         start: input.start.clone(),
         end: input.end.clone(),
-        max_wishes: input.wishes,
-        scores: scores_for(input.wishes, scores),
-    }
-}
-
-/// Punktewerte an die Zahl der Wünsche anpassen: Jeder weitere Wunsch zählt halb so viel.
-/// Vorhandene Werte bleiben erhalten, auch wenn es mehr sind, als das Formular anbietet.
-fn scores_for(wishes: i64, known: &[Score]) -> Vec<Score> {
-    let wishes = usize::try_from(wishes).unwrap_or(0);
-    let wishes = wishes.min(known.len().max(20));
-    let two = Score("2".into()).rat();
-    let mut scores: Vec<_> = known.iter().take(wishes).cloned().collect();
-    while scores.len() < wishes {
-        let next = match scores.last().map(Score::try_rat) {
-            Some(Ok(last)) => Score::from_rat(&(last / two.clone())),
-            _ => Score("1".into()),
-        };
-        scores.push(next);
-    }
-    scores
-}
-
-fn check_period(ctx: &Context, data: &Dataset, period: &Period) -> Result<()> {
-    if let Some((field, message)) = model::period_field_issues(ctx, period)?.first() {
-        let field = match field {
-            PeriodField::Name => "name",
-            PeriodField::Start => "start",
-            PeriodField::End => "end",
-            PeriodField::WishLimit | PeriodField::Scores => "wishes",
-        };
-        return Err(field_error(field, message));
-    }
-    let mut others = data.periods.iter().filter(|p| p.id != period.id);
-    if let Some(other) = others.find(|p| p.start <= period.end && period.start <= p.end) {
-        let message = format!(
-            "Überschneidet sich mit „{}“ ({} bis {}).",
-            other.name, other.start, other.end
-        );
-        return Err(field_error("start", &message));
-    }
-    Ok(())
-}
-
-fn edit_period(ctx: &Context, old: &Dataset, id: &str, input: &PeriodInput) -> Result<Dataset> {
-    let mut data = old.clone();
-    let known = data.periods.iter_mut().find(|p| p.id == id);
-    let known = known.ok_or_else(|| missing("Periode"))?;
-    let next = period(input, id.into(), known.start_year, &known.scores);
-    check_period(ctx, old, &next)?;
-    // Das Schuljahr einer Periode steht fest. Bestand aus der CLI darf vom 1. Juli abweichen,
-    // solange der Beginn nicht auf die andere Seite wechselt.
-    let year = model::start_year_of(&next.start);
-    if let Some(year) = year
-        && year != known.start_year
-        && model::start_year_of(&known.start) != Some(year)
-    {
-        let message = format!(
-            "Mit diesem Beginn gehört die Periode zum Schuljahr {year}/{:02}. Das Schuljahr einer Periode lässt sich nicht ändern; legen Sie dafür eine neue Periode an.",
-            (year + 1) % 100
-        );
-        return Err(field_error("start", &message));
-    }
-    *known = next;
-    let removed: Vec<_> = old
-        .days
-        .iter()
-        .filter(|d| d.period_id == id && !input.days.contains(&d.weekday))
-        .map(|d| d.id.as_str())
-        .collect();
-    data.days.retain(|d| !removed.contains(&d.id.as_str()));
-    data.offers
-        .retain(|o| !removed.contains(&o.day_id.as_str()));
-    remove_restrictions(&mut data);
-    for weekday in &input.days {
-        if day_id(old, id, *weekday).is_err() {
-            data.days.push(Day {
-                id: application::new_id()?,
-                period_id: id.into(),
-                weekday: *weekday,
-            });
-        }
-    }
-    Ok(data)
-}
-
-fn edit_course(old: &Snapshot, input: &CourseInput) -> Result<Dataset> {
-    let mut data = old.input.clone();
-    let name = input.name.trim();
-    if name.is_empty() {
-        return Err(field_error("name", "Bitte einen Namen eingeben."));
-    }
-    let same = data
-        .courses
-        .iter()
-        .find(|c| input.id.as_ref() != Some(&c.id) && c.name.to_lowercase() == name.to_lowercase())
-        .map(|c| c.id.clone());
-    if let Some(id) = &input.id {
-        if same.is_some() {
-            return Err(field_error("name", "Diesen Kurs gibt es schon."));
-        }
-        let course = data.courses.iter_mut().find(|c| c.id == *id);
-        let course = course.ok_or_else(|| missing("Kurs"))?;
-        course.name = name.into();
-        course.leader = input.lead.trim().into();
-        return Ok(data);
-    }
-    let days: Vec<_> = input
-        .days
-        .iter()
-        .map(|day| day_id(&old.input, &input.period, *day))
-        .collect::<Result<_>>()?;
-    if days.is_empty() {
-        return Err(field_error("days", "Bitte mindestens einen Tag wählen."));
-    }
-    let course_id = match same {
-        // Aus einer anderen Periode bekannt: denselben Kurs hier ebenfalls anbieten.
-        Some(id) => {
-            let offered = data.offers.iter().filter(|o| o.course_id == id);
-            let here = |day: &String| {
-                let day = data.days.iter().find(|d| d.id == *day);
-                day.is_some_and(|d| d.period_id == input.period)
-            };
-            if offered.map(|o| &o.day_id).any(here) {
-                return Err(field_error("name", "Diesen Kurs gibt es schon."));
-            }
-            let course = data.courses.iter_mut().find(|c| c.id == id);
-            if let Some(course) = course
-                && !input.lead.trim().is_empty()
-            {
-                course.leader = input.lead.trim().into();
-            }
-            id
-        }
-        None => {
-            let id = application::new_id()?;
-            data.courses.push(Course {
-                id: id.clone(),
-                name: name.into(),
-                leader: input.lead.trim().into(),
-            });
-            id
-        }
+        start_year: Some(year),
+        source_period_id: input.source.clone(),
+        weekdays: Some(input.days.clone()),
+        max_wishes: Some(input.wishes),
+        scores: None,
+        offers: offers.collect(),
     };
-    for day in days {
-        let id = application::new_id()?;
-        if let Some(value) = input.cap {
-            data.restrictions.push(Restriction {
-                offer_id: id.clone(),
-                condition: Condition::MaxParticipants { value },
-            });
-        }
-        data.offers.push(Offer {
-            id,
-            day_id: day,
-            course_id: course_id.clone(),
-            variant: String::new(),
+    operations.push(operation.into());
+    Ok(operations)
+}
+
+fn update_period(id: &str, input: &PeriodInput) -> application::UpdatePeriod {
+    application::UpdatePeriod {
+        period_id: id.into(),
+        name: Some(input.name.clone()),
+        start: Some(input.start.clone()),
+        end: Some(input.end.clone()),
+        weekdays: Some(input.days.clone()),
+        max_wishes: Some(input.wishes),
+        scores: None,
+    }
+}
+
+/// Das Formular nennt immer alle Bedingungen, die es kennt. Fehlt eine davon, entfällt sie;
+/// alle übrigen bleiben unverändert.
+fn set_offer(old: &Dataset, input: &OfferInput) -> Result<application::SetOffer> {
+    let conditions = Conditions {
+        max_participants: input.cap,
+        grades: (!input.grades.is_empty()).then(|| input.grades.clone()),
+        genders: (!input.genders.is_empty()).then(|| input.genders.clone()),
+        attributes: (input.marks.iter())
+            .map(|mark| (mark.clone(), JsonValue::Bool(true)))
+            .collect(),
+    };
+    let Some(id) = &input.id else {
+        return Ok(application::SetOffer {
+            reference: Some("new:angebot".into()),
+            course_id: Some(input.course.clone()),
+            period_id: Some(input.period.clone()),
+            weekday: Some(input.day),
+            conditions,
+            ..Default::default()
         });
-    }
-    Ok(data)
-}
-
-fn edit_offer(old: &Snapshot, input: &OfferInput) -> Result<Dataset> {
-    let mut data = old.input.clone();
-    let id = match &input.id {
-        Some(id) if data.offers.iter().any(|o| o.id == *id) => id.clone(),
-        Some(_) => return Err(missing("Kursangebot")),
-        None => {
-            let id = application::new_id()?;
-            data.offers.push(Offer {
-                id: id.clone(),
-                day_id: day_id(&old.input, &input.period, input.day)?,
-                course_id: input.course.clone(),
-                variant: String::new(),
-            });
-            id
-        }
     };
-    let before: Vec<_> = data
-        .restrictions
-        .iter()
-        .filter(|r| r.offer_id == id)
-        .map(|r| r.condition.clone())
-        .collect();
-    let mut next = vec![];
-    next.extend(input.cap.map(|value| Condition::MaxParticipants { value }));
-    if !input.grades.is_empty() {
-        let mut value = input.grades.clone();
-        value.sort_unstable();
-        next.push(Condition::Grades { value });
-    }
-    if !input.genders.is_empty() {
-        let value = input.genders.clone();
-        next.push(Condition::Genders { value });
-    }
-    next.extend(input.marks.iter().map(|mark| Condition::Attribute {
-        attribute: mark.clone(),
-        value: JsonValue::Bool(true),
-    }));
-    // Bedingungen, die das Formular nicht kennt, bleiben unverändert.
-    let other = |c: &&Condition| matches!(c, Condition::Attribute { value, .. } if value.as_bool() != Some(true));
-    next.extend(before.iter().filter(other).cloned());
-    // Die gespeicherte Reihenfolge behalten, sonst veralten Ergebnisse ohne inhaltliche Änderung.
-    for condition in &mut next {
-        if let Some(known) = before.iter().find(|c| same_condition(c, condition)) {
-            condition.clone_from(known);
+    let (mut remove_conditions, mut remove_attribute_conditions) = (vec![], vec![]);
+    for restriction in old.restrictions.iter().filter(|r| r.offer_id == *id) {
+        match &restriction.condition {
+            Condition::MaxParticipants { .. } if conditions.max_participants.is_none() => {
+                remove_conditions.push(ConditionKind::MaxParticipants);
+            }
+            Condition::Grades { .. } if conditions.grades.is_none() => {
+                remove_conditions.push(ConditionKind::Grades);
+            }
+            Condition::Genders { .. } if conditions.genders.is_none() => {
+                remove_conditions.push(ConditionKind::Genders);
+            }
+            Condition::Attribute { attribute, value } => {
+                let (known, wanted) = (
+                    value.as_bool() == Some(true),
+                    input.marks.contains(attribute),
+                );
+                if known && !wanted {
+                    remove_attribute_conditions.push(attribute.clone());
+                } else if !known && wanted {
+                    // Das Formular darf eine Bedingung, die es nur anzeigt, nicht ersetzen.
+                    let message = format!("Angebot {id}: mehrfache Teilnahmebedingung");
+                    return Err(Error::new("invalid", &message).into());
+                }
+            }
+            _ => {}
         }
     }
-    let same = before.len() == next.len() && next.iter().all(|c| before.contains(c));
-    if !same {
-        data.restrictions.retain(|r| r.offer_id != id);
-        data.restrictions
-            .extend(next.into_iter().map(|condition| Restriction {
-                offer_id: id.clone(),
-                condition,
-            }));
-    }
-    Ok(data)
-}
-
-/// Klassen und Geschlechter sind Mengen; ihre Reihenfolge hat keine Bedeutung.
-fn same_condition(a: &Condition, b: &Condition) -> bool {
-    fn set<T: Ord>(values: &[T]) -> BTreeSet<&T> {
-        values.iter().collect()
-    }
-    match (a, b) {
-        (Condition::Grades { value: a }, Condition::Grades { value: b }) => set(a) == set(b),
-        (Condition::Genders { value: a }, Condition::Genders { value: b }) => set(a) == set(b),
-        _ => a == b,
-    }
-}
-
-/// Bedingungen entfernter Angebote gehören nicht mehr zum Bestand.
-fn remove_restrictions(data: &mut Dataset) {
-    let offers: std::collections::HashSet<_> = data.offers.iter().map(|o| o.id.as_str()).collect();
-    data.restrictions
-        .retain(|r| offers.contains(r.offer_id.as_str()));
+    Ok(application::SetOffer {
+        offer_id: Some(id.clone()),
+        conditions,
+        remove_conditions,
+        remove_attribute_conditions,
+        ..Default::default()
+    })
 }

@@ -69,13 +69,6 @@ impl SchoolYearDraft {
     pub fn rows_mut(&mut self) -> &mut [SchoolYearRow] {
         &mut self.rows
     }
-    /// The snapshot as it would look with this school year, as a base for its first period.
-    pub fn preview(&self) -> Snapshot {
-        Snapshot {
-            input: self.dataset(),
-            ..Snapshot::clone(&self.expected)
-        }
-    }
     pub(super) fn dataset(&self) -> Dataset {
         let mut input = self.expected.input.clone();
         input.school_years.push(SchoolYear {
@@ -273,21 +266,6 @@ impl Service {
     }
     pub fn prepare_school_year(&self, ctx: &Context, draft: &SchoolYearDraft) -> Result<Review> {
         self.prepare_change(ctx, &draft.expected, draft.dataset())
-    }
-    /// Create a school year and its first period in one atomic change. The period must have
-    /// been drafted from [`SchoolYearDraft::preview`] of the same, unmodified draft.
-    pub fn prepare_school_year_with_period(
-        &self,
-        ctx: &Context,
-        year: &SchoolYearDraft,
-        period: &PeriodDraft,
-    ) -> Result<Review> {
-        if *period.expected != year.preview() {
-            return Err(
-                Error::new("invalid", "Periode und Schuljahr passen nicht zusammen.").into(),
-            );
-        }
-        self.prepare_change(ctx, &year.expected, period_dataset(ctx, period)?)
     }
     pub fn draft_period(
         &self,

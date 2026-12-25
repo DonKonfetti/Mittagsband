@@ -1,14 +1,11 @@
 //! Adapter zwischen Oberfläche und Anwendungskern. Alle Regeln prüft der Kern.
-use crate::{demo, logging, view};
+use crate::{demo, logging, planning::form_error, view};
 use anyhow::Result;
 use mittagsband_core::{
-    application::{self, Current, Error, Review, Service},
+    application::{self, AttributeChanges, Current, Error, Operation, Service},
     context::Context,
-    domain::JsonValue,
-    model::{
-        Condition, Dataset, Participation, Student, StudentStatus, StudentYear, Wish,
-        normalize_home_group,
-    },
+    domain::Attributes,
+    model::{Dataset, Student, StudentStatus, StudentYear},
     optimization::{Backend, Highs},
     store::Snapshot,
 };
@@ -263,81 +260,8 @@ impl App {
     }
 
     pub fn save_student(&self, input: StudentInput, confirmed: bool) -> Result<Reply> {
-        self.change(Ask::unless(confirmed, Ask::OnLoss), |ctx, old| {
-            let mut data = old.input.clone();
-            let start_year = data
-                .periods
-                .iter()
-                .find(|p| p.id == input.period)
-                .ok_or_else(|| Error::new("not_found", "Periode nicht gefunden."))?
-                .start_year;
-            let id = match &input.id {
-                Some(id) => id.clone(),
-                None => application::new_id()?,
-            };
-            let known = data.students.iter().position(|s| s.id == id);
-            if input.id.is_some() && known.is_none() {
-                return Err(Error::new("not_found", "Schüler nicht gefunden.").into());
-            }
-            let index = known.unwrap_or_else(|| {
-                data.students.push(Student {
-                    id: id.clone(),
-                    first_name: String::new(),
-                    last_name: String::new(),
-                    gender: String::new(),
-                    attributes: BTreeMap::new(),
-                });
-                data.students.len() - 1
-            });
-            let student = &mut data.students[index];
-            student.first_name = input.first.trim().into();
-            student.last_name = input.last.trim().into();
-            student.gender.clone_from(&input.gender);
-            let position = data
-                .student_years
-                .iter()
-                .position(|y| y.student_id == id && y.start_year == start_year)
-                .unwrap_or_else(|| {
-                    data.student_years.push(StudentYear {
-                        start_year,
-                        student_id: id.clone(),
-                        grade: input.grade,
-                        home_group: String::new(),
-                        status: input.status,
-                        attributes: BTreeMap::new(),
-                    });
-                    data.student_years.len() - 1
-                });
-            let participation = Participation {
-                period_id: input.period.clone(),
-                student_id: id,
-            };
-            let present = data.participations.contains(&participation);
-            let year = &mut data.student_years[position];
-            // Auch eine Eingabe, die sich nur im Leerraum unterscheidet, galt der Stammgruppe.
-            let regrouped = year.home_group != input.group;
-            year.grade = input.grade;
-            year.status = input.status;
-            // Ein verlangtes Nein nachzutragen, ließe Verteilungen veralten. Wer nur die
-            // Stammgruppe wechselt, rechnet damit nicht.
-            let only_regrouped = regrouped
-                && present == input.participates
-                && old.input.students.contains(&data.students[index])
-                && old.input.student_years.contains(year)
-                && (input.marks.as_ref())
-                    .is_some_and(|marks| has_marks(old, start_year, &year.student_id, marks));
-            year.home_group = normalize_home_group(&input.group);
-            if let Some(marks) = &input.marks
-                && !only_regrouped
-            {
-                set_marks(old, &data.students[index].attributes, year, marks);
-            }
-            if input.participates && !present {
-                data.participations.push(participation);
-            } else if !input.participates && present {
-                data.participations.retain(|p| *p != participation);
-            }
-            self.service.prepare_change(ctx, old, data)
+        self.operate(Ask::unless(confirmed, Ask::OnLoss), |_, old| {
+            student_operations(&old.input, &input)
         })
     }
 
@@ -348,9 +272,13 @@ impl App {
         included: bool,
         confirmed: bool,
     ) -> Result<Reply> {
-        self.change(Ask::unless(confirmed, Ask::OnLoss), |ctx, old| {
-            self.service
-                .prepare_participation(ctx, old, period, student, included)
+        self.operate(Ask::unless(confirmed, Ask::OnLoss), |_, _| {
+            let operation = application::SetParticipation {
+                student_id: student.into(),
+                period_id: period.into(),
+                participates: included,
+            };
+            Ok(vec![operation.into()])
         })
     }
 
@@ -362,19 +290,14 @@ impl App {
         offers: Vec<String>,
     ) -> Result<Reply> {
         // Der Benutzer ändert den Wunsch selbst, daher keine Rückfrage zum alten Wunsch.
-        self.change(Ask::Never, |ctx, old| {
-            let day = day_id(&old.input, period, weekday)?;
-            let wishes = offers
-                .into_iter()
-                .zip(1..)
-                .map(|(offer_id, priority)| Wish {
-                    student_id: student.into(),
-                    day_id: day.clone(),
-                    priority,
-                    offer_id,
-                })
-                .collect();
-            self.service.prepare_wishes(ctx, old, student, &day, wishes)
+        self.operate(Ask::Never, |_, _| {
+            let operation = application::SetWishes {
+                student_id: student.into(),
+                period_id: period.into(),
+                weekday,
+                offer_ids: offers,
+            };
+            Ok(vec![operation.into()])
         })
     }
 
@@ -470,23 +393,26 @@ impl App {
         matches!(self.writing.try_lock(), Err(TryLockError::WouldBlock))
     }
 
-    pub fn change(
+    /// Operationen des Kerns zum jetzigen Stand prüfen und nach Bedarf erst nachfragen.
+    pub fn operate(
         &self,
         ask: Ask,
-        prepare: impl FnOnce(&Context, &Arc<Snapshot>) -> Result<Review>,
+        operations: impl FnOnce(&Context, &Arc<Snapshot>) -> Result<Vec<Operation>>,
     ) -> Result<Reply> {
         let ctx = Context::background().with_timeout(Duration::from_secs(20));
         let _writing = lock(&self.writing);
         let snapshot = self.current()?;
-        let review = prepare(&ctx, &snapshot)?;
+        let review = operations(&ctx, &snapshot)
+            .and_then(|list| self.service.prepare_operations(&ctx, &snapshot, &list))
+            .map_err(form_error)?
+            .into_review();
         let effects = review.effects();
         let losses = Losses {
             wishes: effects.removed_wishes.len(),
             offers: effects.deleted_offers.len(),
             allocations: effects.removed_allocations.len(),
             students: effects.deleted_students.len(),
-            courses: (snapshot.input.courses.len())
-                .saturating_sub(review.snapshot().input.courses.len()),
+            courses: effects.deleted_courses.len(),
             means: effects.removed_period_results.len(),
             stale: effects.stale_periods.clone(),
         };
@@ -540,62 +466,98 @@ impl App {
     }
 }
 
-/// Hat der Schüler in diesem Schuljahr schon genau diese Merkmale?
-fn has_marks(old: &Snapshot, start_year: i16, student: &str, marks: &[String]) -> bool {
-    let view = view::build(old);
-    let year = view.years.get(&start_year).and_then(|y| y.get(student));
-    year.is_some_and(|y| {
-        y.marks.iter().collect::<BTreeSet<_>>() == marks.iter().collect::<BTreeSet<_>>()
-    })
-}
-
-/// Ja/Nein-Merkmale setzen. Dauerhafte Merkmale bleiben unberührt; Abweichungen gelten für
-/// dieses Schuljahr. Andere Werte wie Zahlen oder Texte werden nie ersetzt.
-fn set_marks(
-    old: &Snapshot,
-    permanent: &BTreeMap<String, JsonValue>,
-    year: &mut StudentYear,
-    wanted: &[String],
-) {
-    // Für den Kern ist ein fehlender Wert kein Nein. Verlangt ein Kurs Nein, muss es dastehen.
-    let needs_no = |mark: &String| {
-        old.input.restrictions.iter().any(|r| {
-            matches!(&r.condition, Condition::Attribute { attribute, value }
-                if attribute == mark && value.as_bool() == Some(false))
-        })
+/// Das Formular nennt immer alle Angaben eines Schülers in einem Schuljahr und seine Teilnahme an
+/// einer Periode.
+fn student_operations(old: &Dataset, input: &StudentInput) -> Result<Vec<Operation>> {
+    let period = old.periods.iter().find(|p| p.id == input.period);
+    let start_year = period
+        .ok_or_else(|| Error::new("not_found", "Periode nicht gefunden."))?
+        .start_year;
+    let student = old
+        .students
+        .iter()
+        .find(|s| Some(&s.id) == input.id.as_ref());
+    let year = student.and_then(|s| {
+        let mut years = old.student_years.iter();
+        years.find(|y| y.student_id == s.id && y.start_year == start_year)
+    });
+    let changes = match (&input.marks, student.zip(year)) {
+        (None, _) => AttributeChanges::default(),
+        (Some(marks), Some((student, year)))
+            if only_regrouped(old, input, marks, student, year) =>
+        {
+            AttributeChanges::default()
+        }
+        (Some(marks), _) => {
+            let none = Attributes::new();
+            let permanent = student.map_or(&none, |s| &s.attributes);
+            application::mark_changes(old, permanent, year.map_or(&none, |y| &y.attributes), marks)
+        }
     };
-    let mut marks = view::build(old).marks;
-    marks.extend(wanted.iter().cloned());
-    for mark in marks {
-        let resolve = |year: &StudentYear| {
-            let value = year.attributes.get(&mark).or_else(|| permanent.get(&mark));
-            value.map(|v| v.as_bool())
-        };
-        let current = resolve(year);
-        if current == Some(None) {
-            continue;
-        }
-        if wanted.contains(&mark) {
-            if current != Some(Some(true)) {
-                year.attributes.insert(mark, JsonValue::Bool(true));
+    let (first_name, last_name) = (input.first.clone(), input.last.clone());
+    let gender = input.gender.clone();
+    let (id, student): (_, Operation) = match &input.id {
+        Some(id) => (
+            id.clone(),
+            application::UpdateStudent {
+                student_id: id.clone(),
+                first_name: Some(first_name),
+                last_name: Some(last_name),
+                gender: Some(gender),
+                ..Default::default()
             }
-            continue;
-        }
-        if current == Some(Some(true)) {
-            year.attributes.remove(&mark);
-        }
-        let left = resolve(year);
-        if left == Some(Some(true)) || left.is_none() && needs_no(&mark) {
-            year.attributes.insert(mark, JsonValue::Bool(false));
-        }
-    }
+            .into(),
+        ),
+        None => (
+            "new:schüler".into(),
+            application::CreateStudent {
+                reference: "new:schüler".into(),
+                first_name,
+                last_name,
+                gender,
+                ..Default::default()
+            }
+            .into(),
+        ),
+    };
+    let year = application::SetStudentYear {
+        student_id: id.clone(),
+        start_year,
+        grade: Some(input.grade),
+        home_group: Some(input.group.clone()),
+        status: Some(input.status),
+        set_attributes: changes.set,
+        remove_attributes: changes.remove,
+    };
+    let participation = application::SetParticipation {
+        student_id: id,
+        period_id: input.period.clone(),
+        participates: input.participates,
+    };
+    Ok(vec![student, year.into(), participation.into()])
 }
 
-pub fn day_id(data: &Dataset, period: &str, weekday: i64) -> Result<String> {
-    let mut days = data.days.iter();
-    Ok(days
-        .find(|d| d.period_id == period && d.weekday == weekday)
-        .ok_or_else(|| Error::new("not_found", "Veranstaltungstag nicht gefunden."))?
-        .id
-        .clone())
+/// Ein verlangtes Nein nachzutragen, ließe Verteilungen veralten. Wer nur die Stammgruppe
+/// wechselt, rechnet damit nicht.
+fn only_regrouped(
+    old: &Dataset,
+    input: &StudentInput,
+    marks: &[String],
+    student: &Student,
+    year: &StudentYear,
+) -> bool {
+    let present = (old.participations.iter())
+        .any(|p| p.period_id == input.period && p.student_id == student.id);
+    let known = application::known_marks(old);
+    let known = known
+        .iter()
+        .filter(|m| application::has_mark(student, year, m));
+    // Auch eine Eingabe, die sich nur im Leerraum unterscheidet, galt der Stammgruppe.
+    year.home_group != input.group
+        && present == input.participates
+        && student.first_name == input.first.trim()
+        && student.last_name == input.last.trim()
+        && student.gender == input.gender
+        && (year.grade, year.status) == (input.grade, input.status)
+        && known.collect::<BTreeSet<_>>() == marks.iter().collect::<BTreeSet<_>>()
 }

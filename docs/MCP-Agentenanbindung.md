@@ -414,7 +414,7 @@ M2 ist allein schon nützlich und kann keine Daten verändern. Personenbezogene 
 
 ### Prüfungen
 
-- Unit-Tests je Operation mit Fehler- und Grenzfällen; Vergleich mit den bisherigen Desktop-Ergebnissen. Für M1 am 25.12.2026 geschehen: 9.800 zufällige Bedienschritte auf dem alten und neuen Stand ergaben immer dieselben Daten. Abweichend waren nur Meldungen zu Eingaben, die die Oberfläche nicht zulässt.
+- Unit-Tests je Operation mit Fehler- und Grenzfällen; Vergleich mit den bisherigen Desktop-Ergebnissen. Für M1 am 25.12.2026 geschehen: Je Durchgang mindestens 5.000 zufällige Bedienschritte auf dem alten und neuen Stand ergaben immer dieselben Daten. Abweichend waren nur Meldungen zu Eingaben, die die Oberfläche nicht zulässt.
 - Protokolltests gegen den echten Prozess mit beiden MCP-Fassungen: nur gültige Nachrichten auf `stdout`, Abbruch, Verbindungsende, veraltete und doppelt verwendete Pläne, gleichzeitige Änderung durch die CLI.
 - Datenschutztest: eindeutige Testnamen anlegen und `stderr`, Betriebsprotokoll, Übersicht, Analyse und Statistik danach durchsuchen.
 - Zustimmungstest: kein Datenverlust über `apply_plan`; ohne Sicherung kein Datenverlust.

@@ -501,7 +501,7 @@ impl App {
             return Ok(Reply::Confirm(losses));
         }
         let result = self.service.commit(&ctx, &review);
-        let next = self.outcome(result, |s| s.input == review.snapshot().input)?;
+        let next = self.outcome(result, |s| s.same_records(review.snapshot()))?;
         Ok(Reply::Saved(Box::new(self.replace(next))))
     }
 

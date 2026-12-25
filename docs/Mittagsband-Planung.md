@@ -149,7 +149,7 @@ Das eingebaute HiGHS prüft Zeitlimit und Abbruch nur zwischen seinen Rechenschr
 
 ### Veraltung
 
-Ändert sich etwas, wovon ein Ergebnis abhängt, wird es veraltet: Teilnehmer, Tage, Angebote, Bedingungen, Wünsche, Scores, berechtigungsrelevante Schülerdaten oder die Historie aus früheren Perioden. Ergebnisse von Schülern, die in einer früheren Periode keinen Wunsch hatten, gehören nicht dazu. Das setzt sich auf spätere Perioden fort. Reine Anzeigedaten wie Namen oder Stammgruppen und ein erneuter Import derselben Daten ändern nichts. Veraltete Ergebnisse bleiben sichtbar und gekennzeichnet, zählen aber nicht zur Historie; ihre Zahl der Schüler ohne gültige Wünsche ist nicht mehr verfügbar, weil der damalige Wunschstand nicht gespeichert wird.
+Ändert sich etwas, wovon ein Ergebnis abhängt, wird es veraltet: Teilnehmer, Tage, Angebote, Bedingungen, Wünsche, Scores, berechtigungsrelevante Schülerdaten oder die Historie aus früheren Perioden. Klassenstufe und Attribute zählen nur, wenn eine Bedingung der Periode sie nennt. Ergebnisse von Schülern, die in einer früheren Periode keinen Wunsch hatten, gehören nicht dazu. Das setzt sich auf spätere Perioden fort. Ist ein Ergebnis schon veraltet, wirken weitere Änderungen daran nicht auf spätere gültige. Reine Anzeigedaten wie Namen oder Stammgruppen und ein erneuter Import derselben Daten ändern nichts. Veraltete Ergebnisse bleiben sichtbar und gekennzeichnet, zählen aber nicht zur Historie; ihre Zahl der Schüler ohne gültige Wünsche ist nicht mehr verfügbar, weil der damalige Wunschstand nicht gespeichert wird.
 
 ### Löschen und Ändern
 
@@ -163,6 +163,6 @@ Bevor Datensätze entfallen, werden die Folgen angezeigt und bestätigt; gespeic
 | Periode löschen | Teilnehmerliste, Tage, Angebote, Wünsche und Ergebnisse entfallen; Schüler, Kurse und Schuljahr bleiben. |
 | Schuljahr löschen | Schuljahresdaten und alle Perioden entfallen; andere Schuljahre und Kurse bleiben. |
 
-Wer einen Tag entfernt, muss seine Angebote zugleich verschieben oder löschen; nur mit der ganzen Periode entfallen sie von selbst. Ein Tag gehört fest zu seiner Periode. Ein Angebot lässt sich nur innerhalb seiner Periode verschieben; für eine andere Periode braucht es ein neues Angebot mit eigener ID.
+Wer einen Tag entfernt, muss seine Angebote zugleich verschieben oder löschen; nur mit der ganzen Periode entfallen sie von selbst. Ein Tag gehört fest zu seiner Periode. Ein Angebot lässt sich nur innerhalb seiner Periode verschieben; für eine andere Periode braucht es ein neues Angebot mit eigener ID. Auch sein Kurs steht fest, sonst gälten die Wünsche ohne Hinweis für den neuen Kurs.
 
 Verbleibende Wünsche rücken auf. Schüler, auf die danach weder Schuljahresdaten noch ein Laufnachweis verweisen, löscht die Oberfläche mit und nennt ihre Zahl; das gilt auch, wenn eine neue Verteilung den letzten Laufnachweis ersetzt. Die CLI behält sie.

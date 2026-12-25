@@ -2,7 +2,7 @@ use super::Snapshot;
 use crate::{
     context::Context,
     domain::{Allocation, Attributes, JsonValue, PeriodResult},
-    model::{self, Dataset, Wish},
+    model::{self, Condition, Dataset, Wish},
     validation::{RejectedWish, WishRules},
 };
 use anyhow::{Context as _, Result, bail};
@@ -302,6 +302,20 @@ pub(super) fn prepare(
         .filter(|d| !input.days.iter().any(|n| n.id == d.id))
         .map(|d| d.id.clone())
         .collect();
+    // Otherwise the wishes for the former course would silently count for the new one.
+    let previous_offers = index(&previous.offers, |o| o.id.as_str());
+    for offer in &input.offers {
+        ctx.check()?;
+        if previous_offers
+            .get(offer.id.as_str())
+            .is_some_and(|before| before.course_id != offer.course_id)
+        {
+            bail!(
+                "Angebot {} hat einen festen Kurs; für einen anderen Kurs ist ein neues Angebot nötig",
+                offer.id
+            )
+        }
+    }
     // Offers on a removed day must be explicitly reassigned or removed.
     if input.offers.iter().any(|o| {
         removed_days.contains(&o.day_id)
@@ -582,6 +596,17 @@ fn signature(input: &Dataset, id: &str) -> Result<String> {
         period.max_wishes,
         &period.scores,
     ))?];
+    let restrictions: Vec<_> = (input.restrictions.iter())
+        .filter(|r| offers.contains(r.offer_id.as_str()))
+        .collect();
+    // Only what a condition of this period names can change its result.
+    let uses_grade = (restrictions.iter()).any(|r| matches!(r.condition, Condition::Grades { .. }));
+    let used_attributes: HashSet<_> = (restrictions.iter())
+        .filter_map(|r| match &r.condition {
+            Condition::Attribute { attribute, .. } => Some(attribute.as_str()),
+            _ => None,
+        })
+        .collect();
     let students = index(&input.students, |s| s.id.as_str());
     let years = index(&input.student_years, |y| {
         (y.start_year, y.student_id.as_str())
@@ -595,11 +620,12 @@ fn signature(input: &Dataset, id: &str) -> Result<String> {
             .context("Schuljahresdaten fehlen")?;
         let mut attributes = student.attributes.clone();
         attributes.extend(year.attributes.clone());
+        attributes.retain(|name, _| used_attributes.contains(name.as_str()));
         parts.push(serde_json::to_string(&(
             "student",
             &student.id,
             &student.gender,
-            year.grade,
+            uses_grade.then_some(year.grade),
             attributes,
         ))?);
     }
@@ -618,11 +644,7 @@ fn signature(input: &Dataset, id: &str) -> Result<String> {
             &offer.course_id,
         ))?);
     }
-    for restriction in input
-        .restrictions
-        .iter()
-        .filter(|r| offers.contains(r.offer_id.as_str()))
-    {
+    for restriction in restrictions {
         parts.push(serde_json::to_string(&("restriction", restriction))?);
     }
     for wish in input
@@ -665,8 +687,9 @@ pub(super) fn invalidate(
             let mut affected = HashSet::new();
             for snapshot in [old, &*next] {
                 let wished = students_with_wish(&snapshot.input, &period.id);
+                // Stale results are no history, so no valid later run depends on them.
                 affected.extend(
-                    (snapshot.period_results.iter())
+                    (snapshot.valid_results())
                         .filter(|r| r.period_id == period.id)
                         .map(|r| r.student_id.as_str())
                         .filter(|id| wished.contains(id)),

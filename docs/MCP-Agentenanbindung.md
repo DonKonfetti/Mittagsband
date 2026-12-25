@@ -1,6 +1,6 @@
 # Steuerung durch KI-Agenten über MCP – Konzept
 
-**Status:** Konzept vom 23.12.2026, noch nicht umgesetzt. Bestätigt sind nur die Punkte unter [Entscheidungen](#entscheidungen); alles andere ist ein Vorschlag. Der Abgleich mit dem Code gilt für den Stand nach der Umstellung auf Schema 1; die Importregeln entsprechen der Entscheidung vom 24.12.2026. Den Arbeitsstand führen die [Aufgabenpakete](Aufgabenpakete.md#offen--mcp-server-über-stdio).
+**Status:** Konzept vom 23.12.2026, am 25.12.2026 vom Benutzer freigegeben, noch nicht umgesetzt. Die Einzelheiten dürfen sich bei der Umsetzung ändern, die Punkte unter [Entscheidungen](#entscheidungen) nur mit seiner Zustimmung. Der Abgleich mit dem Code gilt für den Stand mit Stammgruppen und eingebautem HiGHS. Den Arbeitsstand führen die [Aufgabenpakete](Aufgabenpakete.md#offen--mcp-server-über-stdio).
 
 ## Ziel
 
@@ -10,19 +10,21 @@ Der größte Nutzen liegt bei Eingaben, für die es kein Formular und keinen Imp
 
 ## Entscheidungen
 
-Vom Benutzer am 23.12.2026 bestätigt, die Reihenfolge am 24.12.2026 angepasst:
+Vom Benutzer am 23.12.2026 bestätigt, die Reihenfolge am 24. und 25.12.2026 angepasst, Aufbau und Erprobung am 25.12.2026 ergänzt:
 
 | Frage | Entscheidung |
 | --- | --- |
 | Schülernamen | Der Server gibt **echte Namen** aus. Einen Pseudonym-Modus gibt es nicht. Vor dem Einsatz mit echten Daten klärt die Schule die Zulässigkeit, siehe [Datenschutz](#datenschutz). |
 | Datenverlust | Es genügt die **Freigabe im Agentenprogramm**. Die Verlustzahlen stehen in der Anfrage, vorher entsteht immer eine Sicherung. |
 | Programme zuerst | **Claude Code, Codex mit ChatGPT-Desktop, Claude Desktop.** Google Antigravity folgt später. |
-| Reihenfolge | Umsetzung **nach dem Tauri-Paket T4**. Auf die Lizenzklärung in **T5 warten nur M5 und M6**, weil erst sie fertige Programme weitergeben. Zum Stand siehe [Umsetzung](#umsetzung-in-paketen). |
+| Reihenfolge | M1 beginnt nach dem Gesamtreview des Datenmodells. Die **manuelle Abnahme der Oberfläche (T4) folgt nach M1**, weil M1 deren Code ändert. Auf die Lizenzklärung in **T5 warten nur M5 und M6**, weil erst sie fertige Programme weitergeben. |
+| Aufbau | Der Server ist eine **eigene Anwendung** `mittagsband-mcp` neben CLI und Oberfläche. Benutzer erhalten **alle drei Programme zusammen**. Die Einrichtung in den Agenten liegt im Kern; CLI und Oberfläche bieten sie an. |
+| Erprobung | M2 bis M4 werden mit **Claude Code und Codex** erprobt, **Claude Desktop und ChatGPT-Desktop erst in M5**. |
 
 ## Empfehlung in Kürze
 
-1. **Lokaler stdio-Server** als Unterbefehl `mittagsband mcp`, ohne Netzwerkport. Adapter in einem eigenen Crate `mittagsband-mcp`, Fachlogik im Kern.
-2. **20 Werkzeuge nach Aufgaben**, nicht eines je Tabelle. Die Datenpflege läuft über eine Liste fachlicher Operationen in einem gemeinsamen Plan.
+1. **Lokaler stdio-Server** als eigene Anwendung `mittagsband-mcp`, ohne Netzwerkport. Das gleichnamige Crate enthält nur den Adapter, die Fachlogik liegt im Kern.
+2. **19 Werkzeuge nach Aufgaben**, nicht eines je Tabelle. Die Datenpflege läuft über eine Liste fachlicher Operationen in einem gemeinsamen Plan.
 3. **Erst planen, dann übernehmen.** `prepare_…` zeigt die Folgen und speichert nichts. Übernommen wird genau dieser Plan. Für Datenverluste gibt es eigene Werkzeuge, damit eine Dauerfreigabe für andere Änderungen sie nicht einschließt.
 4. **Das Datenmodell beschreibt der Server selbst:** kurze Anweisungen, präzise Schemas und ein abrufbares Handbuch.
 5. **Verteilungen laufen im Hintergrund,** weil Codex Aufrufe standardmäßig nach 60 Sekunden abbricht.
@@ -60,7 +62,7 @@ Namen und Felder sind englisch, Beschreibungen und Meldungen deutsch. Die Client
 
 | Werkzeug | Inhalt |
 | --- | --- |
-| `get_overview` | Einstieg: Datenordner, Revision, Schuljahre, Perioden mit Anzahlen und Ergebnisstand, HiGHS, Einstellungen, fehlende Schritte |
+| `get_overview` | Einstieg: Datenordner, Revision, Schuljahre, Perioden mit Anzahlen und Ergebnisstand, Einstellungen, fehlende Schritte |
 | `get_guide` | Handbuch nach Thema, siehe [Datenmodell beschreiben](#datenmodell-beschreiben) |
 | `find_students` | Schüler einer Periode oder eines Schuljahres nach Name, Klasse, Stammgruppe, Status, Merkmal oder fehlenden Wünschen; seitenweise |
 | `list_courses` | Kurse einer Periode als Matrix aus Kurs und Tag mit Bedingungen, Plätzen und Zahl der Wünsche; auf Wunsch auch derzeit nicht angebotene Kurse |
@@ -88,7 +90,7 @@ Namen und Felder sind englisch, Beschreibungen und Meldungen deutsch. Die Client
 | `replace_allocation` | Wie `start_allocation`, ersetzt aber ein gespeichertes Ergebnis; verlangt die Zahl der bisherigen Zuteilungen und der dabei gelöschten Schüler |
 | `get_job` | Zustand abfragen, wartet auf Wunsch bis zu 25 Sekunden |
 | `cancel_job` | Abbrechen; das bisherige Ergebnis bleibt |
-| `export_file` | Sicherung, Planungsdaten, Kurs- oder Schülerlisten, auch je Stammgruppe, lokal schreiben; überschreibt nichts. Der Export der CLI schützt nur Datenbanken, Einstellungen und Protokolle. |
+| `export_file` | Sicherung, Planungsdaten, Kurs- oder Schülerlisten, auch je Stammgruppe, lokal schreiben; überschreibt nichts. Listen als [CSV](#listen-als-csv). Der Export der CLI schützt nur Datenbanken, Einstellungen und Protokolle. |
 
 ### Operationen in `prepare_changes`
 
@@ -112,6 +114,7 @@ Namen und Felder sind englisch, Beschreibungen und Meldungen deutsch. Die Client
 - `base_revision` ist Pflicht. Ist der Stand veraltet, kommt `conflict` mit der aktuellen Revision.
 - Neue Datensätze erhalten eine vorläufige Kennung wie `"new:basketball"`. Nur spätere Operationen desselben Plans dürfen darauf verweisen; doppelte und unbekannte Kennungen sind Fehler. Die Übernahme liefert die endgültigen Kennungen und die neue Revision.
 - Ein fehlendes Feld bleibt unverändert. Merkmale werden mit `set_attributes` und `remove_attributes` geändert, weil `null` ein gültiger Merkmalswert ist.
+- Der Kurs eines vorhandenen Angebots ist unveränderlich; für einen anderen Kurs braucht es ein neues Angebot.
 - `set_offer` ersetzt nur genannte Bedingungsarten; `remove_conditions` entfernt einzelne. Alle übrigen bleiben erhalten und stehen in der Antwort.
 - Eine geänderte Wunschliste ist kein Datenverlust, eine **geleerte** schon. Ebenso Wünsche, die als Nebenfolge wegfallen, etwa durch eine neue Klassenbeschränkung. Unzulässige neue Wünsche sind immer ein Fehler.
 - Entfernt `update_period` einen Tag, entfallen dessen Angebote mit ihren Wünschen, wenn derselbe Plan sie nicht vorher verschiebt. Das ist Datenverlust.
@@ -165,6 +168,10 @@ Der Aufruf wiederholt die Zusammenfassung, damit sie in der Freigabeanfrage lesb
 Am 24.12.2026 entschieden und im Kern umgesetzt: Fehlen bei einem vorhandenen Datensatz `attributes`, `home_group`, `leader` oder `variant`, bleiben die gespeicherten Werte erhalten. Eine unvollständige Datei, wie sie ein Agent leicht schreibt, löscht sie also nicht mehr. Werte entfallen nur durch ausdrücklich leere Felder oder wenn angegebene Attribute den bisherigen Satz ersetzen und einzelne nicht nennen. Die genauen Regeln stehen in der [Planung](Mittagsband-Planung.md#wünsche).
 
 Der Kern nennt entfallende Werte in `Effects::removed_values`; die CLI verlangt dafür eine Bestätigung. `prepare_import` zählt sie deshalb als Datenverlust; gespeichert wird ein solcher Plan nur über `apply_destructive_plan`.
+
+### Listen als CSV
+
+Kurs-, Schüler- und Stammgruppenlisten entstehen als CSV mit Semikolon und UTF-8 samt BOM, damit Excel sie mit deutschen Einstellungen richtig öffnet. Beginnt ein Text mit `=`, `+`, `-` oder `@`, wird er so geschrieben, dass eine Tabellenkalkulation ihn nicht als Formel ausführt. Sicherung und Planungsdaten bleiben JSON.
 
 ### Warum diese Granularität
 
@@ -289,21 +296,23 @@ Der Server gibt nach der bestätigten Entscheidung echte Namen aus. Er hält die
 - Übersicht, Analyse und Statistik kommen ohne Namen aus. Engpässe nennen zuerst Anzahlen und Klassen.
 - `export_file` schreibt vollständige Listen lokal und gibt nur Pfad und Umfang zurück.
 - Diagnosen und Betriebsprotokoll enthalten keine Schülerdaten, auch keine Meldungstexte, Eingaben, Kennungen oder Pfade. Das ist zu testen, weil einzelne Kernmeldungen Namen nennen.
-- `mittagsband mcp install` und die Anleitung weisen vor dem Einrichten auf die Übertragung hin.
+- Die Einrichtung in CLI und Oberfläche sowie die Anleitung weisen vor dem Einrichten auf die Übertragung hin.
 
 ## Technik
 
 ### Server
 
 - Rust-SDK [`rmcp`](https://github.com/modelcontextprotocol/rust-sdk), Version 3.17.0, Apache-2.0. Es unterstützt MCP `2026-07-28` und ältere Fassungen. Das ist nötig: `2026-07-28` hat den Verbindungsaufbau mit `initialize` abgeschafft, und nicht jeder Client ist umgestellt.
+- Eigene Anwendung mit eigenem Crate: `rmcp` und seine Abhängigkeiten gelangen weder in die CLI noch in die Oberfläche. Einzige Option ist zunächst `--data-dir`; ohne sie gilt wie bei CLI und Oberfläche `~/.mittagsband`.
 - `stdout` gehört allein dem Protokoll, Diagnosen gehen auf `stderr`. Kein Terminalstil, keine Animation.
+- **HiGHS rechnet im selben Prozess und teilt sich `stdout` mit dem Server.** Seine normale Ausgabe ist abgeschaltet, einzelne Fehlerpfade schreiben trotzdem dorthin, etwa bei Speichermangel. Der Server sichert sich deshalb beim Start den ursprünglichen Ausgabekanal für das Protokoll und leitet `stdout` des Prozesses auf `stderr` um, unter Windows ebenso.
+- Stürzt HiGHS ab, endet der ganze Server. Offene Pläne und die laufende Verteilung gehen verloren, gespeicherte Daten bleiben. Dieses Risiko ist wie bei der Oberfläche akzeptiert.
 - Vorgänge, Dauer und Fehlercodes kommen in das vorhandene Betriebsprotokoll `logs/mittagsband.log`. Es verträgt mehrere Programme gleichzeitig. Das Paket P3 sieht dasselbe für die CLI vor; beides sollte denselben Weg nutzen. Die Regeln für Einträge stehen bisher in `mittagsband-desktop/src/logging.rs`; der gemeinsame Teil gehört in den Kern. Wie in der Oberfläche entsteht vor dem Anlegen einer Planung keine Datei.
 - Der Kern arbeitet blockierend; Aufrufe laufen in eigenen Threads. Ein Abbruch durch den Client wird an `Context` weitergereicht.
 - Pläne und Jobs liegen im Speicher des Serverprozesses. Pläne gelten 30 Minuten und einmal, höchstens acht gleichzeitig. Das passt zum zustandslosen Protokoll, das für solche Fälle Kennungen vom Server vorsieht. Nach einem Neustart sind sie unbekannt; der Server meldet das und verweist auf `get_overview`.
 - Geht nach dem Speichern die Antwort verloren, darf der Agent nicht blind wiederholen. Ein bereits übernommener Plan liefert beim zweiten Aufruf dasselbe Ergebnis, statt noch einmal zu speichern.
 - Der Server hält die Datenbank nicht offen und fragt bei jedem Aufruf den Kern nach der aktiven Datei. Nach dem Retten einer beschädigten Planung ist das `mittagsband-wiederhergestellt-1.sqlite` oder eine höhere Nummer. Oberfläche und Agent können gleichzeitig laufen. Die Oberfläche bemerkt fremde Änderungen derzeit erst beim nächsten Speichern und schließt dann ein offenes Formular; ein Neuladen beim Fensterwechsel wäre eine sinnvolle Ergänzung.
 - Fachfehler kommen als Werkzeugergebnis mit `isError: true` und `code`, `message`, `references`, `operation_index`, damit der Agent sie korrigieren kann.
-- Rückfragen an den Benutzer laufen je nach Fassung anders: `2026-07-28` antwortet mit `input_required` und erwartet einen wiederholten Aufruf, ältere verwenden `elicitation/create`.
 
 ### Lange Berechnungen
 
@@ -312,8 +321,8 @@ Das Zeitbudget einer Verteilung beträgt standardmäßig 60 Sekunden. **Codex br
 | Ereignis | Folge |
 | --- | --- |
 | Client bricht `get_job` ab | nur die Abfrage endet, die Berechnung läuft weiter |
-| `cancel_job` | Berechnung und HiGHS enden, das bisherige Ergebnis bleibt |
-| Verbindung endet (`stdin` geschlossen) | wie `cancel_job`, danach beendet sich der Server |
+| `cancel_job` | Der Job steht auf „wird abgebrochen“, bis HiGHS den nächsten Prüfpunkt erreicht, meist sofort. Bis dahin ist keine neue Verteilung möglich. Das bisherige Ergebnis bleibt. |
+| Verbindung endet (`stdin` geschlossen) | wie `cancel_job`; der Server wartet wie die Oberfläche nur begrenzt auf HiGHS und beendet sich dann. Ein begonnenes Speichern schließt er vorher ab. |
 | Abbruch nach dem Speichern | das neue Ergebnis bleibt; `get_job` meldet es als gespeichert |
 
 ### Geprüft am 23.12.2026
@@ -324,33 +333,33 @@ Kleiner Versuch außerhalb des Repos mit Rust 1.98.0 unter Linux/x64:
 | --- | --- |
 | `rmcp` 3.17.0 mit `serde_json` 1.0.154 und `arbitrary_precision` | baut; Operationenliste wird gelesen, `1.10000000000000000000000001` bleibt exakt. Ohne `arbitrary_precision` wird daraus `1.1`. |
 | Verbindungsaufbau nach `2025-11-25` und `2026-07-28` | beide erfolgreich, sauberes Ende nach Schließen von `stdin` |
-| Neue Einträge in `Cargo.lock` | 15, vorhandene Versionen bleiben unverändert (gemessen an einer Kopie des damaligen Stands); Lizenzhinweise sind zu aktualisieren |
+| Neue Einträge in `Cargo.lock` | 18, am 25.12.2026 an einer Kopie mit eingebautem HiGHS gemessen; Lizenzhinweise sind zu aktualisieren |
 | `claude mcp add` (2.1.357) und `codex mcp add` (0.180.0) | tragen den Server samt Pfad mit Leerzeichen korrekt ein; mit getrennten Testkonfigurationen |
 
-Nicht geprüft: Windows, macOS, Antigravity, Claude Desktop, ChatGPT-Desktop, die Freigabedialoge, die Rückfragen und ein vollständiger Ablauf mit einem echten Agenten.
+Nicht geprüft: Windows, macOS, Antigravity, Claude Desktop, ChatGPT-Desktop, die Freigabedialoge und ein vollständiger Ablauf mit einem echten Agenten.
 
 Codex (GPT-6.2 Sol, High) hat den Entwurf am 23.12.2026, vor den Entscheidungen und den späteren Abgleichen mit `main`, unabhängig gegen Code und Herstellerdokumente geprüft. Seine Registrierungsversuche mit Claude Code und Codex waren ebenfalls erfolgreich. Den SDK-Versuch hat er nicht wiederholt. Eingearbeitet sind unter anderem die Befunde zu Freigabehinweisen, ersetzten Verteilungen, Jahreswechsel, Abbruch und Schemas. Eine vom Agenten unabhängige Bestätigung bei Datenverlust und einen lokalen Namensimport hat er empfohlen; beides entfällt durch die [Entscheidungen](#entscheidungen).
 
 ## Installation in den Agenten
 
-Der Server steckt im Programm `mittagsband` (CLI). Die Desktop-Oberfläche ist ein eigenes Programm und wird ohne die CLI ausgeliefert. Wer nur sie hat, benötigt die CLI zusätzlich oder für Claude Desktop die Erweiterung.
+CLI, Oberfläche und Server werden zusammen und in derselben Version ausgeliefert, denn sie teilen sich die Datenbank. Die Erweiterung für Claude Desktop enthält den Server zusätzlich; weicht dessen Stand ab, weist er eine unpassende Datenbank wie jedes der Programme unverändert ab.
 
-Voraussetzung ist ein fester Programmpfad. Wird die Datei verschoben, muss sie neu eingetragen werden.
+Die Agenten merken sich den vollständigen Pfad zum Server. Wird die Datei verschoben, muss sie neu eingetragen werden. Unter Linux liegt der Server deshalb als eigene Datei neben dem AppImage: Dessen Inhalt hat bei jedem Start einen anderen Pfad.
 
 **Zuerst unterstützt:**
 
 | Programm | Einrichtung | Ablage |
 | --- | --- | --- |
-| **Claude Code** | `claude mcp add --scope user mittagsband -- /pfad/mittagsband mcp` | `~/.claude.json` |
-| **Codex CLI, IDE-Erweiterung, ChatGPT-Desktop** | `codex mcp add mittagsband -- /pfad/mittagsband mcp`; gilt auf demselben Rechner für alle drei. In ChatGPT auch unter Einstellungen → MCP servers → STDIO, danach neu starten. | `~/.codex/config.toml` |
+| **Claude Code** | `claude mcp add --scope user mittagsband -- /pfad/mittagsband-mcp` | `~/.claude.json` |
+| **Codex CLI, IDE-Erweiterung, ChatGPT-Desktop** | `codex mcp add mittagsband -- /pfad/mittagsband-mcp`; gilt auf demselben Rechner für alle drei. In ChatGPT auch unter Einstellungen → MCP servers → STDIO, danach neu starten. | `~/.codex/config.toml` |
 | **Claude Desktop** (Windows, macOS) | Erweiterung `mittagsband.mcpb` per Doppelklick; fragt den Datenordner ab | verwaltet Claude Desktop |
 
 **Später:**
 
 | Programm | Einrichtung | Ablage |
 | --- | --- | --- |
-| **Google Antigravity** (App, CLI, IDE) | `agy mcp add mittagsband -- /pfad/mittagsband mcp`; ohne CLI Eintrag in der Datei | `~/.gemini/config/mcp_config.json` |
-| **Gemini CLI** | `gemini mcp add --scope user mittagsband /pfad/mittagsband mcp` | `~/.gemini/settings.json` |
+| **Google Antigravity** (App, CLI, IDE) | `agy mcp add mittagsband -- /pfad/mittagsband-mcp`; ohne CLI Eintrag in der Datei | `~/.gemini/config/mcp_config.json` |
+| **Gemini CLI** | `gemini mcp add --scope user mittagsband /pfad/mittagsband-mcp` | `~/.gemini/settings.json` |
 
 - Ohne `--scope user` gilt der Eintrag in Claude Code nur für den aktuellen Ordner.
 - Für Google ist **Antigravity** das Ziel, die Gemini CLI nur ein Nebenweg. Sie steht seit dem 18.06.2026 weder kostenlosen Zugängen noch Google AI Pro und Ultra offen.
@@ -362,7 +371,7 @@ Datei-Eintrag für Antigravity und andere Programme mit `mcpServers`:
 ```json
 {
   "mcpServers": {
-    "mittagsband": {"command": "C:\\Programme\\Mittagsband\\mittagsband.exe", "args": ["mcp"]}
+    "mittagsband": {"command": "C:\\Programme\\Mittagsband\\mittagsband-mcp.exe"}
   }
 }
 ```
@@ -375,7 +384,11 @@ mittagsband mcp status
 mittagsband mcp uninstall --client codex
 ```
 
-Der Befehl zeigt vorher, was er ausführt, und ruft das Programm des Herstellers auf, statt fremde Dateien selbst zu ändern. Fehlt es, gibt er den fertigen Eintrag zum Einfügen aus. Später kann die Desktop-Oberfläche dieselbe Funktion als „Mit KI-Agent verbinden“ anbieten. Dafür müsste sie die CLI mitliefern oder den Server selbst starten können.
+Die Oberfläche bietet dasselbe in den Einstellungen an ([Issue 8](https://github.com/DonKonfetti/Mittagsband/issues/8)). Beide verwenden dieselben Funktionen des Kerns:
+
+- Server neben dem eigenen Programm suchen, beim AppImage neben dessen Datei. Fehlt er, nennt die Meldung den erwarteten Ort.
+- Installierte Agenten erkennen. Unter macOS kennt ein per Doppelklick gestartetes Programm den Suchpfad der Shell nicht; deshalb auch an den üblichen Orten suchen.
+- Eintragen, Stand abfragen und entfernen. Vorher zeigen, was ausgeführt wird, und das Programm des Herstellers aufrufen, statt fremde Dateien selbst zu ändern. Fehlt es, den fertigen Eintrag zum Einfügen ausgeben.
 
 ### Pakete der Hersteller
 
@@ -385,18 +398,15 @@ Plugins für Claude Code, Codex und Antigravity könnten zusätzlich eine Arbeit
 
 ## Umsetzung in Paketen
 
-T4 und das Aufräumen auf Schema 1 sind umgesetzt. Offen sind laut [Aufgabenpaketen](Aufgabenpakete.md) noch die native Abnahme, der Gesamtreview des Datenmodells, die manuelle Abnahme zu T4 und die Lizenzpflichten für die Weitergabe der Programme (T5). M1 bis M4 hängen nicht von T5 ab, M5 und M6 beginnen erst danach. Empfehlung:
-
-- M1 erst nach dem Gesamtreview beginnen, denn beide betreffen Löschungen, Folgen und Revisionsschutz im Kern.
-- M1 und die manuelle Abnahme der Oberfläche nicht gleichzeitig, denn M1 ändert deren Code.
+T4 und das Aufräumen auf Schema 1 sind umgesetzt. Was noch offen ist, steht in den [Aufgabenpaketen](Aufgabenpakete.md). Reihenfolge: Gesamtreview des Datenmodells, M1, manuelle Abnahme der Oberfläche; M2 bis M4 können nach M1 beginnen, M5 und M6 erst nach T5.
 
 | Paket | Inhalt | Fertig, wenn |
 | --- | --- | --- |
 | **M1 – Operationen im Kern** | Pflegeregeln aus dem Desktop-Adapter in den Kern verschieben, Operationenliste mit vorläufigen Kennungen, Fehlerort, vollständige Verluste einschließlich überschriebener Felder beim Import, gemeinsame Protokollregeln | Oberfläche verwendet dieselben Funktionen, ihre Tests einschließlich der Fenstertests bestehen unverändert |
-| **M2 – Lesender Server** | `mittagsband mcp`, Lesewerkzeuge, Handbuch | Agent beantwortet Fragen zu Beispieldaten; Schemas in den drei Programmen erprobt |
+| **M2 – Lesender Server** | Anwendung `mittagsband-mcp`, Lesewerkzeuge, Handbuch | Agent beantwortet Fragen zu Beispieldaten; Schemas mit Claude Code und Codex erprobt; fremde Ausgaben auf `stdout` stören das Protokoll nicht |
 | **M3 – Ändern** | Pläne, Übernahme, automatische Sicherung, Import, Wiederherstellung, Export | Planung über zwei Schuljahre von leerem Bestand bis zu fertigen Wünschen ohne Oberfläche |
 | **M4 – Verteilen** | Jobs, Ersetzen, Abbruch | Verteilung mit echtem HiGHS; Abbruch und Verbindungsende hinterlassen keine laufende Berechnung und kein Teilergebnis |
-| **M5 – Einrichtung und Abnahme** | `mcp install`, `.mcpb`, Anleitung mit Datenschutzhinweis, dedizierter Review, native Abnahme | Einrichtung und Musterablauf mit Claude Code, Codex, ChatGPT-Desktop und Claude Desktop dokumentiert |
+| **M5 – Einrichtung und Abnahme** | Einrichtung im Kern samt CLI und Oberfläche, gemeinsame Auslieferung der drei Programme, `.mcpb`, Anleitung mit Datenschutzhinweis, dedizierter Review, native Abnahme | Einrichtung und Musterablauf mit Claude Code, Codex, ChatGPT-Desktop und Claude Desktop dokumentiert, dort auch die Schemas erprobt |
 | **M6 – Antigravity** | Einrichtung und Abnahme | wie M5 |
 
 M2 ist allein schon nützlich und kann keine Daten verändern. Personenbezogene Daten überträgt es trotzdem.

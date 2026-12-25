@@ -549,6 +549,12 @@ mod tests {
         let journal = Journal::new(directory.path(), &files.database);
         (&journal).write_all(b"eins").unwrap();
         journal.flush(Duration::from_millis(50));
+        // Nach dieser Antwort ruht der Schreibthread bis zum nächsten Versuch, statt den Ordner
+        // gleichzeitig selbst anzulegen.
+        let (done, idle) = mpsc::sync_channel(1);
+        let message = Message::Flush(done, Instant::now());
+        journal.sender.send(message).unwrap();
+        idle.recv().unwrap();
         fs::remove_file(&logs).unwrap();
         fs::create_dir(&logs).unwrap();
 

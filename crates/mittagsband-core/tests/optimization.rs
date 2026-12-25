@@ -545,11 +545,8 @@ fn split_goals_find_the_exact_optimum() {
     check_split_goals(&Enumerate::default(), 40);
 }
 #[test]
-#[ignore = "Benötigt einen ausdrücklich bereitgestellten MITTAGSBAND_HIGHS_TEST_PATH"]
-fn native_highs_finds_the_exact_optimum_of_split_goals() {
-    let path = std::env::var_os("MITTAGSBAND_HIGHS_TEST_PATH")
-        .expect("lokalen HiGHS ausdrücklich über MITTAGSBAND_HIGHS_TEST_PATH bereitstellen");
-    check_split_goals(&Highs { path: path.into() }, 40);
+fn highs_finds_the_exact_optimum_of_split_goals() {
+    check_split_goals(&Highs, 40);
 }
 #[test]
 fn a_history_beyond_the_exact_limit_names_the_student() {
@@ -800,10 +797,7 @@ fn complete_candidates_cannot_exceed_capacity_or_break_frozen_history() {
     assert!(run(&Context::background(), &d, &b).is_err())
 }
 #[test]
-#[ignore = "Benötigt einen ausdrücklich bereitgestellten MITTAGSBAND_HIGHS_TEST_PATH"]
-fn optional_native_highs_matches_known_three_stage_optimum() {
-    let path = std::env::var_os("MITTAGSBAND_HIGHS_TEST_PATH")
-        .expect("lokalen HiGHS ausdrücklich über MITTAGSBAND_HIGHS_TEST_PATH bereitstellen");
+fn highs_matches_known_three_stage_optimum() {
     let mut d = fixture(2, 2);
     wish(&mut d, 0, 0, 1, "a");
     wish(&mut d, 0, 1, 1, "a");
@@ -813,7 +807,7 @@ fn optional_native_highs_matches_known_three_stage_optimum() {
     let result = run(
         &Context::background().with_timeout(Duration::from_secs(10)),
         &d,
-        &Highs { path: path.into() },
+        &Highs,
     )
     .unwrap();
     assert_eq!(result.status, "optimal");

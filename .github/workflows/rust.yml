@@ -25,15 +25,12 @@ jobs:
           - runner: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
             executable: mittagsband
-            archive: mittagsband-rust-linux-amd64.tar.gz
           - runner: windows-2022
             target: x86_64-pc-windows-msvc
             executable: mittagsband.exe
-            archive: mittagsband-rust-windows-amd64.exe
           - runner: macos-15
             target: aarch64-apple-darwin
             executable: mittagsband
-            archive: mittagsband-rust-darwin-arm64.tar.gz
     defaults:
       run:
         shell: bash
@@ -57,7 +54,7 @@ jobs:
         run: cargo fetch --locked
       - name: Formatting
         run: cargo fmt --all -- --check
-      - name: Unit and integration tests without solver download
+      - name: Unit and integration tests
         run: cargo test --workspace --locked --offline --no-fail-fast
       - name: Static analysis
         run: cargo clippy --workspace --all-targets --locked --offline -- -D warnings
@@ -65,45 +62,25 @@ jobs:
         run: python3 scripts/rust-notices.py --check
       - name: Build standalone CLI
         run: cargo build --release --locked --offline -p mittagsband-cli
+      - name: Verify HiGHS is built with optimization and exception handling
+        if: runner.os == 'Windows'
+        run: python3 scripts/check-highs-build.py target/release
       - name: Verify fresh CLI starts
         run: target/release/${{ matrix.executable }} help
       - name: Independent acceptance oracle regression tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
       - name: Offline CLI backups, reports and SQLite roundtrips
         run: python3 scripts/check-cli.py --binary target/release/${{ matrix.executable }}
-      - name: Explicitly approved native HiGHS installation
-        run: |
-          solver_data="$RUNNER_TEMP/mittagsband-rust-highs"
-          if target/release/${{ matrix.executable }} --no-color --no-progress --data-dir "$solver_data" solver install </dev/null; then
-            echo 'Installation without explicit consent unexpectedly succeeded'
-            exit 1
-          fi
-          test ! -d "$solver_data/solvers"
-          target/release/${{ matrix.executable }} --no-color --no-progress --data-dir "$solver_data" solver install --accept-download
-          HTTP_PROXY=http://127.0.0.1:1 HTTPS_PROXY=http://127.0.0.1:1 ALL_PROXY=http://127.0.0.1:1 NO_PROXY= \
-            target/release/${{ matrix.executable }} --no-color --no-progress --data-dir "$solver_data" solver install </dev/null
-          solver_path="$(target/release/${{ matrix.executable }} --data-dir "$solver_data" solver status | tr -d '\r')"
-          test -f "$solver_path"
-          printf 'MITTAGSBAND_HIGHS_TEST_PATH=%s\n' "$solver_path" >> "$GITHUB_ENV"
-      - name: Real solver tests and independent native CLI acceptance
-        run: |
-          # The desktop job runs its own real solver test.
-          cargo test --workspace --exclude mittagsband-desktop --locked --offline -- --ignored
-          mkdir -p dist
-          python3 scripts/acceptance.py --binary "$GITHUB_WORKSPACE/target/release/${{ matrix.executable }}" --solver-path "$MITTAGSBAND_HIGHS_TEST_PATH" --work-dir "$RUNNER_TEMP/mittagsband-rust-native" --output "$GITHUB_WORKSPACE/dist/native-acceptance.json"
-      - name: Package CLI preserving executable permissions
+      - name: Verify CLI needs no Visual C++ runtime
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/check-windows-imports.ps1 target/release/${{ matrix.executable }}
+      - name: Independent native CLI acceptance
         run: |
           mkdir -p dist
-          if [ '${{ runner.os }}' = Windows ]; then
-            cp target/release/mittagsband.exe dist/${{ matrix.archive }}
-          else
-            tar -czf dist/${{ matrix.archive }} -C target/release mittagsband
-          fi
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: mittagsband-rust-${{ matrix.target }}
-          path: dist/${{ matrix.archive }}
-          if-no-files-found: error
+          python3 scripts/acceptance.py --binary "$GITHUB_WORKSPACE/target/release/${{ matrix.executable }}" --work-dir "$RUNNER_TEMP/mittagsband-rust-native" --output "$GITHUB_WORKSPACE/dist/native-acceptance.json"
+      # The CLI contains HiGHS and is not uploaded: on a public repository that would distribute it,
+      # and the license obligations are still open (T5 in docs/Aufgabenpakete.md).
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: ${{ always() }}
         with:
@@ -181,20 +158,15 @@ jobs:
       - name: Desktop tests on the oldest supported system
         if: runner.os == 'Linux'
         run: cargo test --release --locked --offline --no-fail-fast
-      - name: Explicitly approved HiGHS installation and real allocation
-        env:
-          MITTAGSBAND_ACCEPT_HIGHS_DOWNLOAD: '1'
-        run: cargo test --release --locked --offline echtes_highs -- --ignored --nocapture
+      - name: Allocation and cancellation with the embedded solver
+        run: cargo test --release --locked --offline eingebautes_highs -- --ignored --nocapture
       - name: Verify executable starts
         run: |
           "$EXECUTABLE" --help | grep -F 'Mittagsband – Kursplanung'
       - name: Verify executable needs no Visual C++ runtime
         if: runner.os == 'Windows'
-        run: |
-          if grep -aiq 'vcruntime140' "$EXECUTABLE"; then
-            echo 'Executable depends on the Visual C++ runtime'
-            exit 1
-          fi
+        shell: pwsh
+        run: ../../scripts/check-windows-imports.ps1 $env:EXECUTABLE
       - name: Verify window opens and closes without creating data
         if: runner.os == 'Windows'
         shell: pwsh

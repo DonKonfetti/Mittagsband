@@ -1,12 +1,11 @@
 use super::*;
-use app::SolverState;
 use mittagsband_core::{context::Context, model::StudentStatus};
 use planning::Takeover;
 use std::time::Instant;
 
 fn app(students: usize, pause: Duration) -> (tempfile::TempDir, Shared) {
     let directory = tempfile::tempdir().unwrap();
-    let app = App::examples(directory.path(), students, None, pause).unwrap();
+    let app = App::examples(directory.path(), students, pause).unwrap();
     (directory, Arc::new(app))
 }
 fn mia(period: &str) -> StudentInput {
@@ -65,7 +64,7 @@ fn import_data(directory: &std::path::Path, data: &str) {
 fn first_start_creates_nothing_until_confirmed_and_keeps_data_afterwards() {
     let directory = tempfile::tempdir().unwrap();
     let own = directory.path().join("neu");
-    let app = App::own(&own, None);
+    let app = App::own(&own);
     let start = app.start();
     assert!(start.view.is_none() && start.error.is_none() && !start.examples);
     assert_eq!(
@@ -85,7 +84,7 @@ fn first_start_creates_nothing_until_confirmed_and_keeps_data_afterwards() {
     saved(app.save_student(student, false).unwrap());
     // Erneutes Anlegen und ein neuer Programmstart ersetzen nichts.
     assert_eq!(app.create().unwrap().students.len(), 2);
-    let view = App::own(&own, None).start().view.unwrap();
+    let view = App::own(&own).start().view.unwrap();
     assert_eq!(view.students.len(), 2);
 }
 
@@ -94,7 +93,7 @@ fn unreadable_plan_is_reported_and_left_unchanged() {
     let directory = tempfile::tempdir().unwrap();
     let file = directory.path().join("mittagsband.sqlite");
     std::fs::write(&file, "keine Datenbank").unwrap();
-    let app = App::own(directory.path(), None);
+    let app = App::own(directory.path());
     let start = app.start();
     assert!(start.view.is_none() && start.error.is_some());
     assert!(app.create().is_err());
@@ -102,29 +101,19 @@ fn unreadable_plan_is_reported_and_left_unchanged() {
 }
 
 #[test]
-fn own_plan_never_uses_the_test_solver() {
+fn own_plan_is_allocated_optimally() {
     let directory = tempfile::tempdir().unwrap();
-    let app = App::own(directory.path(), None);
+    let app = App::own(directory.path());
     app.create().unwrap();
     import_own(directory.path());
-    let start = app.start();
-    assert_eq!(start.solver.state, SolverState::Missing);
-    assert_eq!(code(app.allocate("p1").unwrap_err()), "solver_missing");
-    assert!(app.reload().unwrap().periods[0].result.is_none());
-
-    let absent = App::own(directory.path(), Some(directory.path().join("fehlt")));
-    let state = absent.solver_state();
-    assert_eq!(state.state, SolverState::Missing);
-    assert!(state.offer.is_none());
+    app.reload().unwrap();
+    let view = app.allocate("p1").unwrap();
+    let result = view.periods[0].result.as_ref().unwrap();
+    assert!(result.optimal && !result.timed_out && !result.stale);
 }
 
 #[test]
-fn solver_download_needs_consent_and_can_be_cancelled() {
-    let directory = tempfile::tempdir().unwrap();
-    let mut app = App::own(directory.path(), None);
-    app.create().unwrap();
-    let offer = app.solver_state().offer.unwrap();
-    assert!(offer.directory.contains(offer.version));
+fn window_loads_only_its_own_pages() {
     for (url, own) in [
         ("tauri://localhost", !cfg!(windows)),
         ("tauri://localhost/index.html", !cfg!(windows)),
@@ -133,90 +122,27 @@ fn solver_download_needs_consent_and_can_be_cancelled() {
         ("tauri://localhost:81/", false),
         ("https://tauri.localhost/", false),
         ("http://tauri.localhost:81/", false),
-        (offer.page, false),
+        ("https://github.com/ERGO-Code/HiGHS", false),
         ("https://tauri.localhost.example/", false),
         ("file:///etc/hosts", false),
     ] {
         assert_eq!(crate::is_own_page(&url.parse().unwrap()), own, "{url}");
     }
-    // Der echte Weg lehnt ohne Zustimmung vor jedem Netzzugriff ab.
-    assert_eq!(
-        code(app.install_solver(false).err().unwrap()),
-        "consent_required"
-    );
-    assert!(!directory.path().join("solvers").exists());
-
-    app.installer = Box::new(|_, ctx, consent| {
-        assert!(consent);
-        loop {
-            ctx.check()?;
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    });
-    let app = Arc::new(app);
-    let running = std::thread::spawn({
-        let app = app.clone();
-        move || app.install_solver(true).err().unwrap()
-    });
-    std::thread::sleep(Duration::from_millis(200));
-    assert_eq!(code(app.allocate("p1").unwrap_err()), "busy");
-    app.shut_down();
-    assert_eq!(code(running.join().unwrap()), "canceled");
-    assert_eq!(app.solver_state().state, SolverState::Missing);
 }
 
 #[test]
-fn solver_problems_are_explained() {
-    use mittagsband_core::solver::InstallError;
+fn invalid_settings_are_explained_when_allocating() {
     let directory = tempfile::tempdir().unwrap();
-    let mut app = App::own(directory.path(), None);
+    let app = App::own(directory.path());
     app.create().unwrap();
-    for (error, expected) in [
-        (InstallError::Download, "solver_download"),
-        (InstallError::Checksum, "solver_checksum"),
-        (InstallError::Storage, "solver_storage"),
-    ] {
-        app.installer = Box::new(move |_, _, _| Err(anyhow::anyhow!("Ursache").context(error)));
-        assert_eq!(code(app.install_solver(true).err().unwrap()), expected);
-    }
-
-    // Eine veränderte Installation wird erkannt und lässt sich ersetzen.
-    let folder = PathBuf::from(app.solver_state().offer.unwrap().directory);
-    std::fs::create_dir_all(&folder).unwrap();
-    let name = if cfg!(windows) { "highs.exe" } else { "highs" };
-    std::fs::create_dir(folder.join(name)).unwrap();
-    assert_eq!(app.solver_state().state, SolverState::Damaged);
-    std::fs::remove_dir(folder.join(name)).unwrap();
-    std::fs::write(folder.join(name), "beschädigt").unwrap();
-    let state = app.solver_state();
-    assert_eq!(state.state, SolverState::Damaged);
-    assert!(state.offer.is_some());
-
-    // Ein Programm, das sich nicht starten lässt.
     import_own(directory.path());
-    let broken = App::own(directory.path(), Some(folder.join(name)));
-    broken.reload().unwrap();
-    assert_eq!(code(broken.allocate("p1").unwrap_err()), "solver_start");
-
-    // Ein eingestellter Pfad hat Vorrang, deshalb hülfe ein Download nicht.
-    let config = serde_json::json!({"solver_path": folder.join("fehlt")});
-    std::fs::write(directory.path().join("config.json"), config.to_string()).unwrap();
-    app.installer = Box::new(|_, _, _| panic!("Download trotz eingestelltem Pfad"));
-    let state = app.install_solver(true).unwrap();
-    assert_eq!(state.state, SolverState::Missing);
-    assert!(state.offer.is_none());
-
-    // Verschwindet das Programm erst beim Verteilen, ist die Ursache ebenfalls erkennbar.
-    let gone = mittagsband_core::application::LocalBackend {
-        directory: directory.path().into(),
-        path: folder.join("fehlt"),
-    };
-    let snapshot = broken.current().unwrap();
-    let error = broken
-        .service
-        .allocate_with_backend(&Context::background(), &snapshot, "p1", 5, &gone)
-        .unwrap_err();
-    assert_eq!(code(error), "solver_start");
+    app.reload().unwrap();
+    let config = directory.path().join("config.json");
+    std::fs::write(&config, r#"{"time_budget_seconds":0}"#).unwrap();
+    let error = mittagsband_core::application::describe(&app.allocate("p1").unwrap_err());
+    assert_eq!(error.code, "invalid");
+    assert!(error.message.contains("config.json"));
+    assert!(app.reload().unwrap().periods[0].result.is_none());
 }
 
 fn wait_until(problem: &str, ready: impl Fn() -> bool) {
@@ -227,49 +153,21 @@ fn wait_until(problem: &str, ready: impl Fn() -> bool) {
     }
 }
 
-/// Laufende HiGHS-Prozesse dieses Tests; nur unter Linux feststellbar.
-fn solver_running(program: &std::path::Path) -> Option<bool> {
-    let program = std::fs::canonicalize(program).unwrap();
-    let running = |entry: std::fs::DirEntry| {
-        std::fs::read_link(entry.path().join("exe")).is_ok_and(|exe| exe == program)
-    };
-    let mut entries = std::fs::read_dir("/proc").ok()?;
-    cfg!(target_os = "linux").then(|| entries.any(|e| e.is_ok_and(running)))
+/// Erfundener Bestand als eigene Planung, damit das eingebaute HiGHS rechnet.
+fn own_examples(students: usize) -> (tempfile::TempDir, Shared) {
+    let directory = tempfile::tempdir().unwrap();
+    drop(App::examples(directory.path(), students, Duration::ZERO).unwrap());
+    let app = App::own(directory.path());
+    app.reload().unwrap();
+    (directory, Arc::new(app))
 }
 
-/// Lädt das echte HiGHS über denselben Weg wie die Oberfläche in einen temporären Ordner:
-/// MITTAGSBAND_ACCEPT_HIGHS_DOWNLOAD=1 cargo test --release --locked echtes_highs -- --ignored
+/// Das eingebaute HiGHS verteilt 200 Schüler; bei 1000 wird es abgebrochen. Nur optimiert schnell:
+/// cargo test --release --locked eingebautes_highs -- --ignored --nocapture
 #[test]
-#[ignore = "Lädt HiGHS nur mit ausdrücklicher Zustimmung über MITTAGSBAND_ACCEPT_HIGHS_DOWNLOAD"]
-fn echtes_highs_installieren_und_verteilen() {
-    let consent = std::env::var("MITTAGSBAND_ACCEPT_HIGHS_DOWNLOAD").is_ok_and(|v| v == "1");
-    assert!(consent, "Zustimmung zum Download fehlt");
-    let directory = tempfile::tempdir().unwrap();
-    let app = App::own(directory.path(), None);
-    app.create().unwrap();
-    import_own(directory.path());
-    app.reload().unwrap();
-    let state = app.install_solver(true).unwrap();
-    assert_eq!(state.state, SolverState::Ready);
-    let view = app.allocate("p1").unwrap();
-    let result = view.periods[0].result.as_ref().unwrap();
-    assert!(result.optimal && !result.timed_out && !result.stale);
-
-    // Größerer Bestand mit demselben Programm, danach Abbruch.
-    let folder = directory
-        .path()
-        .join("solvers/highs")
-        .join(mittagsband_core::solver::VERSION)
-        .join(mittagsband_core::solver::platform());
-    let name = if cfg!(windows) { "highs.exe" } else { "highs" };
-    let examples = tempfile::tempdir().unwrap();
-    let app = App::examples(
-        examples.path(),
-        200,
-        Some(folder.join(name)),
-        Duration::ZERO,
-    );
-    let app = Arc::new(app.unwrap());
+#[ignore = "Rechnet mit größeren Beständen; für den Release-Build gedacht"]
+fn eingebautes_highs_verteilt_und_bricht_ab() {
+    let (_directory, app) = own_examples(200);
     let start = Instant::now();
     let view = app.allocate("p3").unwrap();
     let p = period(&view, "p3");
@@ -283,30 +181,30 @@ fn echtes_highs_installieren_und_verteilen() {
     assert!(p.part.iter().all(|s| result.assign[s].len() == 3));
     assert!(result.optimal || result.timed_out);
 
-    // Abbruch eines nachweislich laufenden Prozesses; 1000 Schüler rechnen lange genug.
-    let examples = tempfile::tempdir().unwrap();
-    let program = folder.join(name);
-    let app = App::examples(examples.path(), 1000, Some(program.clone()), Duration::ZERO);
-    let app = Arc::new(app.unwrap());
+    let (_directory, app) = own_examples(1000);
     let running = std::thread::spawn({
         let app = app.clone();
         move || app.allocate("p3")
     });
-    // Vorher gäbe es noch nichts abzubrechen. Den Prozess selbst sieht der Test nur unter Linux.
     wait_until("Verteilung startet nicht", || app.is_busy());
-    wait_until("HiGHS startet nicht", || {
-        solver_running(&program) != Some(false)
-    });
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!running.is_finished(), "Verteilung endet vor dem Abbruch");
+    let start = Instant::now();
     app.shut_down();
-    assert_eq!(code(running.join().unwrap().unwrap_err()), "canceled");
-    assert_ne!(solver_running(&program), Some(true));
+    let error = running.join().unwrap().unwrap_err();
+    println!("1000 Schüler, Abbruch nach {:?}", start.elapsed());
+    assert_eq!(code(error), "canceled");
     assert!(period(&app.reload().unwrap(), "p3").result.is_none());
+
+    let start = Instant::now();
+    app.allocate("p3").unwrap();
+    println!("1000 Schüler: {:?}", start.elapsed());
 }
 
 #[test]
 fn variants_and_other_attributes_stay_visible_and_untouched() {
     let directory = tempfile::tempdir().unwrap();
-    let app = App::own(directory.path(), None);
+    let app = App::own(directory.path());
     app.create().unwrap();
     import_own(directory.path());
     let view = app.reload().unwrap();
@@ -330,7 +228,7 @@ fn variants_and_other_attributes_stay_visible_and_untouched() {
 #[test]
 fn only_yes_no_values_are_changed_and_a_required_no_is_stored() {
     let directory = tempfile::tempdir().unwrap();
-    let app = App::own(directory.path(), None);
+    let app = App::own(directory.path());
     app.create().unwrap();
     import_own(directory.path());
     app.reload().unwrap();
@@ -373,7 +271,7 @@ fn a_new_home_group_alone_does_not_store_a_required_no() {
     };
     let own = || {
         let directory = tempfile::tempdir().unwrap();
-        let app = App::own(directory.path(), None);
+        let app = App::own(directory.path());
         app.create().unwrap();
         import_own(directory.path());
         app.reload().unwrap();
@@ -464,7 +362,7 @@ fn confirm(reply: Reply) -> app::Losses {
 }
 fn empty() -> (tempfile::TempDir, App) {
     let directory = tempfile::tempdir().unwrap();
-    let app = App::own(directory.path(), None);
+    let app = App::own(directory.path());
     app.create().unwrap();
     (directory, app)
 }
@@ -1142,7 +1040,6 @@ fn commands_answer_over_the_webview_bridge() {
     let invoke = bridge(app);
     let loaded = invoke("load", serde_json::json!({})).unwrap();
     assert_eq!(loaded["examples"], true);
-    assert_eq!(loaded["solver"]["state"], "test");
     assert_eq!(loaded["view"]["periods"].as_array().unwrap().len(), 3);
     let error = invoke("allocate", serde_json::json!({"period": "fehlt"})).unwrap_err();
     assert_eq!(error["code"], "not_found");
@@ -1174,7 +1071,7 @@ fn log_explains_failures_without_personal_data() {
     }
     let root = tempfile::tempdir().unwrap();
     let own = root.path().join("Zyxine");
-    let app = Arc::new(App::own(&own, None));
+    let app = Arc::new(App::own(&own));
     config::init(&own).unwrap();
     logging::start(&own, &app.service.db_path, false);
     let invoke = bridge(app.clone());
@@ -1253,14 +1150,13 @@ fn command_line_is_checked() {
     assert_eq!(parse(&["--data-dir", "x"]).unwrap().unwrap().data_dir, "x");
     assert!(parse(&["--data-dir", ""]).is_err());
     assert!(parse(&["--menueintrag"]).unwrap().unwrap().menu);
-    assert!(parse(&["--solver"]).is_err());
     assert!(parse(&["--unbekannt"]).is_err());
 }
 
 #[test]
 fn a_backup_brings_back_the_saved_plan_and_keeps_the_replaced_one() {
     let directory = tempfile::tempdir().unwrap();
-    let app = App::own(directory.path(), None);
+    let app = App::own(directory.path());
     app.create().unwrap();
     import_own(directory.path());
     app.reload().unwrap();
@@ -1320,7 +1216,7 @@ fn a_backup_brings_back_the_saved_plan_and_keeps_the_replaced_one() {
 
     // Schon ein leeres Schuljahr ist eine Planung, die ersetzt würde.
     let fresh = tempfile::tempdir().unwrap();
-    let other = App::own(fresh.path(), None);
+    let other = App::own(fresh.path());
     other.create().unwrap();
     let replaces = |app: &App| app.read_backup(&file).unwrap().replaces;
     assert_eq!(replaces(&other), crate::backup::Replaces::Nothing);
@@ -1336,7 +1232,7 @@ fn a_backup_brings_back_the_saved_plan_and_keeps_the_replaced_one() {
 #[test]
 fn changes_after_the_preview_stop_the_restore() {
     let directory = tempfile::tempdir().unwrap();
-    let app = App::own(directory.path(), None);
+    let app = App::own(directory.path());
     app.create().unwrap();
     let file = directory.path().join("leer.json");
     app.save_backup(&file).unwrap();
@@ -1353,7 +1249,7 @@ fn changes_after_the_preview_stop_the_restore() {
 #[test]
 fn an_unreadable_plan_is_not_mistaken_for_the_one_loaded_before() {
     let directory = tempfile::tempdir().unwrap();
-    let app = App::own(directory.path(), None);
+    let app = App::own(directory.path());
     app.create().unwrap();
     import_own(directory.path());
     assert!(app.start().view.is_some());
@@ -1377,7 +1273,7 @@ fn an_unreadable_plan_is_not_mistaken_for_the_one_loaded_before() {
 #[test]
 fn a_backup_is_only_offered_for_damaged_plans() {
     let directory = tempfile::tempdir().unwrap();
-    let app = App::own(directory.path(), None);
+    let app = App::own(directory.path());
     assert!(!app.start().damaged);
     // Vorhanden, aber nicht zu öffnen: Das kann auch an Rechten oder am Laufwerk liegen.
     std::fs::create_dir(&app.service.db_path).unwrap();
@@ -1392,7 +1288,7 @@ fn a_backup_is_only_offered_for_damaged_plans() {
 #[test]
 fn closing_waits_for_a_running_backup() {
     let directory = tempfile::tempdir().unwrap();
-    let app = App::own(directory.path(), None);
+    let app = App::own(directory.path());
     let done = std::sync::atomic::AtomicBool::new(false);
     std::thread::scope(|scope| {
         let writing = app.writing.lock().unwrap();
@@ -1428,7 +1324,7 @@ fn a_running_backup_keeps_the_window_open_but_not_forever() {
 #[test]
 fn backups_open_a_new_computer() {
     let source = tempfile::tempdir().unwrap();
-    let app = App::own(source.path(), None);
+    let app = App::own(source.path());
     app.create().unwrap();
     import_own(source.path());
     app.reload().unwrap();
@@ -1437,7 +1333,7 @@ fn backups_open_a_new_computer() {
     let expected = app.snapshot_input();
 
     let target = tempfile::tempdir().unwrap();
-    let app = App::own(&target.path().join("neu"), None);
+    let app = App::own(&target.path().join("neu"));
     let preview = app.read_backup(&file).unwrap();
     assert!(preview.current.is_none());
     assert_eq!(preview.replaces, crate::backup::Replaces::Nothing);
@@ -1450,7 +1346,7 @@ fn backups_open_a_new_computer() {
 #[test]
 fn examples_have_no_backups() {
     let directory = tempfile::tempdir().unwrap();
-    let app = App::examples(directory.path(), 5, None, Duration::ZERO).unwrap();
+    let app = App::examples(directory.path(), 5, Duration::ZERO).unwrap();
     let file = directory.path().join("x.json");
     assert_eq!(code(app.save_backup(&file).unwrap_err()), "invalid");
     assert_eq!(code(app.read_backup(&file).unwrap_err()), "invalid");

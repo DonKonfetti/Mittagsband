@@ -8,7 +8,7 @@ use mittagsband_core::{
     application::{self, Service},
     config,
     context::Context,
-    results, solver,
+    results,
 };
 use std::{
     collections::BTreeMap,
@@ -96,95 +96,6 @@ fn write_json(out: &mut dyn Write, value: &impl serde::Serialize) -> Result<()> 
     serde_json::to_writer_pretty(&mut *out, value)?;
     writeln!(out)?;
     Ok(())
-}
-
-fn run_solver(
-    ctx: &Context,
-    app: &Service,
-    args: &[String],
-    input: &mut dyn BufRead,
-    out: &mut dyn Write,
-    interactive: bool,
-    presentation: Option<&terminal::Presentation>,
-) -> Result<()> {
-    let dir = &app.directory;
-    let cfg = app.configuration().context("Konfiguration")?;
-    let Some(command) = args.first() else {
-        bail!("solver status oder solver install angeben")
-    };
-    if command == "status" {
-        if args.len() != 1 {
-            bail!("unerwartete Argumente für solver status");
-        }
-        if let Some(path) = application::solver_status(dir, &cfg)? {
-            writeln!(out, "{}", path.display())?;
-        } else {
-            writeln!(
-                out,
-                "HiGHS ist noch nicht installiert. Installation: solver install"
-            )?;
-        }
-        return Ok(());
-    }
-    if command != "install" {
-        bail!("unbekannter Solverbefehl {command}");
-    }
-    let flags = parse(&args[1..], &[], &["accept-download"])?;
-    if flags.help {
-        out.write_all(USAGE.as_bytes())?;
-        return Ok(());
-    }
-    if !flags.rest.is_empty() {
-        bail!("unerwartete Argumente für solver install");
-    }
-    let provider = solver::Provider::new(dir.into());
-    if let Ok(Some(path)) = provider.installed() {
-        if let Some(p) = presentation {
-            p.enable_native_ansi();
-        }
-        writeln!(out, "HiGHS bereits geprüft vorhanden: {}", path.display())?;
-        return Ok(());
-    }
-    let mut accepted = flags.boolean("accept-download", false)?;
-    if !accepted && interactive {
-        accepted = confirm_download(ctx, input, out, &provider.directory())?;
-    }
-    if !accepted {
-        return Err(anyhow::Error::new(solver::ConsentRequired).context(
-            "Ohne Zustimmung wird nichts geladen. Für Skripte: solver install --accept-download",
-        ));
-    }
-    let _activity = presentation.map(|p| p.start(ctx, "HiGHS herunterladen und prüfen"));
-    let path = provider.install(ctx, true)?;
-    writeln!(out, "HiGHS installiert: {}", path.display())?;
-    Ok(())
-}
-
-pub fn confirm_download(
-    ctx: &Context,
-    input: &mut dyn BufRead,
-    out: &mut dyn Write,
-    dir: &Path,
-) -> Result<bool> {
-    ctx.check()?;
-    write!(
-        out,
-        "HiGHS {} von den offiziellen GitHub-Releases nach {} herunterladen? [j/N] ",
-        solver::VERSION,
-        dir.display()
-    )?;
-    out.flush()?;
-    let mut answer = String::new();
-    let read = input.read_line(&mut answer);
-    ctx.check()?;
-    read.context("Downloadzustimmung lesen")?;
-    if !answer.ends_with('\n') {
-        return Ok(false);
-    }
-    Ok(matches!(
-        answer.trim().to_lowercase().as_str(),
-        "j" | "ja" | "y" | "yes"
-    ))
 }
 
 fn score_text(value: Option<&mittagsband_core::domain::Score>) -> &str {

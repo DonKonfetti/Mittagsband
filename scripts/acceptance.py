@@ -346,15 +346,15 @@ def keep_history(source, saved):
 
 
 class Runner:
-    def __init__(self, binary, solver, root):
-        self.binary, self.solver, self.root = binary, solver, root
+    def __init__(self, binary, root):
+        self.binary, self.root = binary, root
         self.sequence = 0
         self.env = {**os.environ, "HTTP_PROXY": "http://127.0.0.1:1", "HTTPS_PROXY": "http://127.0.0.1:1",
                     "ALL_PROXY": "http://127.0.0.1:1", "NO_PROXY": ""}
 
-    def command(self, directory, *args, success=True, stdin=""):
+    def command(self, directory, *args, success=True):
         p = subprocess.run([str(self.binary), "--no-color", "--no-progress", "--data-dir", str(directory), *args],
-                           input=stdin, capture_output=True, text=True, encoding="utf-8", env=self.env, timeout=90)
+                           input="", capture_output=True, text=True, encoding="utf-8", env=self.env, timeout=90)
         require((p.returncode == 0) == success, f"{args}: unexpected exit {p.returncode}: {p.stdout} {p.stderr}")
         require("\x1b" not in p.stdout+p.stderr, "terminal escapes in machine output")
         return p
@@ -363,9 +363,8 @@ class Runner:
         self.command(directory, "init")
         self.config(directory)
 
-    def config(self, directory, solver=None):
-        write_json(directory / "config.json", {"time_budget_seconds": 60,
-                                               "solver_path": str(solver or self.solver)})
+    def config(self, directory, seconds=60):
+        write_json(directory / "config.json", {"time_budget_seconds": seconds})
 
     def import_data(self, directory, data, strict=False, success=True):
         self.sequence += 1
@@ -442,10 +441,10 @@ class Runner:
         before = self.export(directory)
         measurement["abort_method"] = self.abort(directory)
         self.unchanged(directory, before)
-        self.config(directory, directory / "missing-solver")
+        self.config(directory, seconds=0)
         self.command(directory, "allocate", "--period", "current", success=False)
-        self.unchanged(directory, before)
         self.config(directory)
+        self.unchanged(directory, before)
         self.import_data(directory, raw, strict=True, success=False)
         self.unchanged(directory, before)
         restore = self.root / f"n{n}-restore"
@@ -515,17 +514,12 @@ class Runner:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True, type=Path)
-    parser.add_argument("--solver-path", required=True, type=Path)
     parser.add_argument("--work-dir", required=True, type=Path, help="new isolated directory; existing directories are rejected")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
-    binary, solver = args.binary.resolve(strict=True), args.solver_path.resolve(strict=True)
+    binary = args.binary.resolve(strict=True)
     args.work_dir.mkdir(mode=0o700, parents=False, exist_ok=False)
-    r = Runner(binary, solver, args.work_dir.resolve())
-    for i, answer in enumerate(("", "n\n", "j\n")):
-        directory = r.root / f"consent-{i}"
-        p = r.command(directory, "solver", "install", success=False, stdin=answer)
-        require("Zustimmung" in p.stdout+p.stderr and not (directory / "solvers").exists(), "noninteractive consent")
+    r = Runner(binary, args.work_dir.resolve())
     report = {"platform": platform.system()+"/"+platform.machine(), "python_version": platform.python_version(),
               "evaluation_cases": r.evaluation(), "measurements": []}
     for n in (300, 500):

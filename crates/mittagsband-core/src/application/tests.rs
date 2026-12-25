@@ -852,14 +852,19 @@ fn schema_error_has_a_stable_classification_and_does_not_initialize_missing_data
 }
 
 #[test]
-fn feasible_fallback_is_saved_and_missing_solver_never_downloads() {
+fn own_plan_is_allocated_with_highs() {
+    let (_dir, app, old) = setup();
+    let result = app
+        .allocate(&Context::background(), &old, "p1", 30)
+        .unwrap();
+    assert_eq!(result.allocation_runs[0].status, "optimal");
+    assert_eq!(result.allocations.len(), 1);
+}
+
+#[test]
+fn feasible_fallback_is_saved() {
     let (_dir, app, old) = setup();
     let ctx = Context::background();
-    assert_eq!(
-        super::describe(&app.allocate(&ctx, &old, "p1", 5, "").unwrap_err()).code,
-        "solver_missing"
-    );
-    assert_eq!(app.snapshot(&ctx).unwrap(), old);
     let result = app
         .allocate_with_backend(&ctx, &old, "p1", 5, &TimedOut)
         .unwrap();

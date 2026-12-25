@@ -112,7 +112,7 @@ Der Vergleichsmittelwert der bekannten Historien ist 3/4. Clara erhält den Plat
 
 ## Prüfung
 
-F02 bis F04 und F09 enthalten gespeicherte Ergebnisse früherer Perioden und werden mit `restore` übernommen, die übrigen Fälle mit `import`. Der unabhängige Prüfer führt alle neun Fälle mit der gebauten Anwendung und einem bereitgestellten Solver aus und vergleicht die Ergebnisse mit `cases.json`. Der [Aufruf](../../README.md#unabhängige-cli-abnahme) steht in der README.
+F02 bis F04 und F09 enthalten gespeicherte Ergebnisse früherer Perioden und werden mit `restore` übernommen, die übrigen Fälle mit `import`. Der unabhängige Prüfer führt alle neun Fälle mit der gebauten Anwendung und ihrem eingebauten HiGHS aus und vergleicht die Ergebnisse mit `cases.json`. Der [Aufruf](../../README.md#unabhängige-cli-abnahme) steht in der README.
 
 - Die regulären Rust-Tests lösen die kleinen Modelle ohne Solver und enumerieren zusätzlich **alle zulässigen Zuteilungen aus den Rohdaten**, unabhängig von Solvermodell, produktiver Berechtigungsprüfung und Scoreberechnung.
 - Der Prüfer kontrolliert jede Zuteilung, Scores, Historiengewichte, Zielwerte und Ergebnislisten. Gezielte Negativtests weisen falsche Erwartungen und Berichte zurück.

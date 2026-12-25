@@ -35,8 +35,6 @@ pub fn options(
     if commands
         .first()
         .is_some_and(|s| matches!(s.as_str(), "export" | "licenses"))
-        || commands.first().is_some_and(|s| s == "solver")
-            && commands.get(1).is_some_and(|s| s == "status")
         || commands.iter().any(|s| {
             s == "--dry-run"
                 || s == "-dry-run"
@@ -391,7 +389,6 @@ mod tests {
         for args in [
             vec!["export", "--output", "-"],
             vec!["licenses"],
-            vec!["solver", "status"],
             vec!["results", "--json=false"],
             vec!["analyze", "-json"],
             vec!["import", "--dry-run=true"],

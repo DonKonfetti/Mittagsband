@@ -1,20 +1,17 @@
 use super::{Error, Service, invalid};
 use crate::{
-    config::{self, Config},
+    config,
     context::Context,
     domain::{AllocationRun, OBJECTIVE_POLICY},
     feasibility,
     model::Wish,
-    optimization, solver,
+    optimization,
     store::Snapshot,
     validation::Eligibility,
 };
-use anyhow::{Result, bail};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::{
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::time::Duration;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WishChoice {
@@ -110,18 +107,8 @@ impl Service {
         expected: &Snapshot,
         period: &str,
         seconds: i64,
-        solver_path: &str,
     ) -> Result<Snapshot> {
-        self.allocate_with_backend(
-            ctx,
-            expected,
-            period,
-            seconds,
-            &LocalBackend {
-                directory: self.directory.clone(),
-                path: solver_path.into(),
-            },
-        )
+        self.allocate_with_backend(ctx, expected, period, seconds, &optimization::Highs)
     }
     pub fn allocate_with_backend(
         &self,
@@ -200,25 +187,6 @@ fn analyze_snapshot(
     feasibility::check(ctx, &problem)
 }
 
-pub struct LocalBackend {
-    pub directory: PathBuf,
-    pub path: PathBuf,
-}
-impl optimization::Backend for LocalBackend {
-    fn solve(
-        &self,
-        ctx: &Context,
-        request: &optimization::Request,
-    ) -> Result<optimization::Solution> {
-        let path = if !self.path.as_os_str().is_empty() {
-            self.path.clone()
-        } else {
-            solver::Provider::new(self.directory.clone()).installed()?.ok_or_else(|| Error::new("solver_missing", "HiGHS fehlt; zuerst solver install ausführen und dem Download ausdrücklich zustimmen"))?
-        };
-        optimization::Highs { path }.solve(ctx, request)
-    }
-}
-
 fn budget_duration(seconds: i64) -> Result<Duration> {
     config::budget(seconds).map_err(|cause| {
         cause.context(Error::new(
@@ -226,15 +194,4 @@ fn budget_duration(seconds: i64) -> Result<Duration> {
             "Zeitbudget muss eine gültige positive Sekundenzahl sein.",
         ))
     })
-}
-
-pub fn solver_status(dir: &Path, cfg: &Config) -> Result<Option<PathBuf>> {
-    if !cfg.solver_path.is_empty() {
-        let path = PathBuf::from(&cfg.solver_path);
-        if !path.is_file() {
-            bail!("konfigurierter Solverpfad ungültig: {}", path.display());
-        }
-        return Ok(Some(path));
-    }
-    solver::Provider::new(dir.to_path_buf()).installed()
 }

@@ -35,9 +35,7 @@ pub fn run_presented(
 ) -> Result<()> {
     ctx.check()?;
     let global = parse(args, &["data-dir", "db"], &["no-color", "no-progress"])?;
-    let delayed = global.rest.first().is_some_and(|s| s == "solver")
-        && global.rest.get(1).is_some_and(|s| s == "install");
-    if !delayed && let Some(p) = presentation {
+    if let Some(p) = presentation {
         p.enable_native_ansi();
     }
 
@@ -58,7 +56,6 @@ pub fn run_presented(
         "analyze",
         "allocate",
         "results",
-        "solver",
         "school-year",
         "period",
         "participant",
@@ -75,9 +72,6 @@ pub fn run_presented(
         (!global.text("db").is_empty()).then(|| PathBuf::from(global.text("db"))),
     );
     let rest = &global.rest[1..];
-    if command == "solver" {
-        return run_solver(ctx, &app, rest, input, out, interactive, presentation);
-    }
     let cfg = app.configuration()?;
     let common = ["yes", "dry-run", "json"];
     let (mut flags, action) = match command {
@@ -224,7 +218,7 @@ pub fn run_presented(
         } else {
             let snapshot = app.snapshot(ctx)?;
             let snapshot = if command == "allocate" {
-                app.allocate(ctx, &snapshot, period, seconds, &cfg.solver_path)?
+                app.allocate(ctx, &snapshot, period, seconds)?
             } else {
                 snapshot
             };
@@ -338,7 +332,7 @@ fn load(path: &str) -> Result<Value> {
     }
     domain::parse_json_value(std::str::from_utf8(&bytes)?)
 }
-fn confirm(
+pub(crate) fn confirm(
     ctx: &Context,
     flags: &Flags,
     input: &mut dyn BufRead,

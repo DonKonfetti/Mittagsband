@@ -19,16 +19,9 @@ jiff.workspace = true
 rusqlite.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
-flate2.workspace = true
-tar.workspace = true
-zip.workspace = true
-reqwest.workspace = true
-tokio.workspace = true
 getrandom.workspace = true
 same-file.workspace = true
-
-[target.'cfg(unix)'.dependencies]
-libc.workspace = true
+highs-sys.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true

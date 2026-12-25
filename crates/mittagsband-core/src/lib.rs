@@ -10,6 +10,5 @@ pub mod journal;
 pub mod model;
 pub mod optimization;
 pub mod results;
-pub mod solver;
 pub mod store;
 pub mod validation;

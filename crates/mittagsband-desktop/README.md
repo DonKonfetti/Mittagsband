@@ -7,7 +7,7 @@ Die Desktop-Oberfläche mit [Tauri](https://tauri.app/) führt in fünf Schritte
 ## Umfang
 
 - Enthalten: Perioden und Schuljahre anlegen, Schüler ins nächste Schuljahr übernehmen, Kurse als Matrix aus Kurs und Tag, Schüler und Teilnahme, Wünsche per Formular, Verteilen mit Abbruch, Listen nach Kurs, Schüler und Stammgruppe, Drucken.
-- HiGHS lässt sich unter „Verteilen“ nach ausdrücklicher Zustimmung herunterladen.
+- HiGHS ist eingebaut; zum Verteilen sind weder Download noch Netz nötig.
 - „Daten sichern“ speichert die gesamte Planung in eine Datei und spielt sie wieder ein.
 - „Lizenzhinweise“ unten links zeigt die Lizenztexte aller enthaltenen Rust-Pakete, auch ohne Planung. Systembibliotheken, die das AppImage mitbringt (etwa WebKitGTK), stehen dort nicht.
 - Nicht enthalten: Einstellungen, Import und Export.
@@ -24,7 +24,7 @@ Unter Linux legt `mittagsband-desktop --menueintrag` einmalig einen Eintrag mit 
 
 Beim ersten Start wird erst nach einem Klick auf „Neue Planung beginnen“ etwas angelegt. Eine beschädigte oder inkompatible Datei wird gemeldet und nicht verändert.
 
-Zum Verteilen eigener Daten braucht das Programm HiGHS: aus den gemeinsamen Einstellungen, aus einer Installation im selben Datenordner oder über `--solver DATEI`. Fehlt es oder ist die Installation beschädigt, bietet „Verteilen“ den Download an. Eine Rückfrage nennt Version, Quelle und Speicherort; erst danach geht das Programm ins Netz. Der Link zur Quelle öffnet die fest hinterlegte Projektseite im normalen Browser. Das Programmfenster selbst lädt nur die eigene Oberfläche. Es prüft Archiv und Programm anhand fester Prüfsummen und verwendet die Installation danach offline. Ist ein eigener Pfad eingestellt, hätte er Vorrang; dann entfällt das Angebot. Nur Beispieldaten nutzen ohne `--solver` ein einfaches Testverfahren mit drei Sekunden künstlicher Wartezeit. Es liefert gültige, aber nicht nachweislich beste Verteilungen.
+Eigene Daten verteilt das eingebaute HiGHS. Das Programmfenster lädt nur die eigene Oberfläche. Nur Beispieldaten nutzen ein einfaches Testverfahren mit drei Sekunden künstlicher Wartezeit. Es liefert gültige, aber nicht nachweislich beste Verteilungen.
 
 Zum Ausprobieren mit leerem Bestand einen eigenen Ordner angeben: `mittagsband-desktop --data-dir ./probe`.
 
@@ -75,7 +75,7 @@ Das Crate gehört zum gemeinsamen Cargo-Workspace; das Programm liegt danach unt
 
 AppImage mit installiertem `tauri-cli` 2, am besten auf einem alten System wie Ubuntu 22.04: in diesem Ordner `cargo tauri build --bundles appimage -- --locked`.
 
-Der Job „Desktop“ in der [Pipeline](../../.github/workflows/rust.yml) baut nativ unter Windows/x64, Linux/x64 (Ubuntu 22.04) und macOS/ARM64, installiert mit hinterlegter Zustimmung das echte HiGHS und verteilt damit. Formatprüfung, Clippy und die übrigen Tests laufen im gemeinsamen Job für den ganzen Workspace; die Tests des Desktop-Crates laufen zusätzlich unter Ubuntu 22.04. Die Fenstertests laufen nur unter Linux. Unter macOS und Windows prüft er, ob sich ein Fenster öffnet und dabei nichts ohne Zustimmung entsteht, unter Windows auch das Schließen. Dateidialoge und Drucken prüft er nirgends.
+Der Job „Desktop“ in der [Pipeline](../../.github/workflows/rust.yml) baut nativ unter Windows/x64, Linux/x64 (Ubuntu 22.04) und macOS/ARM64, verteilt mit dem eingebauten HiGHS und bricht eine Berechnung ab. Formatprüfung, Clippy und die übrigen Tests laufen im gemeinsamen Job für den ganzen Workspace; die Tests des Desktop-Crates laufen zusätzlich unter Ubuntu 22.04. Die Fenstertests laufen nur unter Linux. Unter macOS und Windows prüft er, ob sich ein Fenster öffnet und dabei nichts ohne Zustimmung entsteht, unter Windows auch das Schließen. Dateidialoge und Drucken prüft er nirgends.
 
 Die Pipeline bietet nur Bildschirmfotos zum Herunterladen an, nicht die Programme selbst: Dafür sind noch [Lizenzfragen](../../docs/Aufgabenpakete.md#desktop-oberfläche) offen (T5). Bis dahin selbst bauen: Unter Windows entsteht eine einzelne EXE ohne weitere DLL, unter Linux ein AppImage und unter macOS mit `cargo tauri build --bundles app -- --locked` eine nur ad hoc signierte `Mittagsband.app`.
 
@@ -92,19 +92,19 @@ node tests/erststart.mjs ../../target/release/mittagsband-desktop ../../target/r
 node tests/sicherung.mjs ../../target/release/mittagsband-desktop ../../target/release/mittagsband /tmp/bilder
 bash tests/start.sh ../../target/release/mittagsband-desktop /tmp/bilder/start.png
 node tests/tempo.mjs ../../target/release/mittagsband-desktop 500
-node tests/highs.mjs ../../target/release/mittagsband-desktop ../../target/release/mittagsband /tmp/bilder --download-erlaubt 200
-MITTAGSBAND_ACCEPT_HIGHS_DOWNLOAD=1 cargo test --release --locked echtes_highs -- --ignored
+node tests/highs.mjs ../../target/release/mittagsband-desktop ../../target/release/mittagsband /tmp/bilder 200
+cargo test --release --locked eingebautes_highs -- --ignored --nocapture
 cargo test --release --locked zeiten -- --ignored --nocapture
 ```
 
-`ablauf.mjs` bedient das echte Fenster nur mit der Tastatur, `planung.mjs` legt ab leerem Bestand eine Planung über zwei Schuljahre an und löscht sie wieder, `erststart.mjs` prüft Anlegen, Neustart, Konflikte mit der CLI, Schließen während des Speicherns, fehlendes HiGHS bei gesperrtem Netz, das Betriebsprotokoll und eine beschädigte Datei. `sicherung.mjs` speichert und spielt ein, auch auf einem leeren Rechner und nach einer Beschädigung; ein Platzhalter ersetzt dabei den Dateidialog. Geprüft wird auch, dass ein fehlender Dateidialog gemeldet wird, dass ein offener das Schließen nicht verhindert und dass das Fenster offen bleibt, solange eine Sicherung läuft. `highs.mjs` und `echtes_highs` laden das echte HiGHS in einen temporären Ordner und nur mit der angegebenen Zustimmung; alle anderen Prüfungen laden nichts. Unter Linux benötigen die Skripte `WebKitWebDriver` und `xdotool`, unter Windows `tauri-driver` und `msedgedriver`; der Windows-Weg ist noch nicht ausprobiert. `start.sh` prüft unter Linux und macOS nur, dass sich das Fenster öffnet und ohne Zustimmung nichts entsteht. Ohne grafische Sitzung hilft unter Linux `bash tests/xvfb.sh` vor dem Aufruf.
+`ablauf.mjs` bedient das echte Fenster nur mit der Tastatur, `planung.mjs` legt ab leerem Bestand eine Planung über zwei Schuljahre an und löscht sie wieder, `erststart.mjs` prüft Anlegen, Neustart, Konflikte mit der CLI, Schließen während des Speicherns, ungültige Einstellungen, das Verteilen mit eingebautem HiGHS ohne Netz, das Betriebsprotokoll und eine beschädigte Datei. `sicherung.mjs` speichert und spielt ein, auch auf einem leeren Rechner und nach einer Beschädigung; ein Platzhalter ersetzt dabei den Dateidialog. Geprüft wird auch, dass ein fehlender Dateidialog gemeldet wird, dass ein offener das Schließen nicht verhindert und dass das Fenster offen bleibt, solange eine Sicherung läuft. `highs.mjs` und `eingebautes_highs` verteilen größere erfundene Bestände mit dem eingebauten HiGHS und brechen eine laufende Berechnung ab. Keine Prüfung lädt etwas herunter. Unter Linux benötigen die Skripte `WebKitWebDriver` und `xdotool`, unter Windows `tauri-driver` und `msedgedriver`; der Windows-Weg ist noch nicht ausprobiert. `start.sh` prüft unter Linux und macOS nur, dass sich das Fenster öffnet und ohne Zustimmung nichts entsteht. Ohne grafische Sitzung hilft unter Linux `bash tests/xvfb.sh` vor dem Aufruf.
 
 ## Hinweise zur Umsetzung
 
 - **Symbol:** `icons/icon.svg` ist die Vorlage für `icon.png` (256 Pixel), `icon.ico` (16 bis 256 Pixel) und das Symbol über der Navigation in `ui/app.js`.
 - **Speichern:** Jede Änderung wird sofort gespeichert. Der Kern prüft und schreibt dabei den ganzen Bestand; bei 500 Schülern dauert das auf dem Entwicklungsrechner rund 115 ms. Die Wunscheingabe zeigt Änderungen sofort und speichert im Hintergrund. Beim Schließen wartet das Fenster, bis alles gespeichert ist. Hat die CLI den Stand inzwischen geändert, wird nichts überschrieben; die Oberfläche lädt neu, schließt ein offenes Formular mit dem alten Stand und nennt bei Wünschen die betroffenen Schüler.
 - **Merkmale:** Attribute mit anderen Werten als Ja oder Nein werden angezeigt, aber nie geändert. Verlangt ein Kurs ein Nein, speichert das Schülerformular ein abgewähltes Merkmal ausdrücklich als Nein. Wird nur die Stammgruppe geändert, unterbleibt das, damit Verteilungen gültig bleiben.
-- **HiGHS:** Der Download beachtet Proxys nur aus Umgebungsvariablen, nicht aus den Windows-Einstellungen. Er endet bei Stillstand, nicht nach fester Gesamtdauer.
+- **HiGHS:** Es rechnet in einem Hintergrund-Thread desselben Prozesses. „Abbrechen“ wirkt erst beim nächsten Prüfpunkt des Solvers, meist sofort. Beim Schließen des Fensters wartet das Programm darauf nur begrenzt.
 - **Protokoll:** Neue Einträge nur mit festen Texten, Zahlen und Fehlercodes schreiben, nie mit Meldungstexten oder Eingaben. Für Fehler `logging::failure` verwenden; neue Fehlerarten in `journal::causes` aufnehmen. Laufzeittexte nie mit `leak` zu festen Texten machen, denn feste Texte gelten als unbedenklich. In `app.js` meldet `trouble(e)` aufgefangene Fehler ohne `code`.
 - **Rechte:** Die Oberfläche darf nur die eigenen Befehle des Programms aufrufen. Sie hat keinen direkten Zugriff auf Dateien, Prozesse oder Netz; einen Webserver gibt es nicht.
 - **WebView2:** Autofill ist abgeschaltet und das Fenster läuft im privaten Modus, damit Windows keine eingegebenen Namen speichert.

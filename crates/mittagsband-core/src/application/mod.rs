@@ -20,7 +20,7 @@ mod lock;
 #[cfg(test)]
 mod tests;
 pub use backup::{Current, read_backup};
-pub use calculation::{LocalBackend, WishChoice, WishOptions, solver_status};
+pub use calculation::{WishChoice, WishOptions};
 pub use drafts::{OfferDraft, PeriodDraft, SchoolYearDraft, SchoolYearRow};
 pub use error::{Error, describe};
 pub use lock::acquire_allocation_lock;

@@ -111,6 +111,7 @@ Namen und Felder sind englisch, Beschreibungen und Meldungen deutsch. Die Client
 - Die Operationen wirken nacheinander und werden **ganz oder gar nicht** gespeichert.
 - `base_revision` ist Pflicht. Ist der Stand veraltet, kommt `conflict` mit der aktuellen Revision.
 - Neue Datensätze erhalten eine vorläufige Kennung wie `"new:basketball"`. Nur spätere Operationen desselben Plans dürfen darauf verweisen; doppelte und unbekannte Kennungen sind Fehler. Eine Kennung gilt nur für die Art des Datensatzes, den sie bezeichnet. Die Übernahme liefert die endgültigen Kennungen und die neue Revision.
+- Angebote, die `create_period` übernimmt oder `create_course` gleich mit anlegt, haben keine vorläufige Kennung. Sollen Wünsche im selben Plan darauf verweisen, legt `set_offer` das Angebot mit eigener `ref` an. Für übernommene Angebote folgen Wünsche in einem zweiten Plan.
 - Ein fehlendes Feld bleibt unverändert. Merkmale werden mit `set_attributes` und `remove_attributes` geändert, weil `null` ein gültiger Merkmalswert ist.
 - Der Kurs eines vorhandenen Angebots ist unveränderlich; für einen anderen Kurs braucht es ein neues Angebot.
 - `set_offer` ersetzt nur genannte Bedingungsarten; `remove_conditions` entfernt Platzzahl, Klassen oder Geschlechter, `remove_attribute_conditions` einzelne Merkmale. Alle übrigen bleiben erhalten und stehen in der Antwort.

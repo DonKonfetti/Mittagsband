@@ -75,6 +75,14 @@ pub fn validate(ctx: &Context, d: &Dataset) -> Result<()> {
                 year.student_id
             )
         }
+        if year.home_group.trim() != year.home_group {
+            // Lists are grouped by this name, and nobody would see the difference.
+            bail!(
+                "Schüler im Schuljahr {} / {}: Stammgruppe hat Leerraum am Rand",
+                year.start_year,
+                year.student_id
+            )
+        }
     }
     let periods = unique(ctx, &d.periods, |v| &v.id, "Periode")?;
     for period in &d.periods {

@@ -66,6 +66,7 @@ def check_workflow(r, root):
     apply(year, yes=False, success=False)
     r.unchanged(directory, before)
     apply(year)
+    require({y["start_year"]: y["home_group"] for y in r.export(directory)["student_years"]} == {2026: "Koalas", 2027: "Koalas"}, "home group not carried over")
     apply(year, success=False)
     period = plan("period", "create", "--year", "2027", "--name", "Neu", "--start", "2027-09-01", "--end", "2027-12-01", "--source", "p1")
     result = json.loads(apply(period).stdout)

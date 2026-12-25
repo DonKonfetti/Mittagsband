@@ -54,17 +54,17 @@ Die Bestätigungsantwort mit `--json` enthält `status`, die neue `revision`, `c
 
 ## Schuljahresübernahme
 
-`school-year create --year 2027` legt ein zunächst leeres Schuljahr 2027/28 an. Mit `--copy-previous` werden Schüler ausschließlich aus 2026/27 vorgeschlagen. Fehlt dieses Schuljahr, ist die Vorschau leer. Aktive Schüler unter Klasse 10 sind ausgewählt; inaktive Schüler und Zehntklässler sind abgewählt. Bereits ausgeschiedene Schüler fehlen. Neue Schüler werden nach dem Anlegen über einen Planungseingaben-Import erfasst.
+`school-year create --year 2027` legt ein zunächst leeres Schuljahr 2027/28 an. Mit `--copy-previous` werden Schüler ausschließlich aus 2026/27 vorgeschlagen. Fehlt dieses Schuljahr, ist die Vorschau leer. Aktive Schüler unter Klasse 10 sind ausgewählt; inaktive Schüler und Zehntklässler sind abgewählt. Bereits ausgeschiedene Schüler fehlen. Stammgruppe und Schuljahresattribute werden unverändert übernommen. Neue Schüler werden nach dem Anlegen über einen Planungseingaben-Import erfasst.
 
 `--rows DATEI` bearbeitet Vorschläge vor der Bestätigung. Beispiel:
 
 ```json
 [
-  {"student_id":"s1","selected":true,"grade":3,"status":"inactive","attributes":{"haus":1}}
+  {"student_id":"s1","selected":true,"grade":3,"home_group":"Koalas","status":"inactive","attributes":{"haus":1}}
 ]
 ```
 
-Erlaubt sind `student_id` und die optionalen Felder `selected`, `grade`, `status`, `attributes`. Nicht angegebene Werte bleiben beim Vorschlag. `attributes` ersetzt den vorgeschlagenen Attributsatz vollständig; `{}` entfernt alle Schuljahresattribute. Unbekannte Felder, doppelte Bearbeitungen und Schüler außerhalb der Vorschau sind Fehler. Statuswerte in JSON heißen `active`, `inactive`, `departed`; in SQLite werden sie als 1, 2, 3 gespeichert.
+Erlaubt sind `student_id` und die optionalen Felder `selected`, `grade`, `home_group`, `status`, `attributes`. Nicht angegebene Werte bleiben beim Vorschlag. `""` oder `null` bei `home_group` entfernt die Stammgruppe. `attributes` ersetzt den vorgeschlagenen Attributsatz vollständig; `{}` entfernt alle Schuljahresattribute. Unbekannte Felder, doppelte Bearbeitungen und Schüler außerhalb der Vorschau sind Fehler. Statuswerte in JSON heißen `active`, `inactive`, `departed`; in SQLite werden sie als 1, 2, 3 gespeichert.
 
 ## Periodenübernahme
 
@@ -94,11 +94,19 @@ Alle Quellangebote sind zunächst ausgewählt. `--offers DATEI` kann Auswahl, Ta
 
 `import --input DATEI` führt Datensätze anhand ihrer IDs zusammen, Kurse auch anhand ihres Namens; nicht genannte bleiben erhalten. Ungültige, doppelte und widersprüchliche Wünsche werden nach den [Importregeln](Mittagsband-Planung.md#wünsche) bereinigt. Auf stderr nennt jede `Warnung:` Schüler, Tag, Priorität, Angebot und Grund; geänderte Prioritäten erscheinen als `Hinweis:`. In der Vorschau stehen verworfene Wünsche unter `effects.rejected_wishes`, entfallende gespeicherte unter `effects.removed_wishes`. Entfielen gespeicherte Datensätze oder Werte, ist eine Bestätigung nötig. Mit `--strict` wird nichts gespeichert, wenn Wünsche entfielen oder zu bereinigen wären.
 
-Fehlen bei einem genannten Datensatz `attributes`, `leader` oder `variant`, bleiben die gespeicherten Werte erhalten. `{}` bei `attributes`, `""` bei `leader` und `variant` sowie `null` bei allen dreien löschen sie. Angegebene `attributes` ersetzen den ganzen Satz: Aus `{"haus": 1}` wird mit `{"neu": 1}` nur noch `{"neu": 1}`. Entfallende Werte stehen als `Hinweis:` auf stderr und in der Vorschau unter `effects.removed_values`; sie sind zu bestätigen, ohne Terminal mit `--yes`. `--strict` bricht ihretwegen nicht ab, erspart die Bestätigung aber auch nicht.
+Fehlen bei einem genannten Datensatz `attributes`, `home_group`, `leader` oder `variant`, bleiben die gespeicherten Werte erhalten. `{}` bei `attributes`, `""` bei den übrigen sowie `null` bei allen löschen sie. Angegebene `attributes` ersetzen den ganzen Satz: Aus `{"haus": 1}` wird mit `{"neu": 1}` nur noch `{"neu": 1}`. Entfallende Werte stehen als `Hinweis:` auf stderr und in der Vorschau unter `effects.removed_values`; sie sind zu bestätigen, ohne Terminal mit `--yes`. `--strict` bricht ihretwegen nicht ab, erspart die Bestätigung aber auch nicht.
+
+Stammgruppen lassen sich so für viele Schüler auf einmal eintragen. `grade` und `status` sind dabei Pflicht:
+
+```json
+{"schema_version":1,"student_years":[
+  {"start_year":2026,"student_id":"s1","grade":3,"status":"active","home_group":"Koalas"}
+]}
+```
 
 `export --output DATEI` schreibt ein vollständiges Backup, `--output -` auf stdout. Eine vorhandene Datei wird ohne Rückfrage überschrieben; für mehrere Sicherungsstände also verschiedene Namen verwenden. Mehr als 32 MiB werden abgelehnt, die vorhandene Datei bleibt dann erhalten. `restore --input DATEI` ersetzt den gesamten Bestand und zeigt vorher die Zahlen vor und nach der Wiederherstellung. `import` nimmt keine Backups an, `restore` keine reinen Planungsdaten.
 
-`export --input-only --output DATEI` schreibt nur die Planungsdaten. Bearbeitet lassen sie sich mit `replace-input --input DATEI --dry-run` als vollständiger Ersatz planen: Fehlende Datensätze werden dabei entfernt, fehlende `attributes`, `leader` und `variant` geleert. Die Folgen stehen in der Vorschau. Gespeicherte Wünsche zu entfernten oder verschobenen Angeboten, entfernten Tagen und Teilnahmen entfallen von selbst, auch wenn sie noch in der Datei stehen. Jeder andere ungültige Wunsch bricht ab, auch ein gespeicherter, den eine geänderte Bedingung im selben Ersatz ungültig macht: Er muss aus der Datei entfernt werden. Wer einen Schüler entfernt, muss zugleich seine Schuljahresdaten und Teilnahmen entfernen. Nennt ihn der Laufnachweis einer verbleibenden Periode, geht das nicht. Ohne Plan braucht `replace-input` zusätzlich `--revision HASH`.
+`export --input-only --output DATEI` schreibt nur die Planungsdaten. Bearbeitet lassen sie sich mit `replace-input --input DATEI --dry-run` als vollständiger Ersatz planen: Fehlende Datensätze werden dabei entfernt, fehlende `attributes`, `home_group`, `leader` und `variant` geleert. Die Folgen stehen in der Vorschau. Gespeicherte Wünsche zu entfernten oder verschobenen Angeboten, entfernten Tagen und Teilnahmen entfallen von selbst, auch wenn sie noch in der Datei stehen. Jeder andere ungültige Wunsch bricht ab, auch ein gespeicherter, den eine geänderte Bedingung im selben Ersatz ungültig macht: Er muss aus der Datei entfernt werden. Wer einen Schüler entfernt, muss zugleich seine Schuljahresdaten und Teilnahmen entfernen. Nennt ihn der Laufnachweis einer verbleibenden Periode, geht das nicht. Ohne Plan braucht `replace-input` zusätzlich `--revision HASH`.
 
 ## Verteilen und Ergebnisse
 
@@ -108,7 +116,7 @@ Fehlen bei einem genannten Datensatz `attributes`, `leader` oder `variant`, blei
 
 `status` ist `optimal`, wenn alle drei Ziele bewiesen sind, sonst `feasible`; `proven_stages` nennt die bewiesenen, `timed_out` ein erreichtes Zeitlimit. `result_state: "stale"` kennzeichnet veraltete Ergebnisse; ihr Lauf beweist nichts mehr, der Status ist dann `unknown`.
 
-Mit `--json` enthält der Bericht `schema_version`, Kurs- und Schülerlisten, Kennzahlen, Zuteilungen, Periodenmittel und unter `allocation_run` den Laufnachweis. Scores sind exakte Zeichenketten. In `statistics` zählt `participants` die Teilnehmerliste, `students` die vorhandenen Periodenmittel und `missing_period_scores` die fehlenden. `students_without_fulfilled_wish` teilt sich auf in `students_without_valid_wishes` und `students_with_valid_wishes_but_none_fulfilled`; bei veralteten Ergebnissen sind diese beiden `null`. `partial` kennzeichnet unvollständige veraltete Bestände; dann sind auch die drei Zielwerte in `value` und die Wunschkennzahlen `null`. Fehlende Mittel sind `null`, nicht 0.
+Mit `--json` enthält der Bericht `schema_version`, Kurs- und Schülerlisten, Kennzahlen, Zuteilungen, Periodenmittel und unter `allocation_run` den Laufnachweis. Die Schülerlisten nennen unter `home_group` die Stammgruppe im Schuljahr der Periode; ohne Stammgruppe fehlt das Feld. Scores sind exakte Zeichenketten. In `statistics` zählt `participants` die Teilnehmerliste, `students` die vorhandenen Periodenmittel und `missing_period_scores` die fehlenden. `students_without_fulfilled_wish` teilt sich auf in `students_without_valid_wishes` und `students_with_valid_wishes_but_none_fulfilled`; bei veralteten Ergebnissen sind diese beiden `null`. `partial` kennzeichnet unvollständige veraltete Bestände; dann sind auch die drei Zielwerte in `value` und die Wunschkennzahlen `null`. Fehlende Mittel sind `null`, nicht 0.
 
 ## Solver
 

@@ -20,6 +20,7 @@ Eine Schule bietet an festen Wochentagen Kurse an. Das Programm verteilt die Sch
 | Schuljahr | Bündelt die jährlichen Schülerdaten; Startjahr 2026 heißt „2026/27“. |
 | Periode | Planungszeitraum innerhalb eines Schuljahres, etwa ein Halbjahr. |
 | Veranstaltungstag | Wochentag einer Periode, an dem alle Teilnehmer je einen Kurs besuchen. |
+| Stammgruppe | Jahrgangsgemischte Klasse wie „Koalas“, meist über drei Klassenstufen (etwa 1–3). |
 | Kurs | Name und Leitung, wiederverwendbar über Tage und Perioden. |
 | Kursangebot | Durchführung eines Kurses an einem Veranstaltungstag mit eigenen Bedingungen und eigener Kapazität. |
 | Teilnahme | Aufnahme eines Schülers in eine Periode; gilt für alle ihre Tage. |
@@ -52,11 +53,12 @@ erDiagram
     TEILNAHME ||--o| PERIODENMITTEL : erhaelt
 ```
 
-- **Schüler** haben eine stabile ID über alle Schuljahre; Namen begründen keine Identität. Vorname, Nachname, Geschlecht und dauerhafte Attribute gehören zum Schüler, Klassenstufe, Status (aktiv, inaktiv, ausgeschieden) und jährliche Attribute zum Schuljahr. Das Geschlecht lässt sich nach dem Anlegen nicht mehr ändern. Ein Schüler lässt sich nicht löschen, solange Schuljahresdaten, Teilnahmen oder Ergebnisse auf ihn verweisen.
+- **Schüler** haben eine stabile ID über alle Schuljahre; Namen begründen keine Identität. Vorname, Nachname, Geschlecht und dauerhafte Attribute gehören zum Schüler, Klassenstufe, Stammgruppe, Status (aktiv, inaktiv, ausgeschieden) und jährliche Attribute zum Schuljahr. Das Geschlecht lässt sich nach dem Anlegen nicht mehr ändern. Ein Schüler lässt sich nicht löschen, solange Schuljahresdaten, Teilnahmen oder Ergebnisse auf ihn verweisen.
 - **Schuljahre** haben ein eindeutiges, unveränderliches Startjahr und keinen eigenen Zeitraum. Perioden liegen zwischen dem 1. Januar des Startjahres und dem 31. Dezember des Folgejahres und überlappen einander auch über Schuljahre hinweg nicht. Die Periodendaten bestimmen die Reihenfolge der Historie, nicht das Startjahr.
 - **Teilnehmer** einer neuen Periode sind zunächst alle aktiven Schüler des Schuljahres. Danach ändert sich die Liste nur ausdrücklich; Statuswechsel und neue Schüler führen zu einem Hinweis. Hinzufügen lässt sich jeder Schüler des Schuljahres, unabhängig vom Status.
 - **Kurse** mit gleichem Namen sind derselbe Kurs. Bedingungen gehören immer zum Angebot, nie zum Kurs. Mehrere Angebote desselben Kurses am selben Tag sind möglich und werden über ihre Variante unterschieden.
-- **Klassenstufe und Attribute** gelten in ihrem aktuellen Stand; frühere Werte innerhalb eines Schuljahres werden nicht gespeichert.
+- **Klassenstufe, Stammgruppe und Attribute** gelten in ihrem aktuellen Stand; frühere Werte innerhalb eines Schuljahres werden nicht gespeichert.
+- **Stammgruppen** sind freiwillig und bestehen nur aus ihrem Namen; gleiche Schreibweise bedeutet gleiche Gruppe. Sie dienen der Anzeige und den Listen nach der Verteilung, sind keine Teilnahmebedingung und beeinflussen weder Wünsche noch Verteilung.
 
 ### Teilnahmebedingungen
 
@@ -72,9 +74,9 @@ Beim **Schuljahr** kann ein früheres als Quelle dienen; die CLI verwendet das u
 - Inaktive Schüler sind abgewählt und bleiben bei Aufnahme inaktiv.
 - Zehntklässler sind abgewählt, lassen sich aber aufnehmen, etwa als Wiederholer. Liegen mehrere Jahre dazwischen, gilt das für alle, die rechnerisch über Klasse 10 hinaus wären.
 - Ausgeschiedene Schüler fehlen.
-- Jährliche Attribute werden übernommen.
+- Stammgruppe und jährliche Attribute werden unverändert übernommen. Wer die Stammgruppe wechselt, etwa von Klassenstufe 3 auf 4 oder von 6 auf 7, wird danach von Hand umgestellt.
 
-Auswahl, Klassenstufe, Status und Attribute lassen sich vor dem Speichern ändern; die Oberfläche bietet in der Vorschau nur Auswahl und Klassenstufe. Neue Schüler kommen erst danach hinzu.
+Auswahl, Klassenstufe, Stammgruppe, Status und Attribute lassen sich vor dem Speichern ändern; die Oberfläche bietet in der Vorschau nur Auswahl und Klassenstufe. Neue Schüler kommen erst danach hinzu.
 
 Bei der **Periode** kann jede vorhandene als Quelle dienen. Tage, Wunschmaximum, Scores und Angebote samt Bedingungen werden vorgeschlagen, Bezeichnung und Zeitraum nicht. Angebote erhalten eigene IDs; Änderungen wirken nicht auf die Quelle zurück. Entfällt ein Tag, muss jedes seiner Angebote einem anderen Tag zugeordnet oder abgewählt werden; die Oberfläche übernimmt solche Angebote nicht. Teilnehmer, Wünsche und Ergebnisse werden nie übernommen.
 
@@ -93,7 +95,7 @@ Beim **Import** gilt:
 - Derselbe Import ein zweites Mal ändert nichts.
 - `--strict` speichert nichts, wenn ein Wunsch zu bereinigen wäre oder gespeicherte Wünsche entfielen. Lücken allein sind kein Hindernis.
 
-Fehlerhafte Grunddaten brechen jeden Import vollständig ab. Datensätze werden anhand ihrer ID aktualisiert oder ergänzt, Kurse auch anhand ihres Namens; nicht genannte bleiben erhalten. Für Attribute, Kursleitung und Variante eines genannten Datensatzes gilt:
+Fehlerhafte Grunddaten brechen jeden Import vollständig ab. Datensätze werden anhand ihrer ID aktualisiert oder ergänzt, Kurse auch anhand ihres Namens; nicht genannte bleiben erhalten. Für Attribute, Stammgruppe, Kursleitung und Variante eines genannten Datensatzes gilt:
 
 - Fehlt das Feld, bleibt der gespeicherte Wert erhalten.
 - Ein ausdrücklich leeres Feld löscht ihn.
@@ -145,11 +147,11 @@ Prüfung und Optimierung haben zusammen standardmäßig 60 Sekunden. Läuft die 
 
 ### Veraltung
 
-Ändert sich etwas, wovon ein Ergebnis abhängt, wird es veraltet: Teilnehmer, Tage, Angebote, Bedingungen, Wünsche, Scores, berechtigungsrelevante Schülerdaten oder die Historie aus früheren Perioden. Ergebnisse von Schülern, die in einer früheren Periode keinen Wunsch hatten, gehören nicht dazu. Das setzt sich auf spätere Perioden fort. Reine Anzeigedaten wie Namen und ein erneuter Import derselben Daten ändern nichts. Veraltete Ergebnisse bleiben sichtbar und gekennzeichnet, zählen aber nicht zur Historie; ihre Zahl der Schüler ohne gültige Wünsche ist nicht mehr verfügbar, weil der damalige Wunschstand nicht gespeichert wird.
+Ändert sich etwas, wovon ein Ergebnis abhängt, wird es veraltet: Teilnehmer, Tage, Angebote, Bedingungen, Wünsche, Scores, berechtigungsrelevante Schülerdaten oder die Historie aus früheren Perioden. Ergebnisse von Schülern, die in einer früheren Periode keinen Wunsch hatten, gehören nicht dazu. Das setzt sich auf spätere Perioden fort. Reine Anzeigedaten wie Namen oder Stammgruppen und ein erneuter Import derselben Daten ändern nichts. Veraltete Ergebnisse bleiben sichtbar und gekennzeichnet, zählen aber nicht zur Historie; ihre Zahl der Schüler ohne gültige Wünsche ist nicht mehr verfügbar, weil der damalige Wunschstand nicht gespeichert wird.
 
 ### Löschen und Ändern
 
-Bevor Datensätze entfallen, werden die Folgen angezeigt und bestätigt; gespeichert wird in einem Schritt. Beim [Import](#wünsche) gilt das auch für entfallende Attribute, Kursleitungen und Varianten, nicht aber für geänderte.
+Bevor Datensätze entfallen, werden die Folgen angezeigt und bestätigt; gespeichert wird in einem Schritt. Beim [Import](#wünsche) gilt das auch für entfallende Attribute, Stammgruppen, Kursleitungen und Varianten, nicht aber für geänderte.
 
 | Änderung | Folge |
 | --- | --- |

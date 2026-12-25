@@ -6,7 +6,7 @@ Die Desktop-Oberfläche mit [Tauri](https://tauri.app/) führt in fünf Schritte
 
 ## Umfang
 
-- Enthalten: Perioden und Schuljahre anlegen, Schüler ins nächste Schuljahr übernehmen, Kurse als Matrix aus Kurs und Tag, Schüler und Teilnahme, Wünsche per Formular, Verteilen mit Abbruch, Listen nach Kurs und Schüler, Drucken.
+- Enthalten: Perioden und Schuljahre anlegen, Schüler ins nächste Schuljahr übernehmen, Kurse als Matrix aus Kurs und Tag, Schüler und Teilnahme, Wünsche per Formular, Verteilen mit Abbruch, Listen nach Kurs, Schüler und Stammgruppe, Drucken.
 - HiGHS lässt sich unter „Verteilen“ nach ausdrücklicher Zustimmung herunterladen.
 - „Daten sichern“ speichert die gesamte Planung in eine Datei und spielt sie wieder ein.
 - „Lizenzhinweise“ unten links zeigt die Lizenztexte aller enthaltenen Rust-Pakete, auch ohne Planung. Systembibliotheken, die das AppImage mitbringt (etwa WebKitGTK), stehen dort nicht.
@@ -53,11 +53,13 @@ Zur Fehlersuche schreibt das Programm nach `logs/mittagsband.log` im Datenordner
 
 - **Schuljahr:** Es ergibt sich aus dem Beginn der Periode; ab dem 1. Juli zählt das neue Schuljahr. Fehlt es noch, entsteht es zusammen mit der Periode. Danach steht das Schuljahr der Periode fest; ein Beginn, der zu einem anderen gehört, wird abgelehnt.
 - **Übernahme:** Gibt es ein früheres Schuljahr, schlägt das Programm dessen Schüler mit erhöhter Klasse vor. Liegen mehrere Jahre dazwischen, steigt die Klasse entsprechend. Wer über Klasse 10 käme oder inaktiv ist, ist nicht angekreuzt.
+- **Stammgruppe:** Sie ist freiwillig und gilt je Schuljahr. Das Schülerformular schlägt die Gruppen des Schuljahres vor. Sobald eine eingetragen ist, zeigt die Schülertabelle eine Spalte und einen Filter dafür, und unter „Listen“ gibt es „Nach Stammgruppe“. Schüler ohne Stammgruppe stehen dort am Ende. Im Druck beginnt jede Gruppe auf einer neuen Seite mit eigener Seitenzählung. Eine Änderung lässt Wünsche und Verteilungen gültig.
+- **Stammgruppe im neuen Schuljahr:** Sie wird unverändert übernommen. Wer danach die Gruppe wechselt, findet sich mit beiden Filtern zusammen, etwa Klasse 4 und „Koalas“.
 - **Kurse übernehmen:** Eine neue Periode kann die Kurse einer früheren mit allen Bedingungen kopieren. Die Auswahl der Quelle setzt auch Kurstage und Wünsche je Tag; Abweichungen davon nennt das Formular. Angebote an nicht gewählten Tagen entfallen; das Formular nennt ihre Zahl.
 - **Wünsche je Tag:** Der erste Wunsch zählt 1, jeder weitere halb so viel wie der vorige. Vorhandene andere Punktewerte bleiben erhalten.
 - **Verluste:** Gehen durch eine Änderung Wünsche, Kursangebote, fertige Zuteilungen oder Ausgleichswerte (Periodenmittel) verloren, nennt eine Rückfrage die Folgen, auch die danach veralteten Verteilungen anderer Perioden. Löschen fragt immer nach. Unter „Schuljahre verwalten“ wird ein Schuljahr mit allen Perioden in einem Schritt gelöscht.
 - **Schüler entfernen:** Kommt ein Schüler nach dem Entfernen oder nach dem Löschen eines Schuljahres oder einer Periode nirgends mehr vor, wird er ganz gelöscht. Nur gespeicherte Verteilungsnachweise anderer Perioden halten seinen Namen noch fest. Verschwindet der letzte davon beim Neuverteilen, wird der Schüler ebenfalls gelöscht; die Rückfrage kündigt das an.
-- **Gleiche Namen:** Beim Wiederaufnehmen und bei der Übernahme stehen letztes Schuljahr, Klasse, Geschlecht und Merkmale dabei, notfalls die Kennung.
+- **Gleiche Namen:** Beim Wiederaufnehmen und bei der Übernahme stehen letztes Schuljahr, Klasse, Stammgruppe, Geschlecht und Merkmale dabei, notfalls die Kennung.
 - **Kursleitung:** Sie gilt für alle Perioden. Wer einen vorhandenen Kurs neu anbietet, sieht seine Leitung und einen Hinweis, wenn er sie ändert.
 - **Nicht im Formular:** Varianten und Bedingungen, die keine Ja/Nein-Merkmale sind, werden angezeigt und bleiben beim Bearbeiten erhalten.
 

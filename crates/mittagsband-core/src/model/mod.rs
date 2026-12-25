@@ -3,7 +3,9 @@ use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-use crate::domain::{Attributes, Course, CourseAlias, Day, Offer, Score, deserialize_attributes};
+use crate::domain::{
+    Attributes, Course, CourseAlias, Day, Offer, Score, deserialize_attributes, deserialize_trimmed,
+};
 
 mod validation;
 pub use validation::{
@@ -75,6 +77,10 @@ pub struct StudentYear {
     pub start_year: i16,
     pub student_id: String,
     pub grade: i64,
+    /// Mixed-grade class such as "Koalas"; empty if there is none. For display only: neither
+    /// eligibility nor the allocation depends on it. Always written, like [`Course::leader`].
+    #[serde(default, deserialize_with = "deserialize_trimmed")]
+    pub home_group: String,
     pub status: StudentStatus,
     #[serde(default, deserialize_with = "deserialize_attributes")]
     pub attributes: Attributes,
@@ -188,6 +194,7 @@ impl Default for Dataset {
 pub(crate) struct Omitted {
     pub student_attributes: BTreeSet<usize>,
     pub year_attributes: BTreeSet<usize>,
+    pub home_groups: BTreeSet<usize>,
     pub leaders: BTreeSet<usize>,
     pub variants: BTreeSet<usize>,
 }
@@ -280,6 +287,7 @@ pub fn decode_import(ctx: &crate::context::Context, input: impl std::io::Read) -
     let omitted = Omitted {
         student_attributes: without("students", "attributes"),
         year_attributes: without("student_years", "attributes"),
+        home_groups: without("student_years", "home_group"),
         leaders: without("courses", "leader"),
         variants: without("offers", "variant"),
     };

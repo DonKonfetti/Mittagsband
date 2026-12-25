@@ -78,6 +78,42 @@ fn only_version_three_and_known_fields_are_accepted() {
 }
 
 #[test]
+fn home_group_is_optional_trimmed_and_always_written() {
+    let ctx = Context::background();
+    let base = serde_json::to_value(fixture()).unwrap();
+    assert_eq!(base["student_years"][0]["home_group"], "Koalas");
+    let read = |value: Option<serde_json::Value>| {
+        let mut data = base.clone();
+        let year = data["student_years"][0].as_object_mut().unwrap();
+        year.remove("home_group");
+        if let Some(value) = value {
+            year.insert("home_group".into(), value);
+        }
+        let bytes = serde_json::to_vec(&data).unwrap();
+        decode(&ctx, bytes.as_slice()).map(|d| d.student_years[0].home_group.clone())
+    };
+    use serde_json::json;
+    for (value, expected) in [
+        (None, ""),
+        (Some(json!(null)), ""),
+        (Some(json!("")), ""),
+        (Some(json!(" \t")), ""),
+        (Some(json!(" Rote Füchse\u{85}")), "Rote Füchse"),
+    ] {
+        assert_eq!(read(value.clone()).unwrap(), expected, "{value:?}");
+    }
+    assert!(read(Some(json!(7))).is_err());
+    let mut data = fixture();
+    data.student_years[0].home_group.clear();
+    let text = serde_json::to_string(&data).unwrap();
+    assert!(text.contains(r#""home_group":"""#));
+    // A database edited by hand must not split a group invisibly.
+    data.student_years[0].home_group = "Koalas ".into();
+    let error = validate(&ctx, &data).unwrap_err();
+    assert!(error.to_string().contains("Stammgruppe"), "{error}");
+}
+
+#[test]
 fn periods_use_inclusive_global_boundaries_and_school_year_window() {
     let ctx = Context::background();
     let mut data = fixture();

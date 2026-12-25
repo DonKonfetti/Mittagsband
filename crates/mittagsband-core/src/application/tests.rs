@@ -414,6 +414,7 @@ fn later_new_or_active_students_only_receive_notices_for_existing_periods() {
         start_year: 2026,
         student_id: id.clone(),
         grade: 1,
+        home_group: String::new(),
         status: StudentStatus::Active,
         attributes: Attributes::new(),
     };

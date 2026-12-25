@@ -78,7 +78,7 @@ pub(super) fn prepare(
                     if !flags.text("rows").is_empty() {
                         patch_rows(&mut draft, &load(flags.text("rows"))?)?;
                     }
-                    let rows:Vec<_>=draft.rows().iter().map(|r|mittagsband_core::json_value!({"student_id":r.student_id(),"name":r.name(),"selected":r.selected,"grade":r.grade,"status":r.status,"display_status":r.display_status(),"attributes":r.attributes})).collect();
+                    let rows:Vec<_>=draft.rows().iter().map(|r|mittagsband_core::json_value!({"student_id":r.student_id(),"name":r.name(),"selected":r.selected,"grade":r.grade,"home_group":r.home_group,"status":r.status,"display_status":r.display_status(),"attributes":r.attributes})).collect();
                     let preview = mittagsband_core::json_value!({"start_year":draft.start_year(),"source_year":draft.source_year(),"rows":rows});
                     (app.prepare_school_year(ctx, &draft)?, preview)
                 }
@@ -210,7 +210,14 @@ fn patches<'a>(value: &'a Value, fields: &[&str], id: &str) -> Result<Vec<&'a Va
 fn patch_rows(draft: &mut application::SchoolYearDraft, value: &Value) -> Result<()> {
     for patch in patches(
         value,
-        &["student_id", "selected", "grade", "status", "attributes"],
+        &[
+            "student_id",
+            "selected",
+            "grade",
+            "home_group",
+            "status",
+            "attributes",
+        ],
         "student_id",
     )? {
         let id = patch["student_id"]
@@ -229,6 +236,17 @@ fn patch_rows(draft: &mut application::SchoolYearDraft, value: &Value) -> Result
         }
         if let Some(value) = fields.get("grade") {
             row.grade = value.as_i64().context("grade muss eine ganze Zahl sein")?;
+        }
+        if let Some(value) = fields.get("home_group") {
+            let text = if value.is_null() {
+                Some("")
+            } else {
+                value.as_str()
+            };
+            row.home_group = text
+                .context("home_group muss Text oder null sein")?
+                .trim()
+                .into();
         }
         if let Some(value) = fields.get("status") {
             row.status = domain::from_json_value(value)?;

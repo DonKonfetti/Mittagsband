@@ -159,6 +159,9 @@ pub(super) fn write_snapshot_results(
                 .to_owned(),
         );
     }
+    let start_year = (snapshot.input.periods.iter())
+        .find(|p| p.id == period)
+        .map(|p| p.start_year);
     let participants: Vec<_> = snapshot
         .input
         .participations
@@ -173,7 +176,17 @@ pub(super) fn write_snapshot_results(
                 .iter()
                 .find(|s| s.id == p.student_id)
                 .context("Schüler fehlt")?;
-            value["student_lists"].as_array_mut().context("Schülerlisten fehlen")?.push(mittagsband_core::json_value!({"student_id":student.id,"first_name":student.first_name,"last_name":student.last_name,"name":student.display_name(),"period_score":null,"fulfilled_wishes":null,"allocations":[]}));
+            let mut row = mittagsband_core::json_value!({"student_id":student.id,"first_name":student.first_name,"last_name":student.last_name,"name":student.display_name(),"period_score":null,"fulfilled_wishes":null,"allocations":[]});
+            // Left out if empty, like in the report itself.
+            let year = (snapshot.input.student_years.iter())
+                .find(|y| y.student_id == p.student_id && Some(y.start_year) == start_year);
+            if let Some(year) = year.filter(|y| !y.home_group.is_empty()) {
+                row["home_group"] = mittagsband_core::json_value!(year.home_group);
+            }
+            value["student_lists"]
+                .as_array_mut()
+                .context("Schülerlisten fehlen")?
+                .push(row);
         }
     }
     value["student_lists"]

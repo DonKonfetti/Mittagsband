@@ -67,6 +67,7 @@ fn participate(d: &mut Dataset, s: usize, period: &str, start_year: i16) {
             start_year,
             student_id: student_id.clone(),
             grade: 4,
+            home_group: String::new(),
             status: model::StudentStatus::Active,
             attributes: Default::default(),
         });

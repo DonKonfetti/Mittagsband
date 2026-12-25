@@ -179,6 +179,12 @@ where
 {
     Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
 }
+/// Text whose surrounding whitespace is never meaningful; null is empty.
+pub(crate) fn deserialize_trimmed<'de, D: Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<String, D::Error> {
+    Ok(null_default::<D, String>(d)?.trim().into())
+}
 pub(crate) fn deserialize_exact_value<'de, D: Deserializer<'de>>(
     d: D,
 ) -> std::result::Result<Value, D::Error> {

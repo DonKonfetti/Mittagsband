@@ -110,7 +110,7 @@ def fixture(n):
         for p, pid in enumerate(("previous", "current")):
             if p == 0 and i%10 == 0:
                 continue
-            d["student_years"].append({"start_year": 2024+p, "student_id": sid, "grade": 5+p+i%2, "status": "active",
+            d["student_years"].append({"start_year": 2024+p, "student_id": sid, "grade": 5+p+i%2, "home_group": ("Koalas", "Eulen", "")[(i+p)%3], "status": "active",
                                        "attributes": {"access": True, "haus": 1+i%2}})
             d["participations"].append({"period_id": pid, "student_id": sid})
             for day in d["days"]:
@@ -305,6 +305,7 @@ class Oracle:
         for s in personal:
             sid = s["student_id"]
             labels(s, sid)
+            require(s.get("home_group", "") == self.enrolled[sid].get("home_group", ""), "personal home group")
             require(Fraction(s["period_score"]) == means[sid]
                     and s["fulfilled_wishes"] == fulfilled[sid], "personal score")
             require(len(s["allocations"]) == len(self.days) and {a["day_id"] for a in s["allocations"]} == set(self.days), "personal days")

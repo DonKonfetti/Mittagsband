@@ -21,6 +21,7 @@
       "start_year": 2026,
       "student_id": "s1",
       "grade": 3,
+      "home_group": "Koalas",
       "status": "active",
       "attributes": {
         "basketball": true

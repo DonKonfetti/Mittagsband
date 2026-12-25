@@ -29,6 +29,12 @@ const LAST: [&str; 24] = [
     "Jansen", "Keller", "Lehmann", "Maurer", "Neumann", "Otto", "Peters", "Richter", "Schulz",
     "Tran", "Ulrich", "Vogel", "Wagner", "Yilmaz", "Ziegler",
 ];
+/// Zwei Stammgruppen für je drei Klassenstufen; Klasse 10 gehört zu den ältesten.
+const GROUPS: [[&str; 2]; 3] = [
+    ["Koalas", "Waschbären"],
+    ["Eulen", "Füchse"],
+    ["Adler", "Luchse"],
+];
 /// Name, Leitung, Plätze je Tag (Mo, Mi, Fr; 0 = kein Angebot), Klassen, Merkmal nötig.
 type CourseRow = (
     &'static str,
@@ -114,6 +120,7 @@ fn dataset(students: usize) -> Result<Dataset> {
                 start_year,
                 student_id: id.clone(),
                 grade,
+                home_group: GROUPS[(grade as usize - 1).min(8) / 3][i / 10 % 2].into(),
                 status: StudentStatus::Active,
                 attributes,
             });

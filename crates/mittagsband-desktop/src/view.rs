@@ -23,6 +23,8 @@ pub struct Student {
 #[derive(Debug, Serialize)]
 pub struct Year {
     pub grade: i64,
+    /// Stammgruppe; leer, wenn keine eingetragen ist.
+    pub group: String,
     pub status: StudentStatus,
     pub marks: Vec<String>,
     /// Merkmale, die hier einen anderen Wert als Ja/Nein haben und unberührt bleiben.
@@ -122,6 +124,7 @@ pub fn build(snapshot: &Snapshot) -> View {
             year.student_id.clone(),
             Year {
                 grade: year.grade,
+                group: year.home_group.clone(),
                 status: year.status,
                 marks: marks.iter().filter(on).cloned().collect(),
                 other: marks.iter().filter(other).cloned().collect(),

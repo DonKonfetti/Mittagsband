@@ -96,6 +96,8 @@ pub struct StudentInput {
     pub last: String,
     pub gender: String,
     pub grade: i64,
+    /// Stammgruppe; leer, wenn der Schüler keine hat.
+    pub group: String,
     pub status: StudentStatus,
     /// Fehlt beim Wiederaufnehmen: vorhandene Merkmale bleiben, wie sie sind.
     pub marks: Option<Vec<String>>,
@@ -422,6 +424,7 @@ impl App {
                         start_year,
                         student_id: id.clone(),
                         grade: input.grade,
+                        home_group: String::new(),
                         status: input.status,
                         attributes: BTreeMap::new(),
                     });
@@ -429,6 +432,7 @@ impl App {
                 });
             let year = &mut data.student_years[position];
             year.grade = input.grade;
+            year.home_group = input.group.trim().into();
             year.status = input.status;
             if let Some(marks) = &input.marks {
                 set_marks(old, &data.students[index].attributes, year, marks);

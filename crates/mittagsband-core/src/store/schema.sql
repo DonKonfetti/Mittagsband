@@ -10,6 +10,7 @@ CREATE TABLE student_attributes(
 CREATE TABLE student_years(
  start_year INTEGER NOT NULL REFERENCES school_years(start_year) ON DELETE CASCADE,
  student_id TEXT NOT NULL REFERENCES students(id),grade INTEGER NOT NULL CHECK(grade BETWEEN 1 AND 10),
+ home_group TEXT NOT NULL,
  status INTEGER NOT NULL CHECK(typeof(status)='integer' AND status IN(1,2,3)),PRIMARY KEY(start_year,student_id));
 CREATE TABLE student_year_attributes(
  start_year INTEGER NOT NULL,student_id TEXT NOT NULL,name TEXT NOT NULL,

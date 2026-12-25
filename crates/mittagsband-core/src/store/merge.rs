@@ -264,6 +264,13 @@ pub(super) fn merge_input(
         id,
         |y, stored| y.attributes = stored.attributes.clone(),
     );
+    let years = keep_omitted(
+        &old.student_years,
+        &years,
+        &omitted.home_groups,
+        id,
+        |y, s| y.home_group = s.home_group.clone(),
+    );
     next.student_years = merge(&old.student_years, &years, id)?;
     next.periods = merge(&old.periods, &input.periods, |p| p.id.clone())?;
     next.participations = merge(&old.participations, &input.participations, |p| {

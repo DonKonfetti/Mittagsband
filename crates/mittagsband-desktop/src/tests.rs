@@ -16,6 +16,7 @@ fn mia(period: &str) -> StudentInput {
         last: "Sommer".into(),
         gender: "female".into(),
         grade: 4,
+        group: " Eulen ".into(),
         status: StudentStatus::Active,
         marks: Some(vec!["Schülerrat".into()]),
         period: period.into(),
@@ -509,6 +510,11 @@ fn next_school_year_takes_over_chosen_students_and_courses() {
     let new = view.periods.iter().find(|p| p.year == 2028).unwrap();
     assert_eq!(new.part.len(), chosen.len() - 1);
     assert!(!new.part.contains(&chosen[0].id));
+    // Die Stammgruppe kommt unverändert mit, auch wenn die Klassenstufe darüber hinausgeht.
+    for (id, year) in &view.years[&2028] {
+        assert_eq!(year.group, before.years[&2026][id].group);
+        assert!(!year.group.is_empty());
+    }
     let old = period(&before, "p3");
     let kept = old.offers.iter().filter(|o| o.day != 3).count();
     assert_eq!(new.offers.len(), kept);
@@ -847,7 +853,38 @@ fn removed_student_disappears_or_can_be_taken_back() {
     assert!(view.students.contains_key(&id) && !view.years[&2026].contains_key(&id));
     let view = saved(app.save_student(back, false).unwrap());
     assert_eq!(view.years[&2026][&id].grade, 4);
+    assert_eq!(view.years[&2026][&id].group, "Eulen");
     assert!(period(&view, "p3").part.contains(&id));
+}
+
+#[test]
+fn home_group_is_changed_and_cleared_without_affecting_results() {
+    let (_directory, app) = app(60, Duration::ZERO);
+    let view = app.view();
+    let id = view.years[&2026].keys().next().unwrap().clone();
+    let (student, year) = (&view.students[&id], &view.years[&2026][&id]);
+    let earlier = view.years[&2025].get(&id).map(|y| y.group.clone());
+    assert!(!period(&view, "p2").result.as_ref().unwrap().stale);
+    for group in ["Neue Gruppe", ""] {
+        let input = StudentInput {
+            id: Some(id.clone()),
+            first: student.first.clone(),
+            last: student.last.clone(),
+            gender: student.gender.clone(),
+            grade: year.grade,
+            group: group.into(),
+            marks: Some(year.marks.clone()),
+            ..mia("p2")
+        };
+        // Keine Rückfrage: Dabei gehen weder Wünsche noch Zuteilungen verloren.
+        let next = saved(app.save_student(input, false).unwrap());
+        assert_eq!(next.years[&2026][&id].group, group);
+        assert_eq!(next.years[&2025].get(&id).map(|y| y.group.clone()), earlier);
+        assert_eq!(
+            serde_json::to_value(period(&next, "p2")).unwrap(),
+            serde_json::to_value(period(&view, "p2")).unwrap()
+        );
+    }
 }
 
 #[test]
@@ -861,6 +898,7 @@ fn new_student_is_saved_with_wish_and_allocated() {
         .unwrap();
     assert_eq!(student.first, "Mia");
     assert_eq!(view.years[&2026][id].marks, ["Schülerrat"]);
+    assert_eq!(view.years[&2026][id].group, "Eulen");
     assert!(period(&view, "p3").part.contains(id));
     assert!(!period(&view, "p2").part.contains(id));
 
@@ -1092,8 +1130,8 @@ fn log_explains_failures_without_personal_data() {
     invoke("reload", serde_json::json!({})).unwrap();
     let student = |grade: i64| {
         serde_json::json!({"confirmed": true, "student": {"id": null, "first": "Zyxine",
-            "last": "Geheim", "gender": "female", "grade": grade, "status": "active",
-            "marks": ["Zyxmerkmal"], "period": "p1", "participates": true}})
+            "last": "Geheim", "gender": "female", "grade": grade, "group": "Zyxgruppe",
+            "status": "active", "marks": ["Zyxmerkmal"], "period": "p1", "participates": true}})
     };
     invoke("save_student", student(4)).unwrap();
     invoke("save_student", student(99)).unwrap_err();

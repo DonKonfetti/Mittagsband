@@ -68,6 +68,23 @@ fn exact_statistics_deterministic_lists_and_zero_score_fulfillment() {
     assert_eq!(serde_json::to_value(d).unwrap(), before)
 }
 #[test]
+fn personal_lists_name_the_home_group_of_the_periods_school_year() {
+    let mut d = data();
+    let years = json!([
+        {"start_year":2025,"student_id":"a","grade":3,"home_group":"Koalas","status":"active"},
+        {"start_year":2026,"student_id":"a","grade":4,"home_group":"Eulen","status":"active"},
+        {"start_year":2025,"student_id":"b","grade":3,"home_group":"Koalas","status":"active"},
+        {"start_year":2026,"student_id":"b","grade":4,"status":"active"}
+    ]);
+    d.input.student_years = serde_json::from_value(years).unwrap();
+    // "c" is no longer in the school year; its stale result remains listed.
+    d.allocation_runs[0].result_state = "stale".into();
+    let report = serde_json::to_value(build(&d, "p").unwrap()).unwrap();
+    let lists = report["student_lists"].as_array().unwrap();
+    let groups: Vec<_> = lists.iter().map(|s| s.get("home_group")).collect();
+    assert_eq!(groups, [Some(&json!("Eulen")), None, None]);
+}
+#[test]
 fn empty_cohort_and_stale_results() {
     let mut d = data();
     d.allocations.clear();

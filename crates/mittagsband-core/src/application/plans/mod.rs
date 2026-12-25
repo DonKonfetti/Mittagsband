@@ -69,7 +69,10 @@ pub struct Replacement {
 /// The result of a saved plan.
 #[derive(Clone, Debug, Serialize)]
 pub struct Applied {
+    /// `saved`, or `already_stored` if there was nothing left to do.
     pub status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<&'static str>,
     /// Missing if the saved state could not be read again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
@@ -187,7 +190,12 @@ impl Service {
     /// Check a backup that is to replace everything. Also works without a plan or with a damaged
     /// one.
     pub fn plan_restore(&self, ctx: &Context, source: impl Read) -> Result<Plan> {
-        let backup = decode_backup(ctx, source).map_err(|cause| {
+        // Saving would refuse it, but only after the user has agreed.
+        let backup = decode_backup(ctx, source).and_then(|backup| {
+            store::check_depth(&backup.input)?;
+            Ok(backup)
+        });
+        let backup = backup.map_err(|cause| {
             let known = describe(&cause);
             if known.code != "internal" {
                 return cause;
@@ -240,12 +248,13 @@ impl Service {
         })
     }
 
-    /// Save exactly this plan. If it is already stored, for example because the answer to an
-    /// earlier attempt got lost, that counts as success. An error means that nothing was saved,
+    /// Save exactly this plan. If the stored state already equals it, because of an earlier attempt
+    /// or another program, that is success too, but the answer says that this call did nothing. An error means that nothing was saved,
     /// except for the code `unclear`.
     pub fn apply_plan(&self, ctx: &Context, plan: &Plan) -> Result<Applied> {
         let mut applied = Applied {
             status: "saved",
+            message: None,
             revision: None,
             created: BTreeMap::new(),
             backup: None,
@@ -270,10 +279,12 @@ impl Service {
             },
         };
         let current = self.read_only(ctx).map_err(explain_reading)?;
-        if current != *expected {
+        if current != *expected || plan.unchanged {
             if !current.same_records(next) {
                 return Err(conflict(&current));
             }
+            applied.status = "already_stored";
+            applied.message = Some(ALREADY_STORED);
             applied.revision = revision(&current).ok();
             return Ok(applied);
         }
@@ -364,6 +375,7 @@ impl Service {
     }
 }
 
+const ALREADY_STORED: &str = "Die Planung enthielt genau diesen Stand schon, durch einen früheren Aufruf oder ein anderes Programm. Dieser Aufruf hat nichts gespeichert und keine Sicherung angelegt.";
 const COPY_FAILED: &str = "Von der jetzigen Planung ließ sich keine Sicherung anlegen. Es wurde nichts geändert. Prüfen Sie, ob auf dem Datenträger noch Platz ist und ob Sie im Datenordner schreiben dürfen.";
 const SAVE_FAILED: &str = "Die Änderung ließ sich nicht speichern, die Planung ist unverändert. Prüfen Sie, ob auf dem Datenträger noch Platz ist und ob Sie im Datenordner schreiben dürfen.";
 const RESTORE_FAILED: &str = "Die Sicherung ließ sich nicht einspielen, es wurde nichts geändert. Prüfen Sie, ob auf dem Datenträger noch Platz ist und ob Sie im Datenordner schreiben dürfen.";

@@ -751,6 +751,7 @@ pub enum Takeover {
     Student {
         start_year: i16,
         student_id: String,
+        source_year: i16,
         /// Grade in the source year.
         previous_grade: i64,
         selected: bool,

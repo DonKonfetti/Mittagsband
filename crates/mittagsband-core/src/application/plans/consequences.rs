@@ -557,22 +557,38 @@ impl<'a> List<'a> {
             self.add(Effect::Rejected, "wish", text, ids);
         }
         let (old, next) = (self.old.wish_lists(), self.next.wish_lists());
-        for ((day, student), wishes) in &next {
+        for ((day, student), list) in &next {
             let before = old.get(&(*day, *student)).map_or(&[][..], Vec::as_slice);
             // What remains of a list that only lost wishes needs no further mention.
             let kept = before.iter().filter(|w| !lost.contains(&key(w)));
             if kept
                 .map(|w| &w.offer_id)
-                .eq(wishes.iter().map(|w| &w.offer_id))
-                && (before == wishes.as_slice() || before.len() > wishes.len())
+                .eq(list.iter().map(|w| &w.offer_id))
+                && (before == list.as_slice() || before.len() > list.len())
             {
                 continue;
             }
             let (place, ids) = self.place(day, student);
-            let wishes = self.offers_in(wishes);
+            let wishes = self.offers_in(list);
             if before.is_empty() {
                 let text = format!("{place}: {wishes}");
                 self.add(Effect::Created, "wish_list", text, ids);
+            } else if before
+                .iter()
+                .map(|w| &w.offer_id)
+                .eq(list.iter().map(|w| &w.offer_id))
+            {
+                // Gaps between priorities only come from older backups.
+                let numbers = |list: &[&Wish]| {
+                    let numbers: Vec<_> = list.iter().map(|w| w.priority.to_string()).collect();
+                    numbers.join(", ")
+                };
+                let text = format!(
+                    "{place}: {wishes} mit Priorität {}; bisher {}",
+                    numbers(list),
+                    numbers(before)
+                );
+                self.add(Effect::Changed, "wish_list", text, ids);
             } else {
                 let text = format!("{place}: {wishes}; bisher {}", self.offers_in(before));
                 self.add(Effect::Changed, "wish_list", text, ids);
@@ -597,7 +613,7 @@ impl<'a> List<'a> {
 
     fn results(&mut self) {
         let effects = self.review.effects();
-        let mut lost = BTreeMap::<&str, (usize, usize)>::new();
+        let mut lost = BTreeMap::<&str, (usize, usize, usize)>::new();
         for allocation in &effects.removed_allocations {
             if let Some(day) = self.old.days.get(allocation.day_id.as_str()) {
                 lost.entry(day.period_id.as_str()).or_default().0 += 1;
@@ -606,10 +622,13 @@ impl<'a> List<'a> {
         for result in &effects.removed_period_results {
             lost.entry(result.period_id.as_str()).or_default().1 += 1;
         }
-        for (period, (allocations, means)) in lost {
+        for period in &effects.deleted_allocation_runs {
+            lost.entry(period).or_default().2 += 1;
+        }
+        for (period, (allocations, means, runs)) in lost {
             if self.next.periods.contains_key(period) {
                 let text = format!(
-                    "{}: Teile der Verteilung entfallen (Zuteilungen: {allocations}, Periodenmittel: {means})",
+                    "{}: Teile der Verteilung entfallen (Zuteilungen: {allocations}, Periodenmittel: {means}, Laufnachweise: {runs})",
                     self.period(period)
                 );
                 let period_id = Some(period.into());
@@ -661,11 +680,11 @@ impl<'a> List<'a> {
                 }
             };
             let [was, now] = [results(old, &self.old), results(next, &self.next)];
-            if now.allocation_runs.is_empty() || was.same_records(&now) {
+            if now == Snapshot::default() || was.same_records(&now) {
                 continue;
             }
             let name = quoted(&period.name);
-            let (effect, text) = if was.allocation_runs.is_empty() {
+            let (effect, text) = if was == Snapshot::default() {
                 let text = format!("{name}: Die Verteilung kommt aus der Sicherung");
                 (Effect::Created, text)
             } else {
@@ -691,6 +710,7 @@ impl<'a> List<'a> {
                     previous_grade,
                     selected: false,
                     reason,
+                    ..
                 } => {
                     let key = (*start_year, student_id.as_str());
                     if self.next.years.contains_key(&key) || !self.next.has_school_year(*start_year)
@@ -831,12 +851,19 @@ impl<'a> List<'a> {
         for before in &old.offers {
             if let Some(after) = self.next.offers.get(before.id.as_str()) {
                 let mut changes = Changes::default();
-                let weekday = |index: &Index<'_>, offer: &Offer| {
-                    let day = index.days.get(offer.day_id.as_str());
-                    day.map_or(String::new(), |d| weekday_name(d.weekday))
-                };
-                let days = (weekday(&self.old, before), weekday(&self.next, after));
-                changes.value("Tag", &days.0, &days.1);
+                let days = [
+                    self.old.days.get(before.day_id.as_str()),
+                    self.next.days.get(after.day_id.as_str()),
+                ];
+                let [was, now] = days.map(|day| day.map(|d| d.period_id.as_str()));
+                if was != now {
+                    // Only a backup can do that.
+                    let [was, now] = [was, now].map(|id| self.period(id.unwrap_or_default()));
+                    changes.0.push(format!("Periode {was} → {now}"));
+                }
+                let [was, now] =
+                    days.map(|day| day.map_or(String::new(), |d| weekday_name(d.weekday)));
+                changes.value("Tag", &was, &now);
                 if before.course_id != after.course_id {
                     let courses = [before, after].map(|o| self.course(&o.course_id));
                     changes.text("Kurs", &courses[0], &courses[1]);
@@ -942,9 +969,12 @@ impl<'a> List<'a> {
                 continue;
             }
             let years = years.get(&student.id).into_iter().flatten();
-            let years =
-                years.map(|y| format!(", Klasse {} ({})", y.grade, year_name(y.start_year)));
-            let text = format!("{}{}", student.display_name(), years.collect::<String>());
+            let years = years.map(|y| format!("; {}: {}", year_name(y.start_year), details(y)));
+            let mut text = format!("{}, Geschlecht {}", student.display_name(), student.gender);
+            for (name, value) in &student.attributes {
+                text += &format!(", Merkmal {name} {}", shown(value));
+            }
+            text.extend(years);
             let ids = Ids {
                 reference: self.reference(&student.id),
                 ..Ids::default()
@@ -957,10 +987,10 @@ impl<'a> List<'a> {
                 Takeover::Student {
                     start_year,
                     student_id,
-                    previous_grade,
+                    source_year,
                     selected: true,
                     ..
-                } => Some(((*start_year, student_id.as_str()), *previous_grade)),
+                } => Some(((*start_year, student_id.as_str()), *source_year)),
                 _ => None,
             })
             .collect();
@@ -979,19 +1009,23 @@ impl<'a> List<'a> {
                 student_id: Some(student_id),
                 ..Ids::default()
             };
-            if let Some(previous) = taken.get(&key) {
-                let text = format!(
-                    "{name} in das Schuljahr {school_year}: Klasse {previous} → {}, {}",
+            let source = taken.get(&key).map(|source| (*source, key.1));
+            let source =
+                source.and_then(|key| self.next.years.get(&key).or(self.old.years.get(&key)));
+            if let Some(source) = source {
+                let mut text = format!(
+                    "{name} in das Schuljahr {school_year}: Klasse {} → {}, {}",
+                    source.grade,
                     year.grade,
                     status(year.status)
                 );
+                // The rest is taken over as it is.
+                for difference in differences(source, year) {
+                    text += &format!("; {difference}");
+                }
                 self.add(Effect::TakenOver, "student", text, ids);
             } else {
-                let text = format!(
-                    "{name} im Schuljahr {school_year}: Klasse {}, {}",
-                    year.grade,
-                    status(year.status)
-                );
+                let text = format!("{name} im Schuljahr {school_year}: {}", details(year));
                 self.add(Effect::Created, "student_year", text, ids);
             }
         }
@@ -1034,8 +1068,16 @@ impl<'a> List<'a> {
         }
         let known = &self.old.input.course_aliases;
         for alias in &next.course_aliases {
-            // One that leads to another course is news as well.
-            if !known.contains(alias) {
+            if let Some(before) = known.iter().find(|a| a.id == alias.id) {
+                if before.course_id != alias.course_id {
+                    let courses = [before, alias].map(|a| quoted(&self.course(&a.course_id)));
+                    let text = format!(
+                        "Weitere Kennung {}: Kurs {} → {}",
+                        alias.id, courses[0], courses[1]
+                    );
+                    self.add(Effect::Changed, "course_alias", text, Ids::default());
+                }
+            } else {
                 let course = quoted(&self.course(&alias.course_id));
                 let text = format!(
                     "Kurs {course} ist auch unter der Kennung {} bekannt",
@@ -1095,6 +1137,35 @@ fn status(status: StudentStatus) -> &'static str {
         StudentStatus::Inactive => "inaktiv",
         StudentStatus::Departed => "ausgeschieden",
     }
+}
+
+/// Everything stored for a student in a new school year.
+fn details(year: &StudentYear) -> String {
+    let mut text = format!("Klasse {}, {}", year.grade, status(year.status));
+    if !year.home_group.is_empty() {
+        text += &format!(", Stammgruppe {}", quoted(&year.home_group));
+    }
+    for (name, value) in &year.attributes {
+        text += &format!(", Merkmal {name} {}", shown(value));
+    }
+    text
+}
+
+/// Home group and attributes that are not those of the source year.
+fn differences(source: &StudentYear, year: &StudentYear) -> Vec<String> {
+    let mut changes = Changes::default();
+    changes.text("Stammgruppe", &source.home_group, &year.home_group);
+    changes.attributes(&source.attributes, &year.attributes);
+    if year.home_group.is_empty() && !source.home_group.is_empty() {
+        let group = quoted(&source.home_group);
+        changes.0.push(format!("ohne Stammgruppe, bisher {group}"));
+    }
+    for name in source.attributes.keys() {
+        if !year.attributes.contains_key(name) {
+            changes.0.push(format!("ohne Merkmal {name}"));
+        }
+    }
+    changes.0
 }
 
 /// New and different values of a record that remains. Removed ones are losses.

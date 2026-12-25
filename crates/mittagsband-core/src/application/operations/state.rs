@@ -345,9 +345,14 @@ impl Step<'_> {
 
     fn note_students(&mut self, o: &CreateSchoolYear, draft: &SchoolYearDraft) {
         let start_year = o.start_year;
+        // Without a source there is nobody to take over.
+        let Some(source_year) = o.source_year else {
+            return;
+        };
         let rows = draft.rows().iter().map(|row| Takeover::Student {
             start_year,
             student_id: row.student_id().into(),
+            source_year,
             previous_grade: row.previous_grade(),
             selected: row.selected,
             reason: if row.leaves() {
@@ -365,6 +370,7 @@ impl Step<'_> {
         let departed = departed.map(|year| Takeover::Student {
             start_year,
             student_id: year.student_id.clone(),
+            source_year,
             previous_grade: year.grade,
             selected: false,
             reason: LeftOut::Departed,

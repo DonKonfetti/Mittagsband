@@ -628,7 +628,7 @@ fn missing<'a, T: Clone, K: Eq + Hash>(
 }
 
 /// Files may be nested deeper than the database allows.
-fn check_depth(input: &Dataset) -> Result<()> {
+pub(crate) fn check_depth(input: &Dataset) -> Result<()> {
     let students = (input.students.iter()).map(|s| (&s.id, &s.attributes));
     let years = (input.student_years.iter()).map(|y| (&y.student_id, &y.attributes));
     for (id, attributes) in students.chain(years) {

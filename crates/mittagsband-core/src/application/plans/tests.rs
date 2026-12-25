@@ -129,6 +129,7 @@ fn a_plan_is_saved_once_and_reports_final_ids() {
     // The answer may have got lost.
     let again = f.apply(&plan).unwrap();
     assert_eq!(again.revision, applied.revision);
+    assert_eq!(again.status, "already_stored");
     assert_eq!(f.stored(), stored);
 }
 
@@ -150,7 +151,84 @@ fn a_plan_only_fits_the_state_it_was_made_for() {
     let error = describe(&error);
     assert_eq!(error.code, "conflict");
     assert_eq!(error.references["base_revision"], [f.base()]);
-    assert!(f.plan(rename("Erst")).is_unchanged());
+    let unchanged = f.plan(rename("Erst"));
+    assert!(unchanged.is_unchanged());
+    assert_eq!(f.apply(&unchanged).unwrap().status, "already_stored");
+}
+
+/// Nobody may believe in a backup that does not exist.
+#[test]
+fn a_state_reached_by_someone_else_is_not_called_saved() {
+    let f = Fixture::new();
+    let operation = json_value!([{"op": "delete_period", "period_id": "p1"}]);
+    let (first, second) = (f.plan(operation.clone()), f.plan(operation));
+    let applied = f.apply(&first).unwrap();
+    assert_eq!((applied.status, applied.message), ("saved", None));
+    let other = f.apply(&second).unwrap();
+    assert_eq!(other.status, "already_stored");
+    assert!(other.message.unwrap().contains("keine Sicherung"));
+    assert_eq!((other.backup, other.revision), (None, applied.revision));
+}
+
+#[test]
+fn new_students_and_years_are_shown_with_all_values() {
+    let f = Fixture::new();
+    let plan = f.plan(json_value!([
+        {"op": "create_student", "ref": "new:n", "first_name": "Nils", "last_name": "Neu",
+         "gender": "male", "set_attributes": {"haus": 2}},
+        {"op": "set_student_year", "student_id": "new:n", "start_year": 2026, "grade": 2,
+         "home_group": "Eulen", "status": "inactive", "set_attributes": {"basketball": false}},
+        {"op": "create_school_year", "start_year": 2027, "source_year": 2026, "students": [
+            {"student_id": "s1", "home_group": "Eulen", "set_attributes": {"neu": true},
+             "remove_attributes": ["basketball"]}]},
+    ]));
+    assert_eq!(
+        texts(&plan, Effect::Created),
+        [
+            "Schuljahr 2027/28",
+            "Nils Neu, Geschlecht male, Merkmal haus 2; 2026/27: Klasse 2, inaktiv, Stammgruppe „Eulen“, Merkmal basketball false"
+        ]
+    );
+    assert_eq!(
+        texts(&plan, Effect::TakenOver),
+        [
+            "Mira Beispiel in das Schuljahr 2027/28: Klasse 3 → 4, aktiv; Stammgruppe „Koalas“ → „Eulen“; Merkmal neu neu true; ohne Merkmal basketball"
+        ]
+    );
+}
+
+#[test]
+fn no_notice_contradicts_a_participation_in_the_same_plan() {
+    let f = Fixture::new();
+    let year = |status: &str| json_value!({"op": "set_student_year", "student_id": "s1", "start_year": 2026, "status": status});
+    let part = |participates: bool| json_value!({"op": "set_participation", "student_id": "s1", "period_id": "p1", "participates": participates});
+    let notices = |plan: &Plan| texts(plan, Effect::Notice).len();
+    let plan = f.plan(json_value!([year("inactive")]));
+    assert_eq!(notices(&plan), 1);
+    let plan = f.plan(json_value!([year("inactive"), part(false)]));
+    assert_eq!(notices(&plan), 0);
+    f.apply(&plan).unwrap();
+    assert_eq!(notices(&f.plan(json_value!([year("active")]))), 1);
+    let plan = f.plan(json_value!([year("active"), part(true)]));
+    assert_eq!(notices(&plan), 0);
+}
+
+/// The database refuses such values. That must not come up only after the user has agreed.
+#[test]
+fn a_backup_that_cannot_be_stored_is_refused_at_once() {
+    let f = Fixture::new();
+    let mut backup = f.stored();
+    let deep = format!("{}1{}", "[".repeat(1001), "]".repeat(1001));
+    let deep = crate::domain::parse_json_value(&deep).unwrap();
+    backup.input.students[0]
+        .attributes
+        .insert("tief".into(), deep);
+    let ctx = Context::background();
+    let mut bytes = vec![];
+    encode_backup(&ctx, &mut bytes, &backup).unwrap();
+    let error = f.app.plan_restore(&ctx, bytes.as_slice()).unwrap_err();
+    assert_eq!(describe(&error).code, "backup_invalid");
+    assert!(error.to_string().contains("\"tief\""), "{error}");
 }
 
 #[test]
@@ -229,7 +307,7 @@ fn every_loss_is_named() {
             json_value!([{"op": "set_participation", "student_id": "s1", "period_id": "p1", "participates": false}]),
             vec![
                 "„Herbst“: Mira Beispiel nimmt nicht mehr teil (entfallende Wünsche: 1)",
-                "„Herbst“: Teile der Verteilung entfallen (Zuteilungen: 1, Periodenmittel: 1)",
+                "„Herbst“: Teile der Verteilung entfallen (Zuteilungen: 1, Periodenmittel: 1, Laufnachweise: 0)",
             ],
         ),
         (
@@ -238,7 +316,7 @@ fn every_loss_is_named() {
                 "„Herbst“: Dienstag ist kein Veranstaltungstag mehr",
                 "„Herbst“, Dienstag: Angebot Basketball entfällt",
                 "„Herbst“, Dienstag, Mira Beispiel: Wunsch 1 Basketball entfällt, weil das Angebot entfällt",
-                "„Herbst“: Teile der Verteilung entfallen (Zuteilungen: 1, Periodenmittel: 1)",
+                "„Herbst“: Teile der Verteilung entfallen (Zuteilungen: 1, Periodenmittel: 1, Laufnachweise: 0)",
             ],
         ),
         (
@@ -247,7 +325,7 @@ fn every_loss_is_named() {
                 "„Herbst“, Dienstag: Angebot Basketball entfällt",
                 "Kurs „Basketball“ entfällt ganz",
                 "„Herbst“, Dienstag, Mira Beispiel: Wunsch 1 Basketball entfällt, weil das Angebot entfällt",
-                "„Herbst“: Teile der Verteilung entfallen (Zuteilungen: 1, Periodenmittel: 1)",
+                "„Herbst“: Teile der Verteilung entfallen (Zuteilungen: 1, Periodenmittel: 1, Laufnachweise: 0)",
             ],
         ),
         (
@@ -484,7 +562,7 @@ fn a_backup_names_everything_it_replaces() {
     let f = Fixture::new();
     let now = f.stored();
     type Alter = fn(&mut Snapshot);
-    let cases: [(Alter, Effect, &str); 14] = [
+    let cases: [(Alter, Effect, &str); 17] = [
         (
             |s| s.input.students[0].first_name = "Mara".into(),
             Effect::Changed,
@@ -541,7 +619,34 @@ fn a_backup_names_everything_it_replaces() {
                 s.period_results.clear();
             },
             Effect::Lost,
-            "„Herbst“: Teile der Verteilung entfallen (Zuteilungen: 1, Periodenmittel: 1)",
+            "„Herbst“: Teile der Verteilung entfallen (Zuteilungen: 1, Periodenmittel: 1, Laufnachweise: 0)",
+        ),
+        (
+            |s| {
+                s.allocations.clear();
+                s.period_results.clear();
+                s.allocation_runs.clear();
+            },
+            Effect::Lost,
+            "„Herbst“: Teile der Verteilung entfallen (Zuteilungen: 1, Periodenmittel: 1, Laufnachweise: 1)",
+        ),
+        (
+            |s| s.input.wishes[0].priority = 2,
+            Effect::Changed,
+            "„Herbst“, Dienstag, Mira Beispiel: Basketball mit Priorität 2; bisher 1",
+        ),
+        (
+            |s| {
+                let mut other = s.input.periods[0].clone();
+                (other.id, other.name) = ("p2".into(), "Winter".into());
+                s.input.periods.push(other);
+                let mut day = s.input.days[0].clone();
+                (day.id, day.period_id) = ("d2".into(), "p2".into());
+                s.input.days.push(day);
+                s.input.offers[0].day_id = "d2".into();
+            },
+            Effect::Changed,
+            "„Winter“, Dienstag: Basketball: Periode „Herbst“ → „Winter“",
         ),
         (
             |s| s.allocation_runs[0].result_state = "stale".into(),
@@ -573,6 +678,22 @@ fn a_backup_names_everything_it_replaces() {
     let plan = f.restore(&renamed);
     assert!(plan.is_destructive() && plan.losses().is_empty());
     assert_eq!(plan.counts(), BTreeMap::from([(Effect::Changed, 1)]));
+    let mut alias = now.clone();
+    let mut course = alias.input.courses[0].clone();
+    (course.id, course.name) = ("c2".into(), "Schach".into());
+    alias.input.courses.push(course);
+    let mut before = alias.clone();
+    for (snapshot, course) in [(&mut before, "c1"), (&mut alias, "c2")] {
+        let (id, course_id) = ("alt".into(), course.into());
+        snapshot.input.course_aliases = vec![crate::domain::CourseAlias { id, course_id }];
+    }
+    let change = PreparedChange::replacement(&before, &alias).unwrap();
+    let list = consequences::list(&Review::new(&before, change), Origin::Backup);
+    assert_eq!(list.len(), 1);
+    assert_eq!(
+        list[0].text,
+        "Weitere Kennung alt: Kurs „Basketball“ → „Schach“"
+    );
     // And back from nothing.
     let empty = Snapshot::default();
     let review = Review::new(&empty, PreparedChange::replacement(&empty, &now).unwrap());

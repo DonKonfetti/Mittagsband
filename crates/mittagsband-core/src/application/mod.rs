@@ -413,6 +413,12 @@ fn notices(old: &Snapshot, next: &Snapshot) -> Vec<Notice> {
                 .participations
                 .iter()
                 .any(|p| p.period_id == period.id && p.student_id == year.student_id);
+            let listed = (old.input.participations.iter())
+                .any(|p| p.period_id == period.id && p.student_id == year.student_id);
+            if listed != included {
+                // Changed together with the status, so nobody needs to be told.
+                continue;
+            }
             let note = if previous.is_none() || year.status == StudentStatus::Active {
                 if included && previous.is_none() {
                     None

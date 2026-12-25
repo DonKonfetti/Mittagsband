@@ -24,10 +24,10 @@ mod persistence;
 mod results;
 #[cfg(test)]
 pub(crate) mod tests;
-pub(crate) use changes::delete_blocks;
 pub use changes::{
     ChangedValue, Effects, Losses, PreparedChange, RemovedValue, StudentDeleteBlock,
 };
+pub(crate) use changes::{check_depth, delete_blocks};
 use connection::Database;
 pub use error::ChangeError;
 use error::{change_error, context_result};

@@ -11,14 +11,17 @@ Entscheidung vom 23.12.2026: Es gibt noch keine Benutzer und keine alten Dateien
 - [x] **A3 – Alten Code löschen** und die Berechnung auf das aktuelle Modell umstellen.
 - [x] **A4 – Schema 1** festlegen, ableitbare Felder streichen und Module umbenennen.
 - [x] **A5 – Doku** zusammenführen und auf Aktuelles kürzen.
-- [ ] **Native Abnahme:** Die [Pipeline](../.github/workflows/rust.yml) besteht unter Windows/x64, Linux/x64 und macOS/ARM64 einschließlich unabhängiger CLI-Abnahme.
+- [x] **Native Abnahme:** Die [Pipeline](../.github/workflows/rust.yml) besteht unter Windows/x64, Linux/x64 und macOS/ARM64 einschließlich unabhängiger CLI-Abnahme ([Lauf vom 25.12.2026](https://github.com/DonKonfetti/Mittagsband/actions/runs/51808174734) am Stand `f9fdf2f`).
 - [ ] **Gesamtreview:** Ein eigener Review des gesamten Datenmodells prüft Beziehungen, Löschungen in einem Schritt, Veraltung, Übernahmen, Revisionsschutz und Statuskodierung; Findings sind behoben und nachgeprüft. Erst mit ihm und der nativen Abnahme ist auch die Umstellung auf Schuljahre abgeschlossen (bisher S6).
+  - Durchgeführt am 25.12.2026 am Stand `f9fdf2f`. Behoben: Änderungen an einer schon veralteten Verteilung ließen spätere gültige unnötig veralten. Behoben: Die Oberfläche konnte eine gespeicherte Änderung als fehlgeschlagen melden, wenn nur das anschließende Lesen scheiterte.
+  - Vom Benutzer am 25.12.2026 entschieden und umgesetzt: Klassenstufe und Attribute lassen eine Verteilung nur veralten, wenn eine Bedingung der Periode sie nennt. Der Kurs eines vorhandenen Angebots ist unveränderlich.
+  - Offen: Nachprüfung der Korrekturen, für die Oberfläche durch die Pipeline.
 
 ## Desktop-Oberfläche
 
 **Bis zur ausstehenden Abnahme gehören keine echten Schülerdaten in die Oberfläche.**
 
-- [ ] **T4 – Datensicherung, manuelle Abnahme:** Screenreader, echte Dateidialoge und Bedienung unter Windows und macOS, dort auch „Beenden“ während einer Sicherung. Die letzten Korrekturen an der Sicherung hat niemand unabhängig geprüft.
+- [ ] **T4 – Datensicherung, manuelle Abnahme** (erst nach M1 der MCP-Anbindung, weil M1 den Code der Oberfläche ändert)**:** Screenreader, echte Dateidialoge und Bedienung unter Windows und macOS, dort auch „Beenden“ während einer Sicherung. Die letzten Korrekturen an der Sicherung hat niemand unabhängig geprüft.
 - [ ] **T2 – Schuljahresplanung:** Test durch den Benutzer (Schuljahre, Perioden, Übernahme, Löschen).
 - [ ] **T5 – Weitergabe der Programme:** Lizenzpflichten klären, bevor die Pipeline Oberfläche und CLI wieder als Artefakte anbietet; die CLI ist seit dem eingebauten HiGHS ausgenommen. Offen sind Hinweise und Quellen zu den Systembibliotheken im AppImage (etwa WebKitGTK unter LGPL), die Bedingungen des WebView2-Loaders in der Windows-EXE und der Hinweis auf die Quellen der MPL-Pakete. Hinweise zur Rust-Standardbibliothek fehlen auch bei der CLI. Die offenen Punkte zu HiGHS nennt dessen [Lizenzprüfung](Lizenzprüfung-HiGHS.md#enthaltene-bestandteile).
 - [ ] Klären, ob das Programm auf den verwalteten Schulrechnern starten darf.
@@ -43,7 +46,7 @@ Vom Benutzer am 25.12.2026 beauftragt ([Issue 11](https://github.com/DonKonfetti
 - [x] CLI und Oberfläche verteilen ohne Installation und Netz.
 - [x] Vergleich mit dem offiziellen HiGHS 1.15.1 in der Pipeline unter Windows/x64, Linux/x64 und macOS/ARM64: gleiche Zielwerte bei 300 und 500 Schülern, ähnliche oder kürzere Laufzeit. Unter Windows sorgt `.cargo/msvc.cmake` für den optimierten Build; ohne sie rechnete HiGHS etwa siebenmal so lange.
 - [x] `solver install`, `solver status`, `solver_path` und der externe Prozess sind entfernt.
-- [ ] Native Abnahme dieses Stands durch die [Pipeline](../.github/workflows/rust.yml).
+- [x] Native Abnahme durch die Pipeline ([Lauf vom 25.12.2026](https://github.com/DonKonfetti/Mittagsband/actions/runs/51808174734) am Stand `f9fdf2f`).
 
 ## Betriebsprotokoll
 
@@ -55,9 +58,9 @@ Das Programm führt ein lokales Protokoll ohne personenbezogene Daten und übert
 
 ## Offen – MCP-Server über stdio
 
-Benutzerwunsch vom 05.12.2026: Ein Coding-Agent soll den vollständigen Funktionsumfang des Kerns über einen lokalen MCP-Server nutzen können. Die Umsetzung folgt nach dem Aufräumen und ist noch nicht beauftragt. Werkzeuge, Datenmodell, Freigaben, Einrichtung und die Pakete M1 bis M6 beschreibt das [Konzept](MCP-Agentenanbindung.md) als Vorschlag.
+Benutzerwunsch vom 05.12.2026: Ein Coding-Agent soll den vollständigen Funktionsumfang des Kerns über einen lokalen MCP-Server nutzen können. Werkzeuge, Datenmodell, Freigaben, Einrichtung und die Pakete M1 bis M6 beschreibt das [Konzept](MCP-Agentenanbindung.md); der Benutzer hat es am 25.12.2026 freigegeben. Der Server wird eine eigene Anwendung neben CLI und Oberfläche. Umgesetzt ist noch nichts.
 
-Vom Benutzer am 23.12.2026 bestätigt: echte Schülernamen, Freigabe im Agentenprogramm mit vorheriger Sicherung, zuerst Claude Code, Codex mit ChatGPT-Desktop und Claude Desktop. Am 24.12.2026 angepasst: Umsetzung nach T4; nur M5 und M6 warten auf T5, weil erst sie fertige Programme weitergeben.
+Seine bestätigten Punkte stehen dort unter [Entscheidungen](MCP-Agentenanbindung.md#entscheidungen). Die nächsten Schritte sind der Gesamtreview, M1 und danach die manuelle Abnahme der Oberfläche (T4).
 
 - [ ] Abbildung der Kernfunktionen festlegen: Datenpflege, Import/Export, Analyse, Verteilung, Ergebnisse und Einstellungen.
 - [ ] Lokaler Start über stdio. Fachregeln, atomare Änderungen, Revisionsprüfung und Fehlercodes bleiben erhalten; auf stdout steht nur das Protokoll.
@@ -68,14 +71,14 @@ Vom Benutzer am 23.12.2026 bestätigt: echte Schülernamen, Freigabe im Agentenp
 Entschieden am 24.12.2026: Fehlende Attribute, Kursleitung oder Variante bleiben beim Import erhalten. Entfallen Werte durch leere oder unvollständige Angaben, ist eine Bestätigung nötig; `--strict` bleibt auf Wünsche beschränkt. Die Regeln stehen in der [Planung](Mittagsband-Planung.md#wünsche).
 
 - [x] Import, Export, Vorschau und Tests umsetzen.
-- [ ] Native Abnahme durch die [Pipeline](../.github/workflows/rust.yml).
+- [x] Native Abnahme durch die Pipeline ([Lauf vom 25.12.2026](https://github.com/DonKonfetti/Mittagsband/actions/runs/51808174734) am Stand `f9fdf2f`).
 
 ## Stammgruppen
 
 Beauftragt am 25.12.2026 in [Issue 6](https://github.com/DonKonfetti/Mittagsband/issues/6): optionales Feld je Schuljahr und Listen je Stammgruppe nach der Verteilung. Regeln stehen in der [Planung](Mittagsband-Planung.md#datenmodell).
 
 - [x] Datenmodell, Import, Export, CLI, Oberfläche, Druck und Tests umsetzen.
-- [ ] Native Abnahme durch die [Pipeline](../.github/workflows/rust.yml). Das Drucken ist nur unter Linux geprüft.
+- [x] Native Abnahme durch die Pipeline ([Lauf vom 25.12.2026](https://github.com/DonKonfetti/Mittagsband/actions/runs/51808174734) am Stand `f9fdf2f`). Das Drucken ist nur unter Linux geprüft.
 
 ## Zurückgestellt
 

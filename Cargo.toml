@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/mittagsband-core", "crates/mittagsband-cli", "crates/mittagsband-desktop"]
+members = ["crates/mittagsband-core", "crates/mittagsband-cli", "crates/mittagsband-desktop", "crates/mittagsband-mcp"]
 resolver = "3"
 
 [workspace.package]

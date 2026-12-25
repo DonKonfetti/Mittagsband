@@ -243,13 +243,14 @@ fn load_student_years(ctx: &Context, db: &Connection) -> Result<Vec<StudentYear>
     let mut years = rows(
         ctx,
         db,
-        "SELECT start_year,student_id,grade,status FROM student_years ORDER BY start_year,student_id",
+        "SELECT start_year,student_id,grade,home_group,status FROM student_years ORDER BY start_year,student_id",
         |r| {
             Ok(StudentYear {
                 start_year: r.get(0)?,
                 student_id: r.get(1)?,
                 grade: r.get(2)?,
-                status: StudentStatus::from_database_code(r.get(3)?)?,
+                home_group: r.get(3)?,
+                status: StudentStatus::from_database_code(r.get(4)?)?,
                 attributes: Default::default(),
             })
         },
@@ -536,13 +537,14 @@ fn save_students(ctx: &Context, db: &Connection, input: &Dataset) -> Result<()> 
         ctx,
         db,
         "student_years",
-        "start_year,student_id,grade,status",
+        "start_year,student_id,grade,home_group,status",
         &input.student_years,
         |y| {
             Ok((
                 y.start_year,
                 &y.student_id,
                 y.grade,
+                &y.home_group,
                 y.status.database_code(),
             ))
         },

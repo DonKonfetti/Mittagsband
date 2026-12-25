@@ -40,7 +40,7 @@ pub struct RemovedValue {
     pub id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start_year: Option<i16>,
-    /// `attributes`, `leader` or `variant`.
+    /// `attributes`, `home_group`, `leader` or `variant`.
     pub field: &'static str,
     /// For attributes an object with only the removed ones.
     pub value: JsonValue,
@@ -57,6 +57,7 @@ impl std::fmt::Display for RemovedValue {
             write!(f, ", Schuljahr {year}")?;
         }
         let (field, verb) = match self.field {
+            "home_group" => ("Stammgruppe", "entfällt"),
             "leader" => ("Kursleitung", "entfällt"),
             "variant" => ("Variante", "entfällt"),
             _ => ("Attribute", "entfallen"),
@@ -107,11 +108,15 @@ fn removed_values(old: &Dataset, next: &Dataset) -> Vec<RemovedValue> {
         (y.start_year, y.student_id.as_str())
     });
     for old in &old.student_years {
-        if let Some(next) = years.get(&(old.start_year, old.student_id.as_str()))
-            && let Some(value) = attributes(&old.attributes, &next.attributes)
-        {
-            let year = Some(old.start_year);
+        let Some(next) = years.get(&(old.start_year, old.student_id.as_str())) else {
+            continue;
+        };
+        let year = Some(old.start_year);
+        if let Some(value) = attributes(&old.attributes, &next.attributes) {
             add("student_years", &old.student_id, year, "attributes", value);
+        }
+        if let Some(value) = text(&old.home_group, &next.home_group) {
+            add("student_years", &old.student_id, year, "home_group", value);
         }
     }
     let courses = index(&next.courses, |c| c.id.as_str());

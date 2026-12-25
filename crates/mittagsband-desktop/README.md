@@ -6,7 +6,7 @@ Die Desktop-Oberfläche mit [Tauri](https://tauri.app/) führt in fünf Schritte
 
 ## Umfang
 
-- Enthalten: Perioden und Schuljahre anlegen, Schüler ins nächste Schuljahr übernehmen, Kurse als Matrix aus Kurs und Tag, Schüler und Teilnahme, Wünsche per Formular, Verteilen mit Abbruch, Listen nach Kurs und Schüler, Drucken.
+- Enthalten: Perioden und Schuljahre anlegen, Schüler ins nächste Schuljahr übernehmen, Kurse als Matrix aus Kurs und Tag, Schüler und Teilnahme, Wünsche per Formular, Verteilen mit Abbruch, Listen nach Kurs, Schüler und Stammgruppe, Drucken.
 - HiGHS lässt sich unter „Verteilen“ nach ausdrücklicher Zustimmung herunterladen.
 - „Daten sichern“ speichert die gesamte Planung in eine Datei und spielt sie wieder ein.
 - „Lizenzhinweise“ unten links zeigt die Lizenztexte aller enthaltenen Rust-Pakete, auch ohne Planung. Systembibliotheken, die das AppImage mitbringt (etwa WebKitGTK), stehen dort nicht.
@@ -53,11 +53,13 @@ Zur Fehlersuche schreibt das Programm nach `logs/mittagsband.log` im Datenordner
 
 - **Schuljahr:** Es ergibt sich aus dem Beginn der Periode; ab dem 1. Juli zählt das neue Schuljahr. Fehlt es noch, entsteht es zusammen mit der Periode. Danach steht das Schuljahr der Periode fest; ein Beginn, der zu einem anderen gehört, wird abgelehnt.
 - **Übernahme:** Gibt es ein früheres Schuljahr, schlägt das Programm dessen Schüler mit erhöhter Klasse vor. Liegen mehrere Jahre dazwischen, steigt die Klasse entsprechend. Wer über Klasse 10 käme oder inaktiv ist, ist nicht angekreuzt.
+- **Stammgruppe:** Sie ist freiwillig und gilt je Schuljahr. Das Schülerformular schlägt die Gruppen des Schuljahres vor. Sobald eine eingetragen ist, zeigt die Schülertabelle eine Spalte und einen Filter dafür, und unter „Listen“ gibt es „Nach Stammgruppe“. Schüler ohne Stammgruppe stehen dort am Ende. Im Druck beginnt jede Gruppe auf einer neuen Seite mit eigener Seitenzählung. Eine Änderung lässt Wünsche und Verteilungen gültig.
+- **Stammgruppe im neuen Schuljahr:** Sie wird unverändert übernommen. Wer danach die Gruppe wechselt, findet sich mit beiden Filtern zusammen, etwa Klasse 4 und „Koalas“.
 - **Kurse übernehmen:** Eine neue Periode kann die Kurse einer früheren mit allen Bedingungen kopieren. Die Auswahl der Quelle setzt auch Kurstage und Wünsche je Tag; Abweichungen davon nennt das Formular. Angebote an nicht gewählten Tagen entfallen; das Formular nennt ihre Zahl.
 - **Wünsche je Tag:** Der erste Wunsch zählt 1, jeder weitere halb so viel wie der vorige. Vorhandene andere Punktewerte bleiben erhalten.
 - **Verluste:** Gehen durch eine Änderung Wünsche, Kursangebote, fertige Zuteilungen oder Ausgleichswerte (Periodenmittel) verloren, nennt eine Rückfrage die Folgen, auch die danach veralteten Verteilungen anderer Perioden. Löschen fragt immer nach. Unter „Schuljahre verwalten“ wird ein Schuljahr mit allen Perioden in einem Schritt gelöscht.
 - **Schüler entfernen:** Kommt ein Schüler nach dem Entfernen oder nach dem Löschen eines Schuljahres oder einer Periode nirgends mehr vor, wird er ganz gelöscht. Nur gespeicherte Verteilungsnachweise anderer Perioden halten seinen Namen noch fest. Verschwindet der letzte davon beim Neuverteilen, wird der Schüler ebenfalls gelöscht; die Rückfrage kündigt das an.
-- **Gleiche Namen:** Beim Wiederaufnehmen und bei der Übernahme stehen letztes Schuljahr, Klasse, Geschlecht und Merkmale dabei, notfalls die Kennung.
+- **Gleiche Namen:** Beim Wiederaufnehmen und bei der Übernahme stehen letztes Schuljahr, Klasse, Stammgruppe, Geschlecht und Merkmale dabei, notfalls die Kennung.
 - **Kursleitung:** Sie gilt für alle Perioden. Wer einen vorhandenen Kurs neu anbietet, sieht seine Leitung und einen Hinweis, wenn er sie ändert.
 - **Nicht im Formular:** Varianten und Bedingungen, die keine Ja/Nein-Merkmale sind, werden angezeigt und bleiben beim Bearbeiten erhalten.
 
@@ -101,7 +103,7 @@ cargo test --release --locked zeiten -- --ignored --nocapture
 
 - **Symbol:** `icons/icon.svg` ist die Vorlage für `icon.png` (256 Pixel), `icon.ico` (16 bis 256 Pixel) und das Symbol über der Navigation in `ui/app.js`.
 - **Speichern:** Jede Änderung wird sofort gespeichert. Der Kern prüft und schreibt dabei den ganzen Bestand; bei 500 Schülern dauert das auf dem Entwicklungsrechner rund 115 ms. Die Wunscheingabe zeigt Änderungen sofort und speichert im Hintergrund. Beim Schließen wartet das Fenster, bis alles gespeichert ist. Hat die CLI den Stand inzwischen geändert, wird nichts überschrieben; die Oberfläche lädt neu, schließt ein offenes Formular mit dem alten Stand und nennt bei Wünschen die betroffenen Schüler.
-- **Merkmale:** Attribute mit anderen Werten als Ja oder Nein werden angezeigt, aber nie geändert. Verlangt ein Kurs ein Nein, speichert das Schülerformular ein abgewähltes Merkmal ausdrücklich als Nein.
+- **Merkmale:** Attribute mit anderen Werten als Ja oder Nein werden angezeigt, aber nie geändert. Verlangt ein Kurs ein Nein, speichert das Schülerformular ein abgewähltes Merkmal ausdrücklich als Nein. Wird nur die Stammgruppe geändert, unterbleibt das, damit Verteilungen gültig bleiben.
 - **HiGHS:** Der Download beachtet Proxys nur aus Umgebungsvariablen, nicht aus den Windows-Einstellungen. Er endet bei Stillstand, nicht nach fester Gesamtdauer.
 - **Protokoll:** Neue Einträge nur mit festen Texten, Zahlen und Fehlercodes schreiben, nie mit Meldungstexten oder Eingaben. Für Fehler `logging::failure` verwenden; neue Fehlerarten in `journal::causes` aufnehmen. Laufzeittexte nie mit `leak` zu festen Texten machen, denn feste Texte gelten als unbedenklich. In `app.js` meldet `trouble(e)` aufgefangene Fehler ohne `code`.
 - **Rechte:** Die Oberfläche darf nur die eigenen Befehle des Programms aufrufen. Sie hat keinen direkten Zugriff auf Dateien, Prozesse oder Netz; einen Webserver gibt es nicht.

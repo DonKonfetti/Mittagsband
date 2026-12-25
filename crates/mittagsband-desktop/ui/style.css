@@ -97,6 +97,8 @@ progress{width:100%;height:12px;accent-color:var(--blue)}
 .seg{display:inline-flex;border:1px solid var(--edge);border-radius:7px;overflow:hidden}.seg button{border:0;border-radius:0}.seg button[aria-pressed=true]{background:var(--blue);color:#fff;font-weight:700}
 .lists{columns:3 260px;column-gap:26px}.lists section{break-inside:avoid;padding-bottom:22px}.lists h3{border-bottom:1px solid var(--edge);padding-bottom:4px;margin-bottom:4px;display:flex;justify-content:space-between;gap:8px}
 .lists div{display:flex;justify-content:space-between;padding:2px 0;gap:8px}
+/* Feste Spalten, damit die Tabellen aller Stammgruppen fluchten */
+.home+.home{margin-top:28px}.home h2 span{font-size:15px;font-weight:400}.home table{table-layout:fixed}.home td{overflow-wrap:anywhere}.home :is(td,th):first-child{width:28%}.home :is(td,th):nth-child(2){width:70px}
 /* Dialoge */
 dialog{border:0;border-radius:12px;padding:0;width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 40px);box-shadow:0 18px 60px #1b294066;color:var(--ink)}
 dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#1b294080}
@@ -121,10 +123,10 @@ button.link{border:0;background:none;color:var(--blue);padding:0;min-height:0;bo
 @page{size:A4;margin:14mm}
 @media print{html,body{display:block;height:auto}body>*{display:none!important}body>#print{display:block!important}
 #print{font-size:10pt;color:#000}#print section{height:236mm;overflow:hidden;break-after:page}#print section:last-child{break-after:auto}
-#print h1{font-size:15pt;height:11mm}#print p{clear:both;padding-top:2mm;font-size:9pt}
+#print h1{font-size:15pt;height:11mm;white-space:nowrap;overflow:hidden}#print p{clear:both;padding-top:2mm;font-size:9pt}
 #print table{table-layout:fixed}#print .col{float:left;width:31.5%;margin-right:2.7%}#print .col:nth-of-type(3){margin-right:0}
 #print tr{height:5.35mm}#print :is(td,th){position:static;height:5.35mm;padding:0 1mm 0 0;font-size:9.5pt;line-height:1;color:#000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:.2mm solid #ccc}
-#print .long{display:block;font-size:7pt;line-height:1;white-space:normal;max-height:2em;overflow:hidden}#print .grade{width:10mm}#print .col :is(td,th){font-size:9pt}
+#print h1 .long{font-size:10pt}#print .long{display:block;font-size:7pt;line-height:1;white-space:normal;max-height:2em;overflow:hidden}#print .grade{width:10mm}#print .col :is(td,th){font-size:9pt}
 #print th{border-color:#000}#print .col :is(td,th):last-child:not([colspan]){text-align:right;padding:0}
 #print table:not(.col) :is(td,th):first-child{width:34%}#print table:not(.col) :is(td,th):nth-child(2){width:9%}}
 td button.name{border:0;background:none;padding:0;min-height:0;text-align:left}td button.name:hover{background:none!important}

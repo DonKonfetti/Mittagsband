@@ -28,6 +28,7 @@
         "start_year": 2025,
         "student_id": "student-a",
         "grade": 3,
+        "home_group": "Koalas",
         "status": "active",
         "attributes": {
           "basketball_member": true,
@@ -38,6 +39,7 @@
         "start_year": 2025,
         "student_id": "student-b",
         "grade": 2,
+        "home_group": "Koalas",
         "status": "active",
         "attributes": {
           "basketball_member": false,
@@ -48,6 +50,7 @@
         "start_year": 2026,
         "student_id": "student-a",
         "grade": 4,
+        "home_group": "Eulen",
         "status": "active",
         "attributes": {
           "basketball_member": true,
@@ -58,6 +61,7 @@
         "start_year": 2026,
         "student_id": "student-b",
         "grade": 3,
+        "home_group": "",
         "status": "active",
         "attributes": {
           "basketball_member": false,

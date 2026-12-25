@@ -59,7 +59,7 @@ Fachlogik im gemeinsamen Kern halten. Dateidialoge und Darstellung gehören in d
 - Lexikografische Zielreihenfolge erhalten: Schüler mit mindestens einem erfüllten Wunsch, historisch gewichtete Wunschabdeckung, Gesamtpunktzahl. Ein erfüllter Wunsch mit Score 0 bleibt erfüllt.
 - Machbarkeit, Wunscherfüllung und Solveroptimalität trennen. Ein Zeitlimit beweist keine Unlösbarkeit. Kandidaten vor Übernahme vollständig prüfen.
 - Datenänderungen und Ergebnisübernahmen atomar speichern. Historie, Laufnachweise, Wunschprioritäten, Revisionskonflikte und Veraltungsregeln konsistent erhalten.
-- JSON-Dateien und Datenbanken ab Schema 1 müssen lesbar bleiben, einschließlich Backups und historischer Ergebnisse; ältere Formate gibt es nicht. Stabile fachliche Fehlercodes erhalten.
+- Es gibt nur Schema 1. Bis auf Weiteres darf es ohne neue Version und ohne Migration geändert werden; Datenbanken eines früheren Standes müssen dann unverändert abgewiesen werden. Stabile fachliche Fehlercodes erhalten.
 - Maschinenlesbare CLI-Ausgaben frei von Farben, Animationen und Zusatztext halten; Warnungen und Fortschritt gehören auf stderr.
 - Das Betriebsprotokoll enthält keine personenbezogenen Daten: nur feste Texte, Zahlen und Fehlercodes, nie Meldungstexte, Eingaben oder Pfade.
 - Solverdownloads erfordern ausdrückliche Zustimmung. Kein Download bei Analyse, Verteilung oder regulären lokalen Tests. Prüfsummenprüfung und Offline-Wiederverwendung erhalten.

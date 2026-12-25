@@ -180,6 +180,46 @@ fn old_files_are_rejected_without_changing_a_byte() {
 }
 
 #[test]
+fn version_one_without_home_groups_is_rejected_unchanged() {
+    let drop_column = "ALTER TABLE student_years DROP COLUMN home_group;";
+    // SQLite would turn a group named "42" into a number.
+    let wrong_type = "ALTER TABLE student_years DROP COLUMN home_group;
+        ALTER TABLE student_years ADD COLUMN home_group INTEGER NOT NULL DEFAULT 0;";
+    for sql in [drop_column, wrong_type] {
+        let (dir, store, _) = setup(&fixture());
+        drop(store);
+        let path = dir.path().join("db.sqlite");
+        let db = second_connection(dir.path());
+        db.execute_batch(sql).unwrap();
+        drop(db);
+        let before = std::fs::read(&path).unwrap();
+        let error = Store::open(&Context::background(), &path).err().unwrap();
+        assert!(error.downcast_ref::<SchemaError>().is_some(), "{error:#}");
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+}
+
+#[test]
+fn home_group_changes_keep_wishes_and_results_valid() {
+    let (dir, store, old) = setup(&fixture());
+    let ctx = Context::background();
+    let mut input = old.input.clone();
+    for (i, year) in input.student_years.iter_mut().enumerate() {
+        year.home_group = format!("Gruppe {i}");
+    }
+    let prepared = store.prepare(&ctx, &old, input.clone()).unwrap();
+    let effects = prepared.effects();
+    assert!(effects.stale_periods.is_empty() && effects.removed_wishes.is_empty());
+    store.commit(&ctx, &prepared).unwrap();
+    drop(store);
+    let store = Store::open(&ctx, &dir.path().join("db.sqlite")).unwrap();
+    let saved = store.export(&ctx).unwrap();
+    assert_eq!(saved.input, input);
+    assert_eq!(saved.allocation_runs, old.allocation_runs);
+    assert_eq!(saved.allocations, old.allocations);
+}
+
+#[test]
 fn entries_without_their_parent_are_reported_and_never_dropped() {
     let (dir, store, _) = setup(&fixture());
     let ctx = Context::background();
@@ -1467,6 +1507,7 @@ fn import_keeps_fields_the_file_does_not_mention() {
     let replaced = store.prepare(&ctx, &expected, data).unwrap();
     let next = &replaced.snapshot().input;
     assert!(next.students[0].attributes.is_empty() && next.student_years[0].attributes.is_empty());
+    assert!(next.student_years[0].home_group.is_empty());
     assert!(next.courses[0].leader.is_empty() && next.offers[0].variant.is_empty());
     let removed = replaced.effects().removed_values.iter();
     let removed: Vec<_> = removed.map(|v| v.to_string()).collect();
@@ -1475,6 +1516,7 @@ fn import_keeps_fields_the_file_does_not_mention() {
         [
             r#"Schüler "s1": Gespeicherte Attribute entfallen: {"haus":1}"#,
             r#"Schüler "s1", Schuljahr 2026: Gespeicherte Attribute entfallen: {"basketball":true}"#,
+            r#"Schüler "s1", Schuljahr 2026: Gespeicherte Stammgruppe entfällt: "Koalas""#,
             r#"Kurs "c1": Gespeicherte Kursleitung entfällt: "Beispielleitung""#,
             r#"Angebot "o1": Gespeicherte Variante entfällt: "A""#,
         ]
@@ -1495,6 +1537,7 @@ fn omitted_fields_of_new_records_are_empty() {
     assert!(prepared.effects().removed_values.is_empty());
     let next = &prepared.snapshot().input;
     assert!(next.students[2].attributes.is_empty() && next.student_years[2].attributes.is_empty());
+    assert!(next.student_years[2].home_group.is_empty());
     assert!(next.courses[1].leader.is_empty() && next.offers[1].variant.is_empty());
     assert_eq!(next.offers[0].variant, "A");
 }
@@ -1556,6 +1599,20 @@ fn import_reports_values_removed_by_empty_or_partial_fields() {
     assert_eq!(next.courses[0].leader, "X");
     let input = mentioned("", r#","attributes":{"basketball":true,"neu":1}"#, "", "");
     assert_eq!(summary(&input, true).0, []);
+    let group = ("student_years", Some(2026), r#""Koalas""#.to_string());
+    for (text, removed, left) in [
+        (r#""""#, vec![group.clone()], ""),
+        (r#""  ""#, vec![group.clone()], ""),
+        ("null", vec![group], ""),
+        (r#"" Eulen ""#, vec![], "Eulen"),
+    ] {
+        let input = mentioned("", &format!(r#","home_group":{text}"#), "", "");
+        let (values, next) = summary(&input, true);
+        assert_eq!(values, removed, "{text}");
+        assert_eq!(next.student_years[0].home_group, left);
+        assert_eq!(next.student_years[0].attributes.len(), 1);
+        assert_eq!(next.wishes, old.input.wishes);
+    }
     // The wish depends on the attribute of the school year.
     for (attributes, left) in [("{}", 0), ("null", 0), (r#"{"neu":1}"#, 1)] {
         let input = mentioned("", &format!(r#","attributes":{attributes}"#), "", "");

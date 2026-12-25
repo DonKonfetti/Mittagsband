@@ -8,7 +8,7 @@ Beschreibt Schema 1: die JSON-Dateien für Planungsdaten und Backups und die SQL
 - IDs sind nicht leer, ohne Leerraum am Rand und je Sammlung eindeutig.
 - Datensätze sind JSON-Objekte; `import` und `replace-input` weisen andere Formen ab.
 - Listen der Planungsdaten können fehlen, wenn sie leer sind.
-- Die Felder `attributes`, `leader` und `variant` können fehlen. Beim `import` bleibt dann der gespeicherte Wert erhalten; `{}` bei `attributes`, `""` bei `leader` und `variant` sowie `null` bei allen dreien löschen ihn. Bei neuen Datensätzen, `replace-input` und `restore` bedeutet ein fehlendes Feld „leer“. Der Export schreibt diese Felder immer.
+- Die Felder `attributes`, `home_group`, `leader` und `variant` können fehlen. Beim `import` bleibt dann der gespeicherte Wert erhalten; `{}` bei `attributes`, `""` bei den übrigen sowie `null` bei allen löschen ihn. Bei neuen Datensätzen, `replace-input` und `restore` bedeutet ein fehlendes Feld „leer“. Der Export schreibt diese Felder immer.
 - Scores sind exakte Werte zwischen 0 und 1, als JSON-Zahl oder als Zeichenkette wie `"1/2"`. Der Export schreibt immer Zeichenketten.
 - Scores und andere exakt gerechnete Werte haben höchstens 1.024 Zeichen, Exponenten von -256 bis 256 sowie Zähler und Nenner bis 2.048 Bit. Das gilt auch für berechnete Mittelwerte, Historien und Gewichte; überschreitet einer die Grenze, bricht die Verteilung ab und speichert nichts.
 - Attributwerte sind beliebige JSON-Werte und behalten ihre Zahlenschreibweise; für sie gelten diese Zahlengrenzen nicht.
@@ -20,7 +20,7 @@ Beschreibt Schema 1: die JSON-Dateien für Planungsdaten und Backups und die SQL
 | --- | --- | --- |
 | `school_years` | `start_year` | 1000 bis 9998; 2026 steht für 2026/27. Unveränderlich. |
 | `students` | `id`, `first_name`, `last_name`, `gender`, `attributes` | Namen und Geschlecht sind Pflicht; das Geschlecht eines vorhandenen Schülers ist unveränderlich. `attributes` gilt dauerhaft. |
-| `student_years` | `start_year`, `student_id`, `grade`, `status`, `attributes` | Klassenstufe 1 bis 10; Status `active`, `inactive` oder `departed`; `attributes` gilt nur in diesem Schuljahr. |
+| `student_years` | `start_year`, `student_id`, `grade`, `home_group`, `status`, `attributes` | Klassenstufe 1 bis 10; `home_group` ist die Stammgruppe als Text, Leerraum am Rand entfällt beim Lesen, sonstiger wird zu je einem Leerzeichen, Steuerzeichen zählen dabei als Leerraum; Status `active`, `inactive` oder `departed`; `attributes` gilt nur in diesem Schuljahr. |
 | `periods` | `id`, `start_year`, `name`, `start`, `end`, `max_wishes`, `scores` | Daten als `JJJJ-MM-TT`, beide Grenzen einschließlich, innerhalb der zwei Kalenderjahre des Schuljahres. Perioden überlappen einander nicht. `max_wishes` ist mindestens 1; `scores` hat genau so viele Einträge, beginnt mit 1 und steigt nie an. |
 | `participations` | `period_id`, `student_id` | Braucht den Schüler im Schuljahr der Periode, unabhängig von seinem Status. |
 | `courses` | `id`, `name`, `leader` | Namen sind eindeutig und ohne Leerraum am Rand; `import` entfernt ihn. |
@@ -57,4 +57,4 @@ Zuteilungen und Mittelwerte haben den Zustand des Laufs ihrer Periode und keinen
 
 SQLite 3.54.1 ist eingebettet. Jede Verbindung prüft Fremdschlüssel, wartet bis zu fünf Sekunden auf eine belegte Datenbank und schreibt mit `synchronous=EXTRA`, damit gespeicherte Änderungen einen Stromausfall möglichst überstehen. Unter Linux und macOS gilt das Journal `DELETE`, unter Windows `PERSIST`, weil dort auch die Journaldatei eine geschützte Zugriffsliste braucht. Vorhandene WAL-Datenbanken behalten unter Linux und macOS ihren Modus. Datenbank und Begleitdateien sind nur für den angemeldeten Benutzer lesbar: Rechte `0600` oder unter Windows eine geschützte Zugriffsliste.
 
-Ändert sich das Format, erhält es eine neue Version. Ab Schema 1 müssen ältere Dateien dann lesbar bleiben.
+Bis auf Weiteres gibt es nur Schema 1. Solange das Programm nicht verbreitet ist, darf sich das Format ohne neue Version und ohne Migration ändern (Entscheidung vom 25.12.2026). Datenbanken eines früheren Standes werden dann unverändert abgewiesen; ihre Daten lassen sich mit der bisherigen Programmversion exportieren und danach wiederherstellen. Zuletzt kam am 25.12.2026 `home_group` hinzu; JSON-Dateien ohne dieses Feld bleiben lesbar.

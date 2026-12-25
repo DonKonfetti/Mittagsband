@@ -75,7 +75,7 @@ def example():
                 allocations.append({**a, "course_id": offer["course_id"], "course_name": f'Synthetischer Kurs {int(offer["course_id"][1:]):02}',
                                     "variant": offer["variant"], "weekday": oracle.days[a["day_id"]]["weekday"]})
         report["student_lists"].append({"student_id": sid, **labels(oracle.students[sid]),
-                                         "period_score": result["score"],
+                                         "home_group": oracle.enrolled[sid]["home_group"], "period_score": result["score"],
                                          "fulfilled_wishes": sum(a["priority"] is not None for a in allocations), "allocations": allocations})
     for oid, offer in oracle.offers.items():
         participants = []
@@ -219,6 +219,7 @@ class OracleTests(unittest.TestCase):
             "personal label": lambda i, o, r: r["student_lists"][0].update(last_name="wrong"),
             "personal group": lambda i, o, r: r["student_lists"][0].update(group="A"),
             "participant group": lambda i, o, r: next(c for c in r["course_lists"] if c["students"])["students"][0].update(group="A"),
+            "personal home group": lambda i, o, r: r["student_lists"][0].update(home_group="wrong"),
             "personal score": lambda i, o, r: r["student_lists"][0].update(period_score="1"),
             "personal day": lambda i, o, r: r["student_lists"][0]["allocations"].pop(),
             "personal course": lambda i, o, r: r["student_lists"][0]["allocations"][0].update(course_name="wrong"),

@@ -61,6 +61,13 @@ Entschieden am 24.12.2026: Fehlende Attribute, Kursleitung oder Variante bleiben
 - [x] Import, Export, Vorschau und Tests umsetzen.
 - [ ] Native Abnahme durch die [Pipeline](../.github/workflows/rust.yml).
 
+## Stammgruppen
+
+Beauftragt am 25.12.2026 in [Issue 6](https://github.com/DonKonfetti/Mittagsband/issues/6): optionales Feld je Schuljahr und Listen je Stammgruppe nach der Verteilung. Regeln stehen in der [Planung](Mittagsband-Planung.md#datenmodell).
+
+- [x] Datenmodell, Import, Export, CLI, Oberfläche, Druck und Tests umsetzen.
+- [ ] Native Abnahme durch die [Pipeline](../.github/workflows/rust.yml). Das Drucken ist nur unter Linux geprüft.
+
 ## Zurückgestellt
 
 - **Excel-Import und -Export:** Arbeitsmappen mit mehreren Tabellenblättern für Benutzer mit wenig IT-Kenntnissen, einschließlich Vorlage und Fehlerangaben mit Blatt und Zeile. Als eigener Adapter mit den vorhandenen Fachregeln. Zurückgestellt am 08.10.2026.

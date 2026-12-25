@@ -58,6 +58,9 @@ pub struct StudentList {
     pub first_name: String,
     pub last_name: String,
     pub name: String,
+    /// In the school year of the period, as stored now.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub home_group: String,
     pub period_score: Option<Score>,
     pub fulfilled_wishes: usize,
     pub allocations: Vec<PersonalAllocation>,
@@ -86,6 +89,7 @@ impl StudentList {
             first_name: student.first_name.clone(),
             last_name: student.last_name.clone(),
             name: student.display_name(),
+            home_group: String::new(),
             period_score: None,
             fulfilled_wishes: 0,
             allocations: Vec::new(),
@@ -94,9 +98,9 @@ impl StudentList {
 }
 pub fn build(snapshot: &Snapshot, period_id: &str) -> Result<Report> {
     let d = &snapshot.input;
-    if !d.periods.iter().any(|p| p.id == period_id) {
+    let Some(period) = d.periods.iter().find(|p| p.id == period_id) else {
         bail!("unbekannte Periode {}", period_id)
-    }
+    };
     let run = (snapshot.allocation_runs.iter())
         .find(|run| run.period_id == period_id)
         .with_context(|| format!("keine gespeicherten Ergebnisse für Periode {period_id}"))?;
@@ -135,6 +139,10 @@ pub fn build(snapshot: &Snapshot, period_id: &str) -> Result<Report> {
     let offers: HashMap<_, _> = d.offers.iter().map(|o| (&o.id, o)).collect();
     let courses: HashMap<_, _> = d.courses.iter().map(|c| (&c.id, c)).collect();
     let students: HashMap<_, _> = d.students.iter().map(|s| (&s.id, s)).collect();
+    let home_groups: HashMap<_, _> = (d.student_years.iter())
+        .filter(|y| y.start_year == period.start_year)
+        .map(|y| (&y.student_id, &y.home_group))
+        .collect();
     let mut lists: BTreeMap<String, StudentList> = BTreeMap::new();
     fn list<'a>(
         lists: &'a mut BTreeMap<String, StudentList>,
@@ -207,6 +215,9 @@ pub fn build(snapshot: &Snapshot, period_id: &str) -> Result<Report> {
     }
     r.value.total_score = Score::new(&total.to_string())?;
     for (_, mut s) in lists {
+        if let Some(group) = home_groups.get(&s.student_id) {
+            s.home_group = group.to_string()
+        }
         s.allocations.sort_by(|a, b| {
             (a.weekday, &a.allocation.day_id).cmp(&(b.weekday, &b.allocation.day_id))
         });

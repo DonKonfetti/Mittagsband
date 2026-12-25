@@ -18,6 +18,7 @@ pub struct SchoolYearRow {
     previous_grade: i64,
     pub selected: bool,
     pub grade: i64,
+    pub home_group: String,
     pub status: StudentStatus,
     pub attributes: Attributes,
 }
@@ -76,6 +77,7 @@ impl SchoolYearDraft {
             start_year: self.start_year,
             student_id: row.student_id.clone(),
             grade: row.grade,
+            home_group: row.home_group.clone(),
             status: row.status,
             attributes: row.attributes.clone(),
         }));
@@ -223,6 +225,7 @@ impl Service {
                     previous_grade: year.grade,
                     selected: year.status == StudentStatus::Active && year.grade < 10,
                     grade: (year.grade + 1).min(10),
+                    home_group: year.home_group.clone(),
                     status: year.status,
                     attributes: year.attributes.clone(),
                 });

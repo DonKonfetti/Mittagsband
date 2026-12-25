@@ -738,6 +738,7 @@ fn school_year_row_patches_preserve_exact_attributes_and_reject_unknown_fields()
         .find(|y| y.start_year == 2027)
         .unwrap();
     assert_eq!(year.grade, 3);
+    assert_eq!(year.home_group, "Koalas");
     assert_eq!(
         year.status,
         mittagsband_core::model::StudentStatus::Inactive
@@ -762,6 +763,31 @@ fn school_year_row_patches_preserve_exact_attributes_and_reject_unknown_fields()
         .0
         .is_err()
     );
+}
+
+#[test]
+fn school_year_row_patches_change_or_clear_the_home_group() {
+    let dir = tempfile::tempdir().unwrap();
+    init_fixture(dir.path());
+    let path = dir.path().join("rows.json");
+    let preview = |value: &str| {
+        let rows = format!(r#"[{{"student_id":"s1","home_group":{value}}}]"#);
+        fs::write(&path, rows).unwrap();
+        let rows = path.to_str().unwrap();
+        let args = ["school-year", "create", "--year", "2027", "--copy-previous"];
+        let (result, out, _) = invoke(
+            dir.path(),
+            &[&args[..], &["--rows", rows, "--dry-run"]].concat(),
+        );
+        result.map(|()| {
+            let plan: Value = serde_json::from_str(&out).unwrap();
+            plan["preview"]["rows"][0]["home_group"].clone()
+        })
+    };
+    assert_eq!(preview(r#"" Rote  Eulen ""#).unwrap(), "Rote Eulen");
+    assert_eq!(preview(r#""""#).unwrap(), "");
+    assert_eq!(preview("null").unwrap(), "");
+    assert!(preview("7").is_err());
 }
 
 #[test]
@@ -857,6 +883,7 @@ fn partial_result_reports_have_names_missing_values_and_no_groups() {
     assert!(report["student_lists"][0]["period_score"].is_null());
     assert!(report["student_lists"][0]["fulfilled_wishes"].is_null());
     assert!(report["student_lists"][0].get("group").is_none());
+    assert_eq!(report["student_lists"][0]["home_group"], "Koalas");
     assert_eq!(report["statistics"]["missing_period_scores"], 1);
     assert!(report["statistics"]["average_score"].is_null());
     assert_eq!(report["allocation_run"]["result_state"], "stale");

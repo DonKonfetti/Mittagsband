@@ -34,7 +34,7 @@ Der Kern bringt das Wichtigste mit:
 | Vorhanden | Nutzen für MCP |
 | --- | --- |
 | `application::Service` mit `prepare_…` und `commit` | Vorschau und Übernahme sind getrennt. `Review` enthält den exakten Zielstand und lässt sich nachträglich nicht ändern. |
-| `Effects` | Gelöschte Schüler, Angebote, Wünsche, Zuteilungen und veraltete Perioden stehen vor dem Speichern fest, ebenso entfallende Attribute, Kursleitungen und Varianten. Entfernte Kurse, Kursaliase und Laufnachweise fehlen noch, ebenso geänderte Werte. |
+| `Effects` | Gelöschte Schüler, Angebote, Wünsche, Zuteilungen und veraltete Perioden stehen vor dem Speichern fest, ebenso entfallende Attribute, Stammgruppen, Kursleitungen und Varianten. Entfernte Kurse, Kursaliase und Laufnachweise fehlen noch, ebenso geänderte Werte. |
 | Revisionshash und Vergleich in der Transaktion | Änderungen aus Oberfläche oder CLI werden erkannt und nicht überschrieben. |
 | `application::describe` | Stabile Fehlercodes mit deutschen Meldungen |
 | `inspect`, `restore`, `restore_beside`, `keep_copy` | Sicherungen prüfen und einspielen, auch bei fehlender oder beschädigter Planung. Vorhandene Dateien bleiben beim Retten erhalten. |
@@ -62,7 +62,7 @@ Namen und Felder sind englisch, Beschreibungen und Meldungen deutsch. Die Client
 | --- | --- |
 | `get_overview` | Einstieg: Datenordner, Revision, Schuljahre, Perioden mit Anzahlen und Ergebnisstand, HiGHS, Einstellungen, fehlende Schritte |
 | `get_guide` | Handbuch nach Thema, siehe [Datenmodell beschreiben](#datenmodell-beschreiben) |
-| `find_students` | Schüler einer Periode oder eines Schuljahres nach Name, Klasse, Status, Merkmal oder fehlenden Wünschen; seitenweise |
+| `find_students` | Schüler einer Periode oder eines Schuljahres nach Name, Klasse, Stammgruppe, Status, Merkmal oder fehlenden Wünschen; seitenweise |
 | `list_courses` | Kurse einer Periode als Matrix aus Kurs und Tag mit Bedingungen, Plätzen und Zahl der Wünsche; auf Wunsch auch derzeit nicht angebotene Kurse |
 | `get_wishes` | Wünsche nach Periode, Schüler, Tag oder Angebot; seitenweise |
 | `get_wish_options` | Zulässige und unzulässige Angebote eines Schülers mit Grund |
@@ -88,7 +88,7 @@ Namen und Felder sind englisch, Beschreibungen und Meldungen deutsch. Die Client
 | `replace_allocation` | Wie `start_allocation`, ersetzt aber ein gespeichertes Ergebnis; verlangt die Zahl der bisherigen Zuteilungen und der dabei gelöschten Schüler |
 | `get_job` | Zustand abfragen, wartet auf Wunsch bis zu 25 Sekunden |
 | `cancel_job` | Abbrechen; das bisherige Ergebnis bleibt |
-| `export_file` | Sicherung, Planungsdaten, Kurs- oder Schülerlisten lokal schreiben; überschreibt nichts. Der Export der CLI schützt nur Datenbanken, Einstellungen und Protokolle. |
+| `export_file` | Sicherung, Planungsdaten, Kurs- oder Schülerlisten, auch je Stammgruppe, lokal schreiben; überschreibt nichts. Der Export der CLI schützt nur Datenbanken, Einstellungen und Protokolle. |
 | `install_solver` | HiGHS laden, nur nach Rückfrage beim Benutzer, siehe [Zustimmung](#zustimmung-und-sicherheit) |
 
 ### Operationen in `prepare_changes`
@@ -103,7 +103,7 @@ Namen und Felder sind englisch, Beschreibungen und Meldungen deutsch. Die Client
 
 **Jahreswechsel und neue Perioden** nutzen die vorhandenen Übernahmen des Kerns:
 
-- `create_school_year` mit `source_year` schlägt die bisherigen Schüler mit erhöhter Klasse vor. `students` überschreibt einzelne Zeilen: Auswahl, Klasse, Status, Merkmale.
+- `create_school_year` mit `source_year` schlägt die bisherigen Schüler mit erhöhter Klasse vor. `students` überschreibt einzelne Zeilen: Auswahl, Klasse, Stammgruppe, Status, Merkmale. Die Stammgruppe wird sonst unverändert übernommen.
 - `create_period` mit `source_period_id` übernimmt Tage, Angebote, Varianten, Bedingungen, Wunschzahl und Punkte. `weekdays`, `max_wishes`, `scores` und `offers` überschreiben sie. Angebote ohne Tag müssen zugeordnet oder abgewählt werden.
 - Die Vorschau nennt alle übernommenen und ausgelassenen Einträge, damit der Agent sie mit dem Benutzer durchgehen kann.
 
@@ -163,7 +163,7 @@ Der Aufruf wiederholt die Zusammenfassung, damit sie in der Freigabeanfrage lesb
 
 ### Import: entfallende Werte
 
-Am 24.12.2026 entschieden und im Kern umgesetzt: Fehlen bei einem vorhandenen Datensatz `attributes`, `leader` oder `variant`, bleiben die gespeicherten Werte erhalten. Eine unvollständige Datei, wie sie ein Agent leicht schreibt, löscht sie also nicht mehr. Werte entfallen nur durch ausdrücklich leere Felder oder wenn angegebene Attribute den bisherigen Satz ersetzen und einzelne nicht nennen. Die genauen Regeln stehen in der [Planung](Mittagsband-Planung.md#wünsche).
+Am 24.12.2026 entschieden und im Kern umgesetzt: Fehlen bei einem vorhandenen Datensatz `attributes`, `home_group`, `leader` oder `variant`, bleiben die gespeicherten Werte erhalten. Eine unvollständige Datei, wie sie ein Agent leicht schreibt, löscht sie also nicht mehr. Werte entfallen nur durch ausdrücklich leere Felder oder wenn angegebene Attribute den bisherigen Satz ersetzen und einzelne nicht nennen. Die genauen Regeln stehen in der [Planung](Mittagsband-Planung.md#wünsche).
 
 Der Kern nennt entfallende Werte in `Effects::removed_values`; die CLI verlangt dafür eine Bestätigung. `prepare_import` zählt sie deshalb als Datenverlust; gespeichert wird ein solcher Plan nur über `apply_destructive_plan`.
 
@@ -218,7 +218,7 @@ Der erste Absatz bleibt unter 512 Zeichen; ein Test soll das sichern.
 ### Kern des Handbuchs
 
 ```text
-Schuljahr ─┬─ Schüler im Schuljahr (Klasse, Status, Merkmale) ── Schüler (Name, Geschlecht, Merkmale)
+Schuljahr ─┬─ Schüler im Schuljahr (Klasse, Stammgruppe, Status, Merkmale) ── Schüler (Name, Geschlecht, Merkmale)
            └─ Periode ─┬─ Teilnahme (Schüler)
                        └─ Veranstaltungstag ── Angebot ─┬─ Kurs (Name, Leitung)
                                                         ├─ Bedingungen
@@ -230,7 +230,8 @@ Diese Punkte sind aus den Feldnamen nicht ersichtlich und müssen ausdrücklich 
 | Thema | Regel |
 | --- | --- |
 | Kurs und Angebot | Ein Kurs gilt für alle Perioden. Plätze und Bedingungen gehören zum Angebot an einem Tag. Eine neue Kursleitung gilt überall. |
-| Schüler und Schuljahr | Name und Geschlecht sind dauerhaft, das Geschlecht ist unveränderlich. Klasse und Status gelten je Schuljahr. |
+| Schüler und Schuljahr | Name und Geschlecht sind dauerhaft, das Geschlecht ist unveränderlich. Klasse, Stammgruppe und Status gelten je Schuljahr. |
+| Stammgruppe | Jahrgangsgemischte Klasse wie „Koalas“, freiwilliger Text. Nur für Anzeige und Listen, keine Bedingung; eine Änderung lässt Ergebnisse gültig. |
 | Status und Teilnahme | Der Status bestimmt nur die erste Teilnehmerliste. Wer später inaktiv wird, bleibt Teilnehmer, bis er entfernt wird. |
 | Merkmale | Der Schuljahreswert geht dem dauerhaften vor, auch bei `false` oder `null`. Ein fehlendes Merkmal erfüllt keine Bedingung, auch nicht „Nein“. |
 | Bedingungen | Alle gelten gemeinsam; ODER und Vergleiche gibt es nicht. `"ja"`, `1` und `true` sind verschiedene Werte. Ohne `max_participants` ist die Platzzahl unbegrenzt, `0` heißt kein Platz. Die Platzzahl begrenzt nur die Zuteilung, nicht die Wünsche. |
@@ -242,7 +243,7 @@ Diese Punkte sind aus den Feldnamen nicht ersichtlich und müssen ausdrücklich 
 | Ergebnisstand | `stale` heißt: Seit der Verteilung hat sich etwas Wichtiges geändert. Solche Listen nicht als aktuell ausgeben. |
 | Beweislage | „Machbar“, „optimal“ und „Zeitlimit erreicht“ sind verschiedene Aussagen. Bei veralteten Ergebnissen ist der Status `unknown`. |
 
-Dazu ein Wörterbuch für die Sprache der Benutzer: „Halbjahr“ = Periode, „Klasse“ = `grade`, „Plätze“ = `max_participants`, „AG“ = Kurs, „Haken“ = Merkmal mit `true`.
+Dazu ein Wörterbuch für die Sprache der Benutzer: „Halbjahr“ = Periode, „Klasse“ = `grade`, „Stammgruppe“ oder ein Gruppenname wie „Koalas“ = `home_group`, „Plätze“ = `max_participants`, „AG“ = Kurs, „Haken“ = Merkmal mit `true`.
 
 **Damit nichts auseinanderläuft:** Schemas entstehen aus den Rust-Typen, das Handbuch liegt als Markdown im Repo und wird einkompiliert. Maßgeblich bleiben die [Planung](Mittagsband-Planung.md) und das [Datenformat](Datenformat.md); das Handbuch fasst sie für Agenten zusammen. Tests führen jedes Handbuchbeispiel gegen den Kern aus.
 
@@ -285,11 +286,11 @@ MCP kann nicht beweisen, dass ein Mensch zugestimmt hat. Ein Parameter wie `conf
 
 ## Datenschutz
 
-Der Server läuft lokal, das Sprachmodell in der Regel nicht. Jede Antwort eines Werkzeugs und jede Chatnachricht geht an den Anbieter des Agenten. Bei Mittagsband sind das **Namen, Klasse, Geschlecht und Merkmale von Kindern.** Ob das zulässig ist, muss die Schule vor dem Einsatz mit echten Daten klären, einschließlich Vertrag, Speicherdauer und Nutzung zum Training. Bis dahin nur erfundene Daten verwenden.
+Der Server läuft lokal, das Sprachmodell in der Regel nicht. Jede Antwort eines Werkzeugs und jede Chatnachricht geht an den Anbieter des Agenten. Bei Mittagsband sind das **Namen, Klasse, Stammgruppe, Geschlecht und Merkmale von Kindern.** Ob das zulässig ist, muss die Schule vor dem Einsatz mit echten Daten klären, einschließlich Vertrag, Speicherdauer und Nutzung zum Training. Bis dahin nur erfundene Daten verwenden.
 
 Der Server gibt nach der bestätigten Entscheidung echte Namen aus. Er hält die Menge trotzdem klein:
 
-- Antworten enthalten nur Felder, die für die Frage nötig sind. Dauerhafte und schuljahresabhängige Merkmale kommen nur auf Anforderung.
+- Antworten enthalten nur Felder, die für die Frage nötig sind. Stammgruppen sowie dauerhafte und schuljahresabhängige Merkmale kommen nur auf Anforderung.
 - Übersicht, Analyse und Statistik kommen ohne Namen aus. Engpässe nennen zuerst Anzahlen und Klassen.
 - `export_file` schreibt vollständige Listen lokal und gibt nur Pfad und Umfang zurück.
 - Diagnosen und Betriebsprotokoll enthalten keine Schülerdaten, auch keine Meldungstexte, Eingaben, Kennungen oder Pfade. Das ist zu testen, weil einzelne Kernmeldungen Namen nennen.

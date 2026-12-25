@@ -5,14 +5,17 @@ use mittagsband_core::{
     application::{self, Current, Error, LocalBackend, Review, Service},
     context::Context,
     domain::JsonValue,
-    model::{Condition, Dataset, Participation, Student, StudentStatus, StudentYear, Wish},
+    model::{
+        Condition, Dataset, Participation, Student, StudentStatus, StudentYear, Wish,
+        normalize_home_group,
+    },
     optimization::Backend,
     solver::{self, Provider},
     store::Snapshot,
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError},
     time::{Duration, Instant},
@@ -96,6 +99,8 @@ pub struct StudentInput {
     pub last: String,
     pub gender: String,
     pub grade: i64,
+    /// Stammgruppe; leer, wenn der Schüler keine hat.
+    pub group: String,
     pub status: StudentStatus,
     /// Fehlt beim Wiederaufnehmen: vorhandene Merkmale bleiben, wie sie sind.
     pub marks: Option<Vec<String>>,
@@ -422,22 +427,36 @@ impl App {
                         start_year,
                         student_id: id.clone(),
                         grade: input.grade,
+                        home_group: String::new(),
                         status: input.status,
                         attributes: BTreeMap::new(),
                     });
                     data.student_years.len() - 1
                 });
-            let year = &mut data.student_years[position];
-            year.grade = input.grade;
-            year.status = input.status;
-            if let Some(marks) = &input.marks {
-                set_marks(old, &data.students[index].attributes, year, marks);
-            }
             let participation = Participation {
                 period_id: input.period.clone(),
                 student_id: id,
             };
             let present = data.participations.contains(&participation);
+            let year = &mut data.student_years[position];
+            // Auch eine Eingabe, die sich nur im Leerraum unterscheidet, galt der Stammgruppe.
+            let regrouped = year.home_group != input.group;
+            year.grade = input.grade;
+            year.status = input.status;
+            // Ein verlangtes Nein nachzutragen, ließe Verteilungen veralten. Wer nur die
+            // Stammgruppe wechselt, rechnet damit nicht.
+            let only_regrouped = regrouped
+                && present == input.participates
+                && old.input.students.contains(&data.students[index])
+                && old.input.student_years.contains(year)
+                && (input.marks.as_ref())
+                    .is_some_and(|marks| has_marks(old, start_year, &year.student_id, marks));
+            year.home_group = normalize_home_group(&input.group);
+            if let Some(marks) = &input.marks
+                && !only_regrouped
+            {
+                set_marks(old, &data.students[index].attributes, year, marks);
+            }
             if input.participates && !present {
                 data.participations.push(participation);
             } else if !input.participates && present {
@@ -644,6 +663,15 @@ impl App {
             }
         }
     }
+}
+
+/// Hat der Schüler in diesem Schuljahr schon genau diese Merkmale?
+fn has_marks(old: &Snapshot, start_year: i16, student: &str, marks: &[String]) -> bool {
+    let view = view::build(old);
+    let year = view.years.get(&start_year).and_then(|y| y.get(student));
+    year.is_some_and(|y| {
+        y.marks.iter().collect::<BTreeSet<_>>() == marks.iter().collect::<BTreeSet<_>>()
+    })
 }
 
 /// Ja/Nein-Merkmale setzen. Dauerhafte Merkmale bleiben unberührt; Abweichungen gelten für

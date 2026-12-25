@@ -172,7 +172,7 @@ impl<'de> Deserialize<'de> for Score {
         Self::new(&text).map_err(serde::de::Error::custom)
     }
 }
-fn null_default<'de, D, T>(d: D) -> std::result::Result<T, D::Error>
+pub(crate) fn null_default<'de, D, T>(d: D) -> std::result::Result<T, D::Error>
 where
     D: Deserializer<'de>,
     T: Deserialize<'de> + Default,

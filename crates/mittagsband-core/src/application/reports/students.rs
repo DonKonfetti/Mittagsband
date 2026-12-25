@@ -178,11 +178,12 @@ impl Reader {
     }
 
     fn keep_matching(&self, query: &StudentQuery, records: &mut Vec<Record<'_>>) -> Result<()> {
-        if let Some(group) = &query.home_group {
-            let groups = records.iter().map(|(_, y)| y.home_group.as_str());
-            let group = find_home_group(&groups.collect(), group)?;
-            records.retain(|(_, year)| year.home_group == group);
-        }
+        // Each name is looked up among all students, so that a combination without a match stays an
+        // empty list and does not pass for a mistake.
+        let groups = records.iter().map(|(_, y)| y.home_group.as_str()).collect();
+        let group = query.home_group.as_deref();
+        let group = group.map(|name| find_home_group(&groups, name));
+        let group = group.transpose()?;
         if let Some(name) = &query.attribute {
             let wanted = match &query.attribute_value {
                 None => JsonValue::Bool(true),
@@ -211,6 +212,9 @@ impl Reader {
             // Without a name `null` is harmless: some agents send every optional field that way.
             let message = "attribute_value braucht den Namen des Merkmals in attribute.";
             return Err(Error::new("invalid", message).at("attribute").into());
+        }
+        if let Some(group) = group {
+            records.retain(|(_, year)| year.home_group == group);
         }
         if let Some(name) = &query.name {
             let words = name.split([' ', ',']).filter(|w| !w.is_empty());

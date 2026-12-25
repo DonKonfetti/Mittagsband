@@ -229,6 +229,15 @@ impl Service {
     /// Like [`Service::snapshot`], but changes nothing in the data directory.
     fn read_only(&self, ctx: &Context) -> Result<Snapshot> {
         let path = self.stored()?.ok_or_else(not_initialized)?;
+        // Even a reader makes SQLite create companion files in this mode. Under Windows they would
+        // get the access rights of the directory instead of those of the database.
+        if cfg!(windows) && crate::store::uses_wal(&path)? {
+            return Err(Error::new(
+                "database_wal_mode",
+                "Ein anderes Programm hat die Planungsdatei auf den WAL-Modus umgestellt. Bitte die Planung einmal in der Oberfläche von Mittagsband öffnen; das stellt sie zurück.",
+            )
+            .into());
+        }
         Store::read_only(ctx, &path)
     }
 

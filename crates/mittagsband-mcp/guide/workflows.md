@@ -6,7 +6,7 @@ Dieser Server liest nur. Änderungen, Sicherungen und Verteilungen macht der Ben
 
 1. `get_overview` aufrufen und Schuljahr und Periode bestimmen. Gibt es mehrere und die Frage lässt offen, welche gemeint ist, nimm die Periode, in der das heutige Datum liegt, und nenne sie in der Antwort. Passt keine, frage nach.
 2. Kennungen nur aus Antworten übernehmen.
-3. Hat eine Antwort `next_cursor`, vor einer Aussage über „alle“ auch die übrigen Seiten lesen. Für eine Anzahl genügt `total`.
+3. Hat eine Antwort `next_cursor`, vor einer Aussage über „alle“ auch die übrigen Seiten lesen. Für eine Anzahl genügt `total`. Nur in Kurslisten und bei `get_wish_options` zählt ein Kurs ohne Schüler oder ein Tag ohne Angebote mit.
 
 ## Was fehlt noch?
 
@@ -30,7 +30,7 @@ Dieser Server liest nur. Änderungen, Sicherungen und Verteilungen macht der Ben
 1. `get_results` mit `view: "student_lists"` und `student_id`: Zuteilung und erfüllte Priorität.
 2. `get_wishes` mit `student_id`: Was war gewünscht?
 3. `get_wish_options`: Durfte er andere Angebote wählen?
-4. `get_results` mit `view: "course_lists"` und `offer_id`: War der gewünschte Kurs voll?
+4. `get_results` mit `view: "summary"`: War der gewünschte Kurs voll? Dafür brauchst du keine Namen anderer Kinder.
 5. Mit Thema `scoring` erklären. Behaupte keine Begründung, die daraus nicht folgt: Sind mehrere Verteilungen gleich gut, entscheidet keine Regel zwischen ihnen.
 
 Bei einem veralteten Ergebnis können sich Wünsche seit der Verteilung geändert haben. Auch die Platzzahlen von damals sind nicht gespeichert; `current_max_participants` ist die heutige Grenze. Dann lässt sich der Grund nicht sicher angeben.

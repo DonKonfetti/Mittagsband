@@ -1,6 +1,6 @@
 //! Whether everyone finds a permitted seat on every day. Numbers and grades come first; the
 //! students of a bottleneck are named only on request.
-use super::{Page, PeriodIndex, Reader, StudentName};
+use super::{PAGE_BYTES, Page, PeriodIndex, Reader, StudentName};
 use crate::{
     application::{Error, analyze_snapshot},
     context::Context,
@@ -13,6 +13,8 @@ use std::collections::BTreeMap;
 
 /// Offers of a bottleneck in the summary. Usually there are only a few.
 const SHOWN: usize = 10;
+/// Long names must not make the summary too large either; all bottlenecks share this many bytes.
+const SHOWN_BYTES: usize = PAGE_BYTES / 2;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -66,8 +68,10 @@ pub struct Bottleneck {
     pub affected_students: usize,
     pub available_seats: usize,
     pub affected_by_grade: BTreeMap<i64, usize>,
-    /// How many offers are open to these students; `offers` names only the first [`SHOWN`].
+    /// The only offers open to these students; `offers` names just the first ones, and none if the
+    /// query asks for a page of details.
     pub offers_total: usize,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub offers: Vec<BottleneckOffer>,
 }
 
@@ -124,6 +128,10 @@ impl Reader {
             let rows = found.map(|d| offers(&index, d)).unwrap_or_default();
             self.page(rows, query, query.cursor.as_deref(), query.limit, |o| o)
         });
+        let mut room = if day.is_none() { SHOWN_BYTES } else { 0 };
+        let bottlenecks = report.diagnostics.iter();
+        let bottlenecks = bottlenecks.map(|d| bottleneck(&index, d, &mut room));
+        let bottlenecks = bottlenecks.collect::<Result<_>>()?;
         let days = report.days.iter().map(|day| DayAnalysis {
             weekday: day.weekday,
             participants: day.students,
@@ -135,11 +143,7 @@ impl Reader {
             period_name: period.name.clone(),
             feasible: report.feasible,
             days: days.collect(),
-            bottlenecks: report
-                .diagnostics
-                .iter()
-                .map(|d| bottleneck(&index, d))
-                .collect(),
+            bottlenecks,
             bottleneck_students: students.transpose()?,
             bottleneck_offers: offers.transpose()?,
         })
@@ -163,7 +167,12 @@ impl Reader {
     }
 }
 
-fn bottleneck(index: &PeriodIndex<'_>, diagnostic: &Diagnostic) -> Bottleneck {
+/// `room` is what remains for the names of offers.
+fn bottleneck(
+    index: &PeriodIndex<'_>,
+    diagnostic: &Diagnostic,
+    room: &mut usize,
+) -> Result<Bottleneck> {
     let mut grades = BTreeMap::new();
     for grade in diagnostic
         .student_ids
@@ -172,10 +181,19 @@ fn bottleneck(index: &PeriodIndex<'_>, diagnostic: &Diagnostic) -> Bottleneck {
     {
         *grades.entry(grade).or_default() += 1;
     }
-    let mut offers = offers(index, diagnostic);
-    let offers_total = offers.len();
-    offers.truncate(SHOWN);
-    Bottleneck {
+    let all = offers(index, diagnostic);
+    let offers_total = all.len();
+    let mut offers = vec![];
+    for offer in all.into_iter().take(SHOWN) {
+        let size = serde_json::to_string(&offer)?.len();
+        if size > *room {
+            *room = 0;
+            break;
+        }
+        *room -= size;
+        offers.push(offer);
+    }
+    Ok(Bottleneck {
         weekday: index
             .weekdays
             .get(diagnostic.day_id.as_str())
@@ -187,7 +205,7 @@ fn bottleneck(index: &PeriodIndex<'_>, diagnostic: &Diagnostic) -> Bottleneck {
         affected_by_grade: grades,
         offers_total,
         offers,
-    }
+    })
 }
 
 /// The only offers open to the students of a bottleneck.

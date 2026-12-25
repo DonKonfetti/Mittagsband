@@ -36,7 +36,7 @@ codex mcp add mittagsband -- /pfad/mittagsband-mcp --data-dir /pfad/planung
 - Übersicht, Analyse, Kursübersicht und Kennzahlen nennen keine Schüler. Stammgruppen, Geschlecht und Merkmale gibt es nur auf Anforderung. `get_wish_options` nennt aber als Grund die nicht erfüllte Bedingung eines Angebots; daraus lassen sich Rückschlüsse ziehen.
 - Fehler kommen als Werkzeugergebnis mit `code`, `message`, `field` und einem Hinweis, damit der Agent seine Angaben berichtigen kann.
 - Jeder Aufruf liest den aktuellen Stand; Oberfläche und CLI können gleichzeitig laufen. Nach 45 Sekunden endet ein Aufruf mit `time_limit`, bevor Codex ihn nach 60 abbricht. Hängt ein Zugriff des Betriebssystems, antwortet der Server nach 50 Sekunden trotzdem.
-- Der Server öffnet die Planung ohne Schreibzugriff und ändert auch keine Dateirechte. Zwei Ausnahmen verlangt SQLite: Brach ein anderes Programm mitten im Speichern ab, wird dieser Vorgang vor dem Lesen zurückgenommen. Und bei einer Datenbank im WAL-Modus, den Mittagsband selbst nicht einstellt, entstehen beim Lesen die Begleitdateien `-wal` und `-shm`.
+- Der Server öffnet die Planung ohne Schreibzugriff und ändert auch keine Dateirechte. Zwei Ausnahmen verlangt SQLite: Brach ein anderes Programm mitten im Speichern ab, wird dieser Vorgang vor dem Lesen zurückgenommen. Und bei einer Datenbank im WAL-Modus, den Mittagsband selbst nicht einstellt, entstehen beim Lesen die Begleitdateien `-wal` und `-shm`. Unter Windows bekämen sie die Rechte des Ordners; dort meldet der Server stattdessen `database_wal_mode`, bis die Oberfläche die Datei einmal geöffnet und umgestellt hat.
 
 ## Aufbau
 

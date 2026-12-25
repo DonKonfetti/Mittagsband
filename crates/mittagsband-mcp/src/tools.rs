@@ -80,7 +80,7 @@ pub const TOOLS: [Entry; 8] = [
     Entry {
         name: "get_wish_options",
         title: "Wählbare Angebote",
-        description: "Alle Angebote für einen einzelnen Schüler je Wochentag, zulässige zuerst; bei unzulässigen steht der Grund. Enthält auch seine bisherigen Wünsche. total zählt die Angebote, weitere folgen mit next_cursor.",
+        description: "Alle Angebote für einen einzelnen Schüler je Wochentag, zulässige zuerst; bei unzulässigen steht der Grund. Enthält auch seine bisherigen Wünsche. total zählt die Angebote, weitere folgen mit next_cursor; ein Tag ohne Angebote zählt wie eines.",
         schema: schema::of::<WishOptionQuery>,
         answer: |service, ctx, input| json(&service.reader(ctx)?.wish_options(&arguments(input)?)?),
     },
@@ -103,9 +103,9 @@ pub const TOOLS: [Entry; 8] = [
 impl Entry {
     /// Wie `answer`, aber nie nach Abbruch oder Zeitlimit; nicht jeder Schritt prüft beides selbst.
     pub fn run(&self, service: &Service, ctx: &Context, input: &str) -> Result<String> {
-        let text = (self.answer)(service, ctx, input)?;
+        let result = (self.answer)(service, ctx, input);
         ctx.check()?;
-        Ok(text)
+        result
     }
 
     pub fn describe(&self) -> Tool {

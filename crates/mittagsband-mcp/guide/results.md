@@ -40,7 +40,7 @@ Ein Zeitlimit beweist nichts. Es heißt weder, dass es keine Lösung gibt, noch 
 
 ## Engpässe
 
-Ein Engpass ist eine Gruppe von Schülern, der zusammen zu wenige zulässige Plätze offenstehen. `offers` nennt die einzigen Angebote für diese Gruppe, `missing_seats` die fehlenden Plätze. Es sind höchstens zehn; ist `offers_total` größer, liefert `offers_on_weekday` alle. Es hilft, dort Plätze oder ein weiteres zulässiges Angebot zu schaffen oder eine Bedingung zu lockern, die diese Schüler ausschließt. Mehr Plätze in anderen Angeboten helfen nicht. Danach neu prüfen: Hinter einem behobenen Engpass kann ein weiterer liegen. Mit Engpass startet keine Verteilung.
+Ein Engpass ist eine Gruppe von Schülern, der zusammen zu wenige zulässige Plätze offenstehen. `offers` nennt die einzigen Angebote für diese Gruppe, `missing_seats` die fehlenden Plätze. Die Liste ist gekürzt, wenn `offers_total` größer ist; dann liefert `offers_on_weekday` alle. Es hilft, dort Plätze oder ein weiteres zulässiges Angebot zu schaffen oder eine Bedingung zu lockern, die diese Schüler ausschließt. Mehr Plätze in anderen Angeboten helfen nicht. Danach neu prüfen: Hinter einem behobenen Engpass kann ein weiterer liegen. Mit Engpass startet keine Verteilung.
 
 ## Beispiele
 

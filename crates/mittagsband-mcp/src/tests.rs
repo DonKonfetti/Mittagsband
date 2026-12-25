@@ -237,9 +237,12 @@ fn no_answer_after_the_time_is_up() {
     let (_directory, service) = example("engpass");
     let guide = TOOLS.iter().find(|t| t.name == "get_guide").unwrap();
     let ctx = Context::background().with_timeout(std::time::Duration::ZERO);
-    let error = guide.run(&service, &ctx, r#"{"topic": "model"}"#);
-    let error = mittagsband_core::application::describe(&error.unwrap_err());
-    assert_eq!(error.code, "time_limit");
+    // Auch kein verspäteter Fehler, der von der abgelaufenen Zeit ablenkt.
+    for input in [r#"{"topic": "model"}"#, r#"{"topic": "x"}"#] {
+        let error = guide.run(&service, &ctx, input).unwrap_err();
+        let error = mittagsband_core::application::describe(&error);
+        assert_eq!(error.code, "time_limit");
+    }
 }
 
 #[test]

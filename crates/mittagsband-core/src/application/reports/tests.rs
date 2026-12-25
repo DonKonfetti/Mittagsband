@@ -1319,6 +1319,12 @@ fn many_offers_of_a_bottleneck_come_in_pages() {
             ..query.clone()
         };
         let analysis = reader.analyze(&context(), &query).unwrap();
+        // The summary must not push the page itself out of view.
+        assert!(analysis.bottlenecks[0].offers.is_empty());
+        assert_eq!(
+            analysis.bottlenecks[0].offers_total,
+            bottleneck.offers_total
+        );
         analysis.bottleneck_offers.unwrap()
     });
     assert!(pages.len() > 1);
@@ -1326,6 +1332,16 @@ fn many_offers_of_a_bottleneck_come_in_pages() {
         .map(|o| &o.offer_id)
         .collect();
     assert_eq!(found.len(), bottleneck.offers_total);
+    // Very long names shorten the summary as well.
+    for offer in &mut snapshot.input.offers {
+        if offer.id.starts_with("extra-") {
+            offer.variant.push_str(&"Ä".repeat(3_000));
+        }
+    }
+    let long = self::reader(&snapshot).analyze(&context(), &query).unwrap();
+    let shown = &long.bottlenecks[0];
+    assert!(shown.offers.len() < 10 && shown.offers_total == bottleneck.offers_total);
+    assert!(serde_json::to_string(&long).unwrap().len() < PAGE_BYTES);
     let both = AnalysisQuery {
         students_on_weekday: Some(2),
         offers_on_weekday: Some(2),
@@ -1390,6 +1406,48 @@ fn a_cursor_reports_a_change_before_anything_else() {
     assert_eq!(answers, [(); 6].map(|()| pair("conflict", "cursor")));
 }
 
+/// Each name exists, only not together.
+#[test]
+fn filters_without_a_common_match_find_nobody() {
+    let mut snapshot = example();
+    let years = &mut snapshot.input.student_years;
+    for year in years.iter_mut().filter(|y| y.start_year == 2026) {
+        let first = year.student_id == "student-a";
+        year.home_group = if first { "Eulen" } else { "Falken" }.into();
+        if !first {
+            year.attributes.insert("chor".into(), json_value!(true));
+        }
+    }
+    let reader = reader(&snapshot);
+    let find = |group: &str| {
+        let query = StudentQuery {
+            home_group: Some(group.into()),
+            attribute: Some("chor".into()),
+            ..in_current()
+        };
+        reader.find_students(&query).unwrap().page.total
+    };
+    assert_eq!((find("Eulen"), find("Falken")), (0, 1));
+}
+
+/// Its companion files would not be protected there.
+#[cfg(windows)]
+#[test]
+fn a_database_in_wal_mode_is_refused_until_the_program_has_opened_it() {
+    let (directory, app) = stored(&example());
+    let path = app.active_path().unwrap();
+    let writer = rusqlite::Connection::open(&path).unwrap();
+    writer.pragma_update(None, "journal_mode", "WAL").unwrap();
+    drop(writer);
+    let count = || fs::read_dir(directory.path()).unwrap().count();
+    let before = count();
+    assert_eq!(problem(app.reader(&context())).0, "database_wal_mode");
+    assert_eq!(problem(app.overview(&context())).0, "database_wal_mode");
+    assert_eq!(count(), before);
+    app.snapshot(&context()).unwrap();
+    app.reader(&context()).unwrap();
+}
+
 /// Mittagsband keeps this mode but never sets it. SQLite needs its companion files even to read.
 #[cfg(unix)]
 #[test]
@@ -1400,6 +1458,7 @@ fn a_database_in_wal_mode_is_readable_and_stays_private() {
     let writer = rusqlite::Connection::open(&path).unwrap();
     writer.pragma_update(None, "journal_mode", "WAL").unwrap();
     drop(writer);
+    assert!(store::uses_wal(&path).unwrap());
     let before = fs::read(&path).unwrap();
     app.reader(&context()).unwrap();
     assert!(fs::read(&path).unwrap() == before);

@@ -10,6 +10,8 @@
 
 Ein Plan gilt 30 Minuten und nur für den Stand, für den er entstand. Es gibt höchstens acht; ein weiterer verdrängt den ältesten. Kommt keine Antwort, denselben Aufruf wiederholen: Ein gespeicherter Plan wird nicht noch einmal gespeichert.
 
+`status: "saved"` heißt: gespeichert, bei Datenverlust mit Sicherung in `backup`. `already_stored` heißt: Die Planung enthielt genau diesen Stand schon, etwa weil jemand dasselbe in der Oberfläche getan hat. Dieser Aufruf hat dann nichts gespeichert und **keine Sicherung** angelegt; sag das dem Benutzer.
+
 ## Operationen
 
 Sie wirken nacheinander und gelten **ganz oder gar nicht**. Höchstens 500 je Plan.

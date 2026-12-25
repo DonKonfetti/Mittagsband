@@ -454,6 +454,17 @@ fn plans_are_saved_once_and_never_over_other_changes() {
     assert_eq!(error["code"], "conflict");
     assert_eq!(error["references"]["base_revision"][0], saved["revision"]);
 
+    // Ein anderer Plan mit demselben Ergebnis: nichts zu speichern, und das steht auch da.
+    let remove = json!([{"op": "delete_period", "period_id": "current"}]);
+    let [first, second] = [(); 2].map(|()| prepare(client, remove.clone()));
+    let gone = save(client, &first);
+    let already = done(client, "apply_destructive_plan", arguments(&second));
+    assert_eq!(already["status"], "already_stored");
+    assert_eq!(already["revision"], gone["revision"]);
+    assert_eq!(already["backup"], Value::Null);
+    let back = done(client, "prepare_restore", json!({"file": gone["backup"]}));
+    save(client, &back);
+
     // Ein anderes Programm speichert zwischen Vorschau und Übernahme.
     let plan = prepare(client, rename("Schach 3"));
     let old = service.snapshot(&ctx).unwrap();
@@ -706,15 +717,24 @@ fn the_end_of_the_connection_does_not_damage_the_plan() {
         "tools/call",
         json!({"name": "apply_destructive_plan", "arguments": arguments(&plan)}),
     );
-    client.abandon();
-    let after = service.snapshot(&ctx).unwrap();
-    if after == before {
-        return;
+    // Die fertige Sicherung zeigt, dass der Vorgang läuft; als Nächstes speichert er.
+    let backups = || -> Vec<_> {
+        let entries = fs::read_dir(directory.path().join("sicherungen"));
+        let paths = entries.into_iter().flatten().map(|e| e.unwrap().path());
+        paths
+            .filter(|p| p.extension().is_some_and(|e| e == "json"))
+            .collect()
+    };
+    let end = Instant::now() + Duration::from_secs(10);
+    while backups().is_empty() {
+        assert!(Instant::now() < end, "Keine Sicherung");
+        std::thread::sleep(Duration::from_millis(1));
     }
-    // Gespeichert ist genau der Plan, und vorher entstand die Sicherung.
-    assert!(after.same_records(review.snapshot()));
-    let backups = fs::read_dir(directory.path().join("sicherungen")).unwrap();
-    let backups: Vec<_> = backups.map(|e| e.unwrap().path()).collect();
+    client.abandon();
+    // Gespeichert ist der ganze Plan oder nichts.
+    let after = service.snapshot(&ctx).unwrap();
+    assert!(after == before || after.same_records(review.snapshot()));
+    let backups = backups();
     assert_eq!(backups.len(), 1);
     let kept = store::decode_backup(&ctx, fs::File::open(&backups[0]).unwrap()).unwrap();
     assert!(kept.same_records(&before));

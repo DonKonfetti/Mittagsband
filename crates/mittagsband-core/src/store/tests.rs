@@ -1999,3 +1999,25 @@ fn import_names_overwritten_wish_priorities() {
     let expected = expected.map(|(id, (a, b))| (id.to_string(), (a.to_string(), b.to_string())));
     assert_eq!(changed, expected);
 }
+
+#[test]
+fn order_of_grades_and_genders_changes_nothing() {
+    let mut snapshot = fixture();
+    let condition = |grades: &str| {
+        let text = format!(r#"{{"offer_id":"o1","condition":{{"grades":{{"value":{grades}}}}}}}"#);
+        serde_json::from_str::<model::Restriction>(&text).unwrap()
+    };
+    snapshot
+        .input
+        .restrictions
+        .push(condition("[1,2,3,4,5,6,7]"));
+    let (_dir, store, old) = setup(&snapshot);
+    let ctx = Context::background();
+    let restriction = serde_json::to_string(&condition("[7,6,5,4,3,2,1]")).unwrap();
+    let text = format!(r#"{{"schema_version":1,"restrictions":[{restriction}]}}"#);
+    let input = model::decode_import(&ctx, text.as_bytes()).unwrap();
+    let prepared = store.prepare_import(&ctx, &old, &input, true).unwrap();
+    assert_eq!(*prepared.snapshot(), old);
+    assert!(prepared.effects().changed_values.is_empty());
+    assert!(prepared.effects().stale_periods.is_empty());
+}

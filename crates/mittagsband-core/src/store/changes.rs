@@ -550,6 +550,16 @@ pub(super) fn prepare(
             bail!("Schüler „{}“: {}", student.display_name(), block.message());
         }
     }
+    // The order of grades and genders has no meaning and must not make results stale.
+    let conditions = index(&previous.restrictions, |r| {
+        (&r.offer_id, r.condition.slot())
+    });
+    for restriction in &mut input.restrictions {
+        let known = conditions.get(&(&restriction.offer_id, restriction.condition.slot()));
+        if let Some(known) = known.filter(|known| known.condition.same(&restriction.condition)) {
+            restriction.condition = known.condition.clone();
+        }
+    }
     let removed_years: BTreeSet<_> = previous
         .school_years
         .iter()

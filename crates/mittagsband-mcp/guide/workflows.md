@@ -6,7 +6,7 @@ Dieser Server liest nur. Änderungen, Sicherungen und Verteilungen macht der Ben
 
 1. `get_overview` aufrufen und Schuljahr und Periode bestimmen. Gibt es mehrere und die Frage lässt offen, welche gemeint ist, nimm die Periode, in der das heutige Datum liegt, und nenne sie in der Antwort. Passt keine, frage nach.
 2. Kennungen nur aus Antworten übernehmen.
-3. Hat eine Antwort `next_cursor`, vor einer Aussage über „alle“ auch die übrigen Seiten lesen. `total` zählt die Einträge der ganzen Liste, nicht immer Kinder: in `find_students` und `student_lists` Schüler, in `get_wishes` Wunschlisten je Schüler und Tag, in `course_lists` Plätze und in `get_wish_options` Angebote. Dort zählt auch ein Kurs ohne Schüler oder ein Tag ohne Angebote mit. „Wie viele Kinder haben einen Wunsch?“ beantworten Teilnehmer minus `find_students` mit `without_wishes`.
+3. Hat eine Antwort `next_cursor`, vor einer Aussage über „alle“ auch die übrigen Seiten lesen. `total` zählt die Einträge der ganzen Liste, nicht immer Kinder: in `find_students`, `student_lists` und `run_details` Schüler, in `list_courses` Kurse, in `get_wishes` Wunschlisten je Schüler und Tag, in `course_lists` Plätze, in `summary` und `get_wish_options` Angebote, in `analyze_period` die Schüler oder Angebote des Engpasses. In `course_lists` und `get_wish_options` zählt auch ein Kurs ohne Schüler oder ein Tag ohne Angebote mit. Wie viele Kinder einen Wunsch haben, sagt schon `get_overview` ohne Namen: `participants` minus `participants_without_wishes`.
 
 ## Was fehlt noch?
 

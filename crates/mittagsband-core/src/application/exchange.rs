@@ -21,19 +21,25 @@ use std::{
 use tempfile::NamedTempFile;
 
 const OWN: &str = "austausch";
+pub(super) const BACKUPS: &str = "sicherungen";
 
 #[derive(Clone, Debug)]
 pub struct Exchange {
     /// Created with the first export.
     own: PathBuf,
     allowed: Vec<PathBuf>,
+    /// Backups that this program has written itself.
+    backups: PathBuf,
 }
 
 impl Exchange {
     /// `allowed` are further directories named by the user.
     pub fn new(data_directory: &Path, allowed: Vec<PathBuf>) -> Self {
-        let own = data_directory.join(OWN);
-        Self { own, allowed }
+        Self {
+            own: data_directory.join(OWN),
+            allowed,
+            backups: data_directory.join(BACKUPS),
+        }
     }
 
     pub fn directories(&self) -> impl Iterator<Item = &Path> {
@@ -44,7 +50,17 @@ impl Exchange {
 
     /// Open an existing file for reading. Relative names belong to the own directory.
     pub fn open(&self, name: &str) -> Result<File> {
-        let (root, relative) = self.locate(name)?;
+        self.open_in(&self.directories().collect::<Vec<_>>(), name)
+    }
+
+    /// Like [`Exchange::open`], but also finds the backups written before a loss of data.
+    pub fn open_backup(&self, name: &str) -> Result<File> {
+        let directories = self.directories().chain([self.backups.as_path()]);
+        self.open_in(&directories.collect::<Vec<_>>(), name)
+    }
+
+    fn open_in(&self, directories: &[&Path], name: &str) -> Result<File> {
+        let (root, relative) = locate(directories, name)?;
         let path = checked(&root, &relative)?;
         if !is_file(&path)? {
             return Err(missing(&path));
@@ -67,7 +83,7 @@ impl Exchange {
 
     /// Where a new file may appear.
     fn target(&self, name: &str, extension: &str) -> Result<PathBuf> {
-        let (root, relative) = self.locate(name)?;
+        let (root, relative) = locate(&self.directories().collect::<Vec<_>>(), name)?;
         let named = |e: &OsStr| e.eq_ignore_ascii_case(extension);
         let hidden = relative.file_name().is_some_and(|name| {
             let name = name.to_string_lossy();
@@ -84,53 +100,53 @@ impl Exchange {
             Ok(_) => Err(exists()),
         }
     }
+}
 
-    /// The real directory and the path within it.
-    fn locate(&self, name: &str) -> Result<(PathBuf, PathBuf)> {
-        let path = Path::new(name);
-        let found = if path.is_absolute() {
-            self.directories().find_map(|root| {
-                let real = root.canonicalize().ok();
-                let shown = real.as_deref().map(plain);
-                let roots = [Some(root), real.as_deref(), shown.as_deref()];
-                let mut roots = roots.into_iter().flatten();
-                let relative = roots.find_map(|root| path.strip_prefix(root).ok())?;
-                Some((root, relative))
-            })
-        } else {
-            Some((self.own.as_path(), path))
-        };
-        let usable = |path: &Path| {
-            let mut parts = path.components();
-            // A colon separates drives and hidden streams under Windows.
-            parts.clone().next().is_some()
-                && parts.all(|part| matches!(part, Component::Normal(name) if !name.to_string_lossy().contains(':')))
-        };
-        let Some((root, relative)) = found.filter(|(_, relative)| usable(relative)) else {
-            let directories: Vec<_> = self
-                .directories()
-                .map(|d| d.display().to_string())
-                .collect();
-            let message = format!(
-                "Dateien sind nur in diesen Ordnern möglich: {}. Ein Name ohne Ordner meint den ersten.",
-                directories.join(", ")
-            );
-            return Err(Error::new("path_not_allowed", &message).at("file").into());
-        };
-        if root == self.own {
-            // The user has named the others, wherever they lead.
-            match root.symlink_metadata() {
-                Ok(meta) if meta.is_symlink() => return Err(link(root)),
-                Err(e) if e.kind() == ErrorKind::NotFound => return Err(missing(root)),
-                _ => {}
-            }
+/// The real directory and the path within it. The first directory belongs to this program, as do
+/// those next to it; the user has named the others, wherever they lead.
+fn locate(directories: &[&Path], name: &str) -> Result<(PathBuf, PathBuf)> {
+    let path = Path::new(name);
+    let found = if path.is_absolute() {
+        directories.iter().find_map(|&root| {
+            let real = root.canonicalize().ok();
+            let shown = real.as_deref().map(plain);
+            let roots = [Some(root), real.as_deref(), shown.as_deref()];
+            let mut roots = roots.into_iter().flatten();
+            let relative = roots.find_map(|root| path.strip_prefix(root).ok())?;
+            Some((root, relative))
+        })
+    } else {
+        Some((directories[0], path))
+    };
+    let usable = |path: &Path| {
+        let mut parts = path.components();
+        // A colon separates drives and hidden streams under Windows.
+        parts.clone().next().is_some()
+            && parts.all(|part| matches!(part, Component::Normal(name) if !name.to_string_lossy().contains(':')))
+    };
+    let Some((root, relative)) = found.filter(|(_, relative)| usable(relative)) else {
+        let directories: Vec<_> = directories
+            .iter()
+            .map(|d| d.display().to_string())
+            .collect();
+        let message = format!(
+            "Dateien sind nur in diesen Ordnern möglich: {}. Ein Name ohne Ordner meint den ersten.",
+            directories.join(", ")
+        );
+        return Err(Error::new("path_not_allowed", &message).at("file").into());
+    };
+    if root.parent() == directories[0].parent() {
+        match root.symlink_metadata() {
+            Ok(meta) if meta.is_symlink() => return Err(link(root)),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Err(missing(root)),
+            _ => {}
         }
-        let real = root.canonicalize().map_err(|cause| match cause.kind() {
-            ErrorKind::NotFound => missing(root),
-            _ => cause.into(),
-        })?;
-        Ok((real, relative.into()))
     }
+    let real = root.canonicalize().map_err(|cause| match cause.kind() {
+        ErrorKind::NotFound => missing(root),
+        _ => cause.into(),
+    })?;
+    Ok((real, relative.into()))
 }
 
 /// Follow the path without passing a link. The last part may be missing.

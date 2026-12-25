@@ -276,3 +276,17 @@ fn paths_are_shown_as_users_know_them() {
         assert_eq!(plain(Path::new(path)), Path::new(shown));
     }
 }
+
+/// Whoever loses data by mistake gets it back without moving files around.
+#[test]
+fn own_backups_can_only_be_read_as_backups() {
+    let f = Fixture::new();
+    let copy = (f.app).keep_copy(&Context::background(), &f.now, "vorher");
+    let copy = copy.unwrap().to_str().unwrap().to_owned();
+    assert!(f.exchange.open_backup(&copy).is_ok());
+    assert_eq!(error(f.exchange.open(&copy)), is("path_not_allowed"));
+    let export = f.export(ExportKind::Backup, copy.replace("vorher", "neu"));
+    assert_eq!(error(export), is("path_not_allowed"));
+    f.export(ExportKind::Backup, "da.json").unwrap();
+    assert!(f.exchange.open_backup("da.json").is_ok());
+}

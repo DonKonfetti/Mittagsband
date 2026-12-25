@@ -1,6 +1,6 @@
 # Schrittfolgen
 
-Dieser Server liest nur. Änderungen, Sicherungen und Verteilungen macht der Benutzer in der Oberfläche oder mit der CLI. Beschreibe ihm bei Bedarf, was zu ändern ist, und lies danach neu.
+Wie sich Daten ändern lassen, steht im Thema `operations`, Import und Sicherung in `files`. Verteilen kann dieser Server nicht: Das macht der Benutzer in der Oberfläche oder mit der CLI. Lies danach neu.
 
 ## Immer zuerst
 
@@ -11,6 +11,29 @@ Dieser Server liest nur. Änderungen, Sicherungen und Verteilungen macht der Ben
 ## Was fehlt noch?
 
 `open_steps` in der Übersicht nennt offene Schritte in sinnvoller Reihenfolge. Danach bei Bedarf `find_students` mit `without_wishes` und `analyze_period`. Fehlende Wünsche verhindern keine Verteilung, ein Engpass schon.
+
+## Eine Planung von Anfang an
+
+1. Meldet `get_overview` `not_initialized`, den Benutzer fragen und `initialize_planning` aufrufen.
+2. Schuljahr mit `create_school_year`, danach Schüler mit Klasse und Stammgruppe. Die Reihenfolge spart Arbeit: Eine neue Periode nimmt alle Schüler auf, die dann schon aktiv im Schuljahr sind.
+3. Periode mit Wochentagen, Wunschzahl und Punkten.
+4. Kurse und je Tag Angebote mit Plätzen und Bedingungen.
+5. Mit `analyze_period` prüfen, ob die Plätze reichen.
+6. Wünsche eintragen, siehe unten.
+
+## Ein neues Schuljahr oder Halbjahr
+
+1. Neues Schuljahr: `create_school_year` mit `source_year`. Die Liste der Übernommenen und Ausgelassenen mit dem Benutzer durchgehen. Neue Schüler danach anlegen.
+2. Neue Periode: `create_period` mit `source_period_id`. Fragen, welche Kurse wieder stattfinden und ob Tage, Plätze oder Leitungen sich ändern.
+3. Beides geht in einem Plan; erst die Schüler, dann die Periode.
+
+## Eine Wunschliste übernehmen
+
+1. `list_courses` für die Kennungen der Angebote je Wochentag, `find_students` mit `period_id` für die Schüler. Beides vollständig lesen.
+2. Jede Zeile genau einem Schüler und jeden Kursnamen genau einem Angebot dieses Tages zuordnen. Offensichtliche Schreibfehler darfst du auflösen, musst sie dem Benutzer aber nennen.
+3. **Nicht raten:** Bei gleichnamigen Schülern, unbekannten Kursen, zwei passenden Angeboten oder unklarem Tag alle Fragen sammeln und auf einmal stellen. Klare Zeilen kannst du schon planen.
+4. Alle Listen als `set_wishes` in einen Plan, bei mehr als 500 in mehrere. Unzulässige Wünsche meldet der Server mit Grund; nicht einfach weglassen, sondern nachfragen.
+5. Nach dem Speichern sagen, wer noch keine Wünsche hat.
 
 ## Einen Schüler finden
 
@@ -37,7 +60,7 @@ Bei einem veralteten Ergebnis können sich Wünsche seit der Verteilung geänder
 
 ## Listen für Lehrkräfte
 
-`get_results` mit `view: "course_lists"` und `offer_id` oder `weekday` für Kurse, mit `view: "student_lists"` und `home_group` für eine Stammgruppe. Bei veraltetem Ergebnis zuerst darauf hinweisen. Fertige Drucklisten erzeugt die Oberfläche.
+`get_results` mit `view: "course_lists"` und `offer_id` oder `weekday` für Kurse, mit `view: "student_lists"` und `home_group` für eine Stammgruppe. Bei veraltetem Ergebnis zuerst darauf hinweisen. Als Datei für Excel schreibt sie `export_file`, siehe Thema `files`; so gehen keine Namen durch den Chat. Drucken kann nur die Oberfläche.
 
 ## Fehler
 
@@ -47,8 +70,13 @@ Antworten mit `code` und `message` sind Fehler. `field` nennt die falsche Angabe
 | --- | --- |
 | `invalid` | Angaben berichtigen und erneut aufrufen |
 | `not_found` | Kennung unbekannt; nicht raten, sondern neu nachsehen |
-| `conflict` | Planung hat sich geändert; ohne `cursor` neu beginnen |
+| `conflict` | Planung hat sich geändert; ohne `cursor` neu beginnen, Änderungen neu planen |
 | `not_initialized` | Es gibt noch keine Planung |
+| `plan_unknown` | Plan abgelaufen, verdrängt oder vor einem Neustart entstanden; neu planen |
+| `data_loss` | Der Plan entfernt Daten; Zustimmung einholen, dann `apply_destructive_plan` |
+| `not_saved` | Speichern oder die Sicherung davor misslang; die Planung ist unverändert |
+| `unclear` | Unklar, ob gespeichert wurde; denselben Aufruf wiederholen |
+| `path_not_allowed`, `file_exists` | Anderen Ordner oder Namen wählen |
 | `infeasible` | Bewiesen: nicht genug zulässige Plätze |
 | `time_limit` | Die Zeit reichte nicht; sagt nichts über Lösbarkeit |
 | `database_…` | Planung nicht lesbar; dem Benutzer die Meldung nennen |

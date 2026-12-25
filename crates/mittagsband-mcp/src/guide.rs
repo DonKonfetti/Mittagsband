@@ -11,7 +11,7 @@ pub const URI: &str = "mittagsband://guide/";
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GuideQuery {
-    /// model: Datenmodell und Wörterbuch. conditions: Bedingungen und Merkmale. wishes: Wünsche. scoring: Punkte, Ziele der Verteilung und Ausgleich. results: Ergebnisse und Beweislage. workflows: Schrittfolgen für häufige Fragen.
+    /// model: Datenmodell und Wörterbuch. conditions: Bedingungen und Merkmale. wishes: Wünsche. operations: Änderungen planen und speichern. files: Sicherung, Import, Listen als Datei. scoring: Punkte, Ziele der Verteilung und Ausgleich. results: Ergebnisse und Beweislage. workflows: Schrittfolgen für häufige Fragen.
     pub topic: Topic,
 }
 
@@ -21,16 +21,20 @@ pub enum Topic {
     Model,
     Conditions,
     Wishes,
+    Operations,
+    Files,
     Scoring,
     Results,
     Workflows,
 }
 
 impl Topic {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Model,
         Self::Conditions,
         Self::Wishes,
+        Self::Operations,
+        Self::Files,
         Self::Scoring,
         Self::Results,
         Self::Workflows,
@@ -41,6 +45,8 @@ impl Topic {
             Self::Model => "model",
             Self::Conditions => "conditions",
             Self::Wishes => "wishes",
+            Self::Operations => "operations",
+            Self::Files => "files",
             Self::Scoring => "scoring",
             Self::Results => "results",
             Self::Workflows => "workflows",
@@ -52,6 +58,8 @@ impl Topic {
             Self::Model => include_str!("../guide/model.md"),
             Self::Conditions => include_str!("../guide/conditions.md"),
             Self::Wishes => include_str!("../guide/wishes.md"),
+            Self::Operations => include_str!("../guide/operations.md"),
+            Self::Files => include_str!("../guide/files.md"),
             Self::Scoring => include_str!("../guide/scoring.md"),
             Self::Results => include_str!("../guide/results.md"),
             Self::Workflows => include_str!("../guide/workflows.md"),

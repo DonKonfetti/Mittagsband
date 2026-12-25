@@ -74,14 +74,14 @@ fn attributes<'de, D: Deserializer<'de>>(d: D) -> Result<Attributes, D::Error> {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CreateSchoolYear {
-    /// Startjahr des Schuljahres; 2026 steht für 2026/27. Bei create_period sonst aus start abgeleitet: ab 1. Juli zählt das neue.
+    /// 2026 steht für 2026/27. create_period leitet es sonst aus start ab: Ab 1. Juli zählt das neue.
     #[cfg_attr(feature = "schema", schemars(with = "i64"))]
     pub start_year: i16,
-    /// Früheres Schuljahr, dessen Schüler übernommen werden: aktive steigen auf und sind ausgewählt, inaktive und über Klasse 10 hinaus abgewählt.
+    /// Früheres Schuljahr, dessen aktive Schüler mit nächster Klasse übernommen werden.
     #[serde(default, deserialize_with = "given")]
     #[cfg_attr(feature = "schema", schemars(with = "Option<i64>"))]
     pub source_year: Option<i16>,
-    /// Abweichungen von dieser Übernahme.
+    /// Abweichungen von der Übernahme aus source_year
     #[serde(default, deserialize_with = "objects")]
     pub students: Vec<StudentTakeover>,
 }
@@ -125,31 +125,31 @@ pub struct DeleteSchoolYear {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CreatePeriod {
-    /// Neue vorläufige Kennung wie "new:schach"; spätere Operationen verwenden sie als Kennung.
+    /// Neue vorläufige Kennung wie "new:schach" für spätere Operationen
     #[serde(rename = "ref")]
     pub reference: String,
     pub name: String,
     /// Erster Tag, JJJJ-MM-TT
     pub start: String,
-    /// Letzter Tag, JJJJ-MM-TT
+    /// Letzter Tag
     pub end: String,
     #[serde(default, deserialize_with = "given")]
     #[cfg_attr(feature = "schema", schemars(with = "Option<i64>"))]
     pub start_year: Option<i16>,
-    /// Periode, deren Tage, Angebote, Bedingungen, Wunschzahl und Punkte übernommen werden.
+    /// Periode, deren Tage, Angebote, Wunschzahl und Punkte übernommen werden.
     #[serde(default, deserialize_with = "given")]
     pub source_period_id: Option<String>,
-    /// 1 = Montag bis 7 = Sonntag; bei update_period die vollständige neue Liste.
+    /// Wie weekday; bei update_period die vollständige neue Liste.
     #[serde(default, deserialize_with = "given")]
     pub weekdays: Option<Vec<i64>>,
     /// Höchstzahl der Wünsche je Tag, ohne Angabe 2.
     #[serde(default, deserialize_with = "given")]
     pub max_wishes: Option<i64>,
-    /// Punkte je Priorität, zuerst "1", dann nie steigend, etwa ["1", "1/2"].
+    /// Punkte je Priorität, zuerst "1", nie steigend: ["1", "1/2"]
     #[serde(default, deserialize_with = "given")]
     #[cfg_attr(feature = "schema", schemars(with = "Option<Vec<String>>"))]
     pub scores: Option<Vec<Score>>,
-    /// Abweichungen von der Übernahme aus source_period_id.
+    /// Abweichungen von der Übernahme aus source_period_id
     #[serde(default, deserialize_with = "objects")]
     pub offers: Vec<OfferTakeover>,
 }
@@ -160,7 +160,7 @@ pub struct CreatePeriod {
 pub struct OfferTakeover {
     /// Angebot der Quellperiode
     pub source_offer_id: String,
-    /// Vorläufige Kennung des übernommenen Angebots, etwa für set_wishes im selben Plan.
+    /// Vorläufige Kennung des übernommenen Angebots
     #[serde(default, rename = "ref", deserialize_with = "given")]
     pub reference: Option<String>,
     /// Übernehmen?
@@ -215,9 +215,9 @@ pub struct CreateStudent {
     pub reference: String,
     pub first_name: String,
     pub last_name: String,
-    /// Wie bei vorhandenen Schülern geschrieben, etwa "female" oder "male"; später unveränderlich.
+    /// Wie bei vorhandenen Schülern, etwa "female"; später unveränderlich.
     pub gender: String,
-    /// Merkmale setzen: Name und Wert (true, false, Zahl, Text). Dauerhaft bei create_student und update_student, sonst nur für das Schuljahr.
+    /// Name und Wert (true, false, Zahl, Text). Bei create_student und update_student dauerhaft, sonst für das Schuljahr.
     #[serde(default, deserialize_with = "attributes")]
     #[cfg_attr(
         feature = "schema",
@@ -544,7 +544,12 @@ const MISSING: &str = "missing field `";
 /// Without the position in the text, which the caller does not know.
 fn cause_text(cause: &anyhow::Error) -> String {
     let text = cause.to_string();
-    text.split(" at line ").next().unwrap_or("").into()
+    let text = text.split(" at line ").next().unwrap_or("");
+    if text.starts_with("invalid type: null") {
+        // Some programs send every optional field.
+        return "null ist hier nicht möglich. Felder ohne Wert weglassen.".into();
+    }
+    text.into()
 }
 
 /// Path and cause of the first value that cannot be read. serde does not name the path; it

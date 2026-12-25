@@ -971,6 +971,21 @@ fn course_is_renamed_everywhere_and_deleted_with_its_last_offer() {
     // The course nobody offers was not mentioned and stays.
     let courses: Vec<_> = plan.now.input.courses.iter().map(|c| &c.id).collect();
     assert_eq!(courses, [&chess]);
+    // It belongs to no period, so that removing it there must not delete it.
+    let absent =
+        json_value!({"op": "remove_course_from_period", "course_id": chess, "period_id": "p1"});
+    assert_eq!(plan.error(absent), is("course_id", "not_found"));
+}
+
+#[test]
+fn course_can_be_removed_after_its_last_offer_in_the_same_list() {
+    let plan = Plan::new();
+    let result = plan.prepare(json_value!([
+        {"op": "delete_offer", "offer_id": "o1"},
+        {"op": "remove_course_from_period", "course_id": "c1", "period_id": "p1"}
+    ]));
+    let losses = result.unwrap().losses();
+    assert_eq!((losses.courses, losses.offers, losses.wishes), (1, 1, 1));
 }
 
 #[test]
@@ -1280,6 +1295,28 @@ fn values_the_database_cannot_store_are_rejected_before_saving() {
 }
 
 #[test]
+fn lists_do_not_pass_for_objects() {
+    let plan = Plan::new();
+    for (operation, field) in [
+        (
+            json_value!({"op": "set_offer", "offer_id": "o1", "conditions": []}),
+            "conditions",
+        ),
+        (
+            json_value!({"op": "create_school_year", "start_year": 2027, "source_year": 2026, "students": [["s1"]]}),
+            "students[0]",
+        ),
+        (
+            json_value!({"op": "create_period", "ref": "new:p", "name": "N", "start": "2027-02-01", "end": "2027-06-30",
+                "source_period_id": "p1", "offers": [{"source_offer_id": "o1", "conditions": []}]}),
+            "offers[0].conditions",
+        ),
+    ] {
+        assert_eq!(plan.error(operation), is(field, "invalid"));
+    }
+}
+
+#[test]
 fn unreadable_nested_values_are_found_quickly() {
     let depth = 5_000;
     let text = format!("{}1{}", r#"{"a":"#.repeat(depth), "}".repeat(depth));
@@ -1386,6 +1423,13 @@ fn wishes_survive_what_a_later_operation_revokes() {
         let result = plan.prepare(json_value!([end, revoke, wishes(&[&other])]));
         assert_eq!(result.unwrap().losses().wishes, 0, "{end}");
     }
+    // When exactly the list changes does not matter.
+    let result = plan.prepare(json_value!([day(3), wishes(&[&other]), day(2)]));
+    assert_eq!(result.unwrap().losses().wishes, 0);
+    let result = plan.prepare(json_value!([day(3), wishes(&[&other])]));
+    assert_eq!(result.unwrap().losses().wishes, 1);
+    let result = plan.prepare(json_value!([day(3), wishes(&[]), day(2)]));
+    assert_eq!(result.unwrap().losses().wishes, 2);
     // Not revoked, and the day is gone as well.
     let result = plan.prepare(json_value!([
         day(3),

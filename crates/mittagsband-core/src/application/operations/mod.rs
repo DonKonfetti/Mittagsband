@@ -11,8 +11,11 @@ use crate::{
     store::{Losses, Snapshot},
 };
 use anyhow::Result;
-use serde::{Deserialize, Deserializer, Serialize};
-use std::{collections::BTreeMap, fmt};
+use serde::{
+    Deserialize, Deserializer, Serialize,
+    de::{MapAccess, Visitor, value::MapAccessDeserializer},
+};
+use std::{collections::BTreeMap, fmt, marker::PhantomData};
 
 mod state;
 #[cfg(test)]
@@ -28,6 +31,34 @@ fn given<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<
     T::deserialize(d).map(Some)
 }
 
+/// A structure that must be an object. serde would also read a list of its values, so that an
+/// empty list would pass for "nothing changes".
+struct Object<T>(T);
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Fields<T>(PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for Fields<T> {
+            type Value = T;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("an object")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<T, A::Error> {
+                T::deserialize(MapAccessDeserializer::new(map))
+            }
+        }
+        d.deserialize_map(Fields(PhantomData)).map(Self)
+    }
+}
+
+fn object<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<T, D::Error> {
+    Object::deserialize(d).map(|Object(value)| value)
+}
+
+fn objects<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Vec<T>, D::Error> {
+    let list = Vec::<Object<T>>::deserialize(d)?;
+    Ok(list.into_iter().map(|Object(value)| value).collect())
+}
+
 fn attributes<'de, D: Deserializer<'de>>(d: D) -> Result<Attributes, D::Error> {
     let mut value = crate::domain::deserialize_exact_value(d)?;
     let object = value.as_object_mut().map(std::mem::take);
@@ -41,7 +72,7 @@ pub struct CreateSchoolYear {
     pub start_year: i16,
     #[serde(default, deserialize_with = "given")]
     pub source_year: Option<i16>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "objects")]
     pub students: Vec<StudentTakeover>,
 }
 
@@ -90,7 +121,7 @@ pub struct CreatePeriod {
     pub max_wishes: Option<i64>,
     #[serde(default, deserialize_with = "given")]
     pub scores: Option<Vec<Score>>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "objects")]
     pub offers: Vec<OfferTakeover>,
 }
 
@@ -104,7 +135,7 @@ pub struct OfferTakeover {
     pub weekday: Option<i64>,
     #[serde(default, deserialize_with = "given")]
     pub variant: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "object")]
     pub conditions: Conditions,
     #[serde(default)]
     pub remove_conditions: Vec<ConditionKind>,
@@ -234,7 +265,7 @@ pub struct UpdateCourse {
     pub leader: Option<String>,
 }
 
-/// A course without any offer after the last operation is deleted.
+/// The course must be offered there. Without any offer after the last operation, it is deleted.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RemoveCourseFromPeriod {
@@ -259,7 +290,7 @@ pub struct SetOffer {
     pub weekday: Option<i64>,
     #[serde(default, deserialize_with = "given")]
     pub variant: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "object")]
     pub conditions: Conditions,
     #[serde(default)]
     pub remove_conditions: Vec<ConditionKind>,

@@ -62,7 +62,7 @@ fn absent(what: &str, field: impl Into<String>, id: &str) -> OperationProblem {
 pub(super) struct List {
     operation: usize,
     pub offers: Vec<String>,
-    /// Offers that were usable wishes until an operation left them out.
+    /// Offers that were usable wishes until an operation left them out, or are usable at the end.
     pub replaced: HashSet<String>,
 }
 
@@ -628,7 +628,12 @@ impl Step<'_> {
         let conditions: Vec<_> = conditions.transpose()?.into_iter().collect();
         let id = match known {
             // Known from another period: offer the same course here as well.
-            Some(position) if period.as_ref().is_some_and(|p| !self.offered(position, p)) => {
+            Some(position)
+                if period.as_ref().is_some_and(|period| {
+                    let input = &self.state.input;
+                    !offered(input, &input.courses[position].id, period)
+                }) =>
+            {
                 let course = &mut self.state.input.courses[position];
                 if !leader.is_empty() {
                     course.leader = leader.into();
@@ -662,13 +667,6 @@ impl Step<'_> {
         let mut courses = self.state.input.courses.iter();
         let name = name.to_lowercase();
         courses.position(|c| except != Some(&c.id) && c.name.to_lowercase() == name)
-    }
-
-    fn offered(&self, course: usize, period: &str) -> bool {
-        let input = &self.state.input;
-        let days = days_of(input, period);
-        let course = &input.courses[course].id;
-        (input.offers.iter()).any(|o| o.course_id == *course && days.contains(o.day_id.as_str()))
     }
 
     /// Returns the ID of the new offer.
@@ -715,6 +713,12 @@ impl Step<'_> {
         let period = self.period(&o.period_id)?.id.clone();
         let input = &mut self.state.input;
         let course = input.courses[position].id.clone();
+        // Not offered any more is fine if an earlier operation of this list caused that.
+        if !offered(input, &course, &period) && !offered(&self.expected.input, &course, &period) {
+            let message = "Der Kurs wird in dieser Periode nicht angeboten.";
+            let problem = OperationProblem::new("not_found", message).at("course_id");
+            return Err(problem.into());
+        }
         let days = days_of(input, &period);
         let days: HashSet<_> = days.into_iter().map(str::to_owned).collect();
         remove_offers(input, |offer| {
@@ -911,6 +915,23 @@ impl State {
         });
     }
 
+    /// A stored wish that would still be usable was replaced and not lost, even if it was unusable
+    /// for a while when its list was set.
+    fn excuse_replaced(&mut self, expected: &Dataset) {
+        if self.lists.is_empty() {
+            return;
+        }
+        let rules = WishRules::new(&self.input);
+        for wish in &expected.wishes {
+            let list = (wish.student_id.clone(), wish.day_id.clone());
+            if let Some(list) = self.lists.get_mut(&list)
+                && rules.reason(wish).is_empty()
+            {
+                list.replaced.insert(wish.offer_id.clone());
+            }
+        }
+    }
+
     /// Fewer wishes per day must not cost a wish that moves up because others are gone.
     fn close_gaps(&mut self, expected: &Dataset) {
         let rules = WishRules::new(&self.input);
@@ -937,6 +958,7 @@ impl State {
     /// order does not matter. What was unused before stays.
     fn finish(mut self, expected: &Snapshot) -> Applied {
         self.drop_wishes();
+        self.excuse_replaced(&expected.input);
         self.close_gaps(&expected.input);
         if !self.withdrawn_students.is_empty() {
             let referenced = self.referenced_students(expected);
@@ -1156,6 +1178,11 @@ fn add_conditions(input: &mut Dataset, offer: &str, conditions: Vec<Condition>) 
 fn days_of<'a>(input: &'a Dataset, period: &str) -> HashSet<&'a str> {
     let days = input.days.iter().filter(|d| d.period_id == period);
     days.map(|d| d.id.as_str()).collect()
+}
+
+fn offered(input: &Dataset, course: &str, period: &str) -> bool {
+    let days = days_of(input, period);
+    (input.offers.iter()).any(|o| o.course_id == course && days.contains(o.day_id.as_str()))
 }
 
 fn remove_periods(input: &mut Dataset, ids: &[String]) {

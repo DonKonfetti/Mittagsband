@@ -20,9 +20,11 @@ mod lock;
 mod marks;
 mod operations;
 mod periods;
+pub mod reports;
 #[cfg(test)]
 mod tests;
 pub use backup::{Current, read_backup};
+use calculation::analyze_snapshot;
 pub use calculation::{WishChoice, WishOptions};
 pub use drafts::{OfferDraft, PeriodDraft, SchoolYearDraft, SchoolYearRow};
 pub use error::{Error, describe};

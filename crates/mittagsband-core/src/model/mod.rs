@@ -19,6 +19,7 @@ pub const SCHEMA_VERSION: i64 = 1;
 pub const DATABASE_VERSION: i64 = 1;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum StudentStatus {
     #[default]

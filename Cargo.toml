@@ -23,6 +23,7 @@ tempfile = "3"
 libc = "0.2"
 ctrlc = "3"
 same-file = "1"
+schemars = { version = "1", default-features = false, features = ["derive"] }
 highs-sys = "1.16.1"
 getrandom = "0.4"
 tracing = { version = "0.1", default-features = false, features = ["std"] }

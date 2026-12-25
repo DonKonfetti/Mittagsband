@@ -16,6 +16,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod entries;
+pub use entries::{allow, failure, finished, flush, start};
+
 /// Größe einer Datei und Anzahl der Dateien einschließlich der aktuellen.
 const FILE_LIMIT: u64 = 1 << 20;
 const FILES: usize = 5;
@@ -321,6 +324,12 @@ fn cause(error: &(dyn std::error::Error + 'static)) -> Option<String> {
     if let Some(e) = error.downcast_ref::<application::Error>() {
         return Some(format!("Kern {}", e.code));
     }
+    if let Some(e) = error.downcast_ref::<application::OperationErrors>() {
+        // Die Felder fehlen hier: Sie sind zwar fest, helfen ohne die Eingaben aber nicht weiter.
+        let first = e.first();
+        let (index, code, count) = (first.operation_index, &first.error.code, e.iter().count());
+        return Some(format!("Operation {index} {code}, insgesamt {count}"));
+    }
     if let Some(e) = error.downcast_ref::<store::ChangeError>() {
         return Some(format!("Speicher {}", e.code));
     }
@@ -571,6 +580,15 @@ mod tests {
         assert_eq!(causes(&error), "E/A NotFound 2");
         let fixed = error.context("Sicherung lesen");
         assert_eq!(causes(&fixed), "„Sicherung lesen“ < E/A NotFound 2");
+
+        let operations = crate::json_value!([
+            {"op": "delete_period", "period_id": "p1"},
+            {"op": "delete_period", "period_id": 1, name: name},
+            {"op": name},
+        ]);
+        let error = application::decode_operations(&operations).unwrap_err();
+        assert!(error.to_string().contains(name));
+        assert_eq!(causes(&error), "Operation 1 invalid, insgesamt 2");
 
         let json = serde_json::from_str::<i64>(&format!("\"{name}\"")).unwrap_err();
         assert!(json.to_string().contains(name));

@@ -16,6 +16,7 @@ pub struct SchoolYearRow {
     student_id: String,
     name: String,
     previous_grade: i64,
+    leaves: bool,
     pub selected: bool,
     pub grade: i64,
     pub home_group: String,
@@ -29,8 +30,16 @@ impl SchoolYearRow {
     pub fn name(&self) -> &str {
         &self.name
     }
+    /// Grade in the source year.
+    pub fn previous_grade(&self) -> i64 {
+        self.previous_grade
+    }
+    /// Whether the student would be beyond grade 10 by now.
+    pub fn leaves(&self) -> bool {
+        self.leaves
+    }
     pub fn display_status(&self) -> &str {
-        if !self.selected && self.previous_grade == 10 {
+        if !self.selected && self.leaves {
             return "ausgeschieden";
         }
         match self.status {
@@ -67,7 +76,7 @@ impl SchoolYearDraft {
             ..Snapshot::clone(&self.expected)
         }
     }
-    fn dataset(&self) -> Dataset {
+    pub(super) fn dataset(&self) -> Dataset {
         let mut input = self.expected.input.clone();
         input.school_years.push(SchoolYear {
             start_year: self.start_year,
@@ -170,7 +179,8 @@ impl Service {
         Self::draft_school_year_from_source(ctx, expected, start_year, source)
     }
 
-    /// Prepare a school year with an explicitly chosen source from the current snapshot.
+    /// Prepare a school year with an explicitly chosen earlier source from the current snapshot.
+    /// Every year in between counts as one grade.
     pub fn draft_school_year_from_source(
         ctx: &Context,
         expected: std::sync::Arc<Snapshot>,
@@ -183,6 +193,7 @@ impl Service {
                 "invalid",
                 "Ein vierstelliges Startjahr zwischen 1000 und 9998 eingeben.",
             )
+            .at("start_year")
             .into());
         }
         if expected
@@ -191,7 +202,9 @@ impl Service {
             .iter()
             .any(|y| y.start_year == start_year)
         {
-            return Err(Error::new("invalid", "Dieses Schuljahr existiert bereits.").into());
+            return Err(Error::new("invalid", "Dieses Schuljahr existiert bereits.")
+                .at("start_year")
+                .into());
         }
         if source_year.is_some_and(|source| {
             !expected
@@ -201,8 +214,14 @@ impl Service {
                 .any(|year| year.start_year == source)
         }) {
             return Err(
-                Error::new("not_found", "Schuljahr für die Übernahme nicht gefunden.").into(),
+                Error::new("not_found", "Schuljahr für die Übernahme nicht gefunden.")
+                    .at("source_year")
+                    .into(),
             );
+        }
+        if source_year.is_some_and(|source| source >= start_year) {
+            let message = "Schüler lassen sich nur aus einem früheren Schuljahr übernehmen.";
+            return Err(Error::new("invalid", message).at("source_year").into());
         }
         let mut rows = vec![];
         if let Some(source) = source_year {
@@ -219,12 +238,15 @@ impl Service {
                     .iter()
                     .find(|s| s.id == year.student_id)
                     .ok_or_else(|| Error::new("invalid", "Schülerreferenz fehlt."))?;
+                let grade = year.grade + i64::from(start_year - source);
+                let leaves = grade > 10;
                 rows.push(SchoolYearRow {
                     student_id: student.id.clone(),
                     name: student.display_name(),
                     previous_grade: year.grade,
-                    selected: year.status == StudentStatus::Active && year.grade < 10,
-                    grade: (year.grade + 1).min(10),
+                    leaves,
+                    selected: year.status == StudentStatus::Active && !leaves,
+                    grade: grade.min(10),
                     home_group: year.home_group.clone(),
                     status: year.status,
                     attributes: year.attributes.clone(),
@@ -287,7 +309,9 @@ impl Service {
             .iter()
             .any(|y| y.start_year == start_year)
         {
-            return Err(Error::new("not_found", "Schuljahr nicht gefunden.").into());
+            return Err(Error::new("not_found", "Schuljahr nicht gefunden.")
+                .at("start_year")
+                .into());
         }
         let source = source_period
             .map(|id| {
@@ -296,7 +320,10 @@ impl Service {
                     .periods
                     .iter()
                     .find(|p| p.id == id)
-                    .ok_or_else(|| Error::new("not_found", "Quellperiode nicht gefunden."))
+                    .ok_or_else(|| {
+                        Error::new("not_found", "Quellperiode nicht gefunden.")
+                            .at("source_period_id")
+                    })
             })
             .transpose()?;
         let mut used = used_ids(&expected);
@@ -360,7 +387,7 @@ impl Service {
     }
 }
 
-fn period_dataset(ctx: &Context, draft: &PeriodDraft) -> Result<Dataset> {
+pub(super) fn period_dataset(ctx: &Context, draft: &PeriodDraft) -> Result<Dataset> {
     check_weekdays(&draft.weekdays)?;
     if draft
         .expected
@@ -390,7 +417,7 @@ fn period_dataset(ctx: &Context, draft: &PeriodDraft) -> Result<Dataset> {
     }
     for offer in draft.offers.iter().filter(|o| o.selected) {
         ctx.check()?;
-        let day_id=offer.weekday.and_then(|day|day_ids.get(&day)).ok_or_else(||Error::new("invalid","Jedes ausgewählte Angebot benötigt einen Veranstaltungstag; zuordnen oder abwählen."))?;
+        let day_id=offer.weekday.and_then(|day|day_ids.get(&day)).ok_or_else(||Error::new("invalid","Jedes ausgewählte Angebot benötigt einen Veranstaltungstag; zuordnen oder abwählen.").at("offers"))?;
         input.offers.push(Offer {
             id: offer.id.clone(),
             day_id: day_id.clone(),
@@ -422,7 +449,7 @@ fn period_dataset(ctx: &Context, draft: &PeriodDraft) -> Result<Dataset> {
     Ok(input)
 }
 
-fn check_weekdays(weekdays: &[i64]) -> Result<()> {
+pub(super) fn check_weekdays(weekdays: &[i64]) -> Result<()> {
     let mut seen = HashSet::new();
     if weekdays
         .iter()
@@ -432,6 +459,7 @@ fn check_weekdays(weekdays: &[i64]) -> Result<()> {
             "invalid",
             "Veranstaltungstage müssen unterschiedliche Wochentage von 1 bis 7 sein.",
         )
+        .at("weekdays")
         .into());
     }
     Ok(())

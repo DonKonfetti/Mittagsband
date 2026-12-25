@@ -1,4 +1,5 @@
 //! Public errors with stable codes.
+use super::OperationErrors;
 use crate::{feasibility, store};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -20,6 +21,12 @@ impl Error {
             field: None,
         }
     }
+
+    /// Name the field to correct.
+    pub fn at(self, field: impl Into<String>) -> Self {
+        let field = Some(field.into());
+        Self { field, ..self }
+    }
 }
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -32,6 +39,9 @@ impl std::error::Error for Error {}
 pub fn describe(err: &anyhow::Error) -> Error {
     if let Some(known) = err.downcast_ref::<Error>() {
         return known.clone();
+    }
+    if let Some(operations) = err.downcast_ref::<OperationErrors>() {
+        return operations.first().error.clone();
     }
     if let Some(schema) = err.downcast_ref::<store::SchemaError>() {
         return Error::new("schema_incompatible", &schema.to_string());

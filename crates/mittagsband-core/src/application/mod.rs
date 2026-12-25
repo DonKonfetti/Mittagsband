@@ -2,7 +2,7 @@
 use crate::{
     context::Context,
     model::{self, Dataset, Participation},
-    store::{Effects, PreparedChange, Snapshot, Store},
+    store::{Effects, Losses, PreparedChange, Snapshot, Store},
 };
 use anyhow::{Context as _, Result};
 use std::{
@@ -17,6 +17,9 @@ mod drafts;
 mod error;
 mod files;
 mod lock;
+mod marks;
+mod operations;
+mod periods;
 #[cfg(test)]
 mod tests;
 pub use backup::{Current, read_backup};
@@ -25,6 +28,9 @@ pub use drafts::{OfferDraft, PeriodDraft, SchoolYearDraft, SchoolYearRow};
 pub use error::{Error, describe};
 pub use lock::acquire_allocation_lock;
 use lock::acquire_creation_lock;
+pub use marks::{AttributeChanges, has_mark, known_marks, mark_changes};
+pub use operations::*;
+pub use periods::{check_period, previous_school_year, scores_for};
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct Notice {
@@ -42,6 +48,10 @@ pub struct Review {
 impl Review {
     pub fn effects(&self) -> &Effects {
         self.change.effects()
+    }
+    /// Stored records and values that disappear with this change.
+    pub fn losses(&self) -> Losses {
+        self.effects().losses()
     }
     pub fn notices(&self) -> &[Notice] {
         &self.notices

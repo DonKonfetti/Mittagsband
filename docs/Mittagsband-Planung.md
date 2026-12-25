@@ -70,7 +70,7 @@ Der Wert aus dem Schuljahr hat Vorrang vor dem dauerhaften, auch ein ausdrückli
 
 Beim **Schuljahr** kann ein früheres als Quelle dienen; die CLI verwendet das unmittelbar vorangehende, die Oberfläche das jüngste. Eine Vorschau schlägt vor:
 
-- Aktive Schüler unter Klasse 10 sind ausgewählt und steigen eine Klasse auf, bei mehreren Jahren Abstand in der Oberfläche entsprechend mehr.
+- Aktive Schüler unter Klasse 10 sind ausgewählt und steigen eine Klasse auf, bei mehreren Jahren Abstand entsprechend mehr.
 - Inaktive Schüler sind abgewählt und bleiben bei Aufnahme inaktiv.
 - Zehntklässler sind abgewählt, lassen sich aber aufnehmen, etwa als Wiederholer. Liegen mehrere Jahre dazwischen, gilt das für alle, die rechnerisch über Klasse 10 hinaus wären.
 - Ausgeschiedene Schüler fehlen.
@@ -153,7 +153,7 @@ Das eingebaute HiGHS prüft Zeitlimit und Abbruch nur zwischen seinen Rechenschr
 
 ### Löschen und Ändern
 
-Bevor Datensätze entfallen, werden die Folgen angezeigt und bestätigt; gespeichert wird in einem Schritt. Beim [Import](#wünsche) gilt das auch für entfallende Attribute, Stammgruppen, Kursleitungen und Varianten, nicht aber für geänderte.
+Bevor Datensätze entfallen, werden die Folgen angezeigt und bestätigt; gespeichert wird in einem Schritt. In der CLI gilt das auch für entfallende Attribute, Stammgruppen, Kursleitungen, Varianten und Bedingungen, nicht aber für geänderte.
 
 | Änderung | Folge |
 | --- | --- |

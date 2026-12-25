@@ -1732,3 +1732,26 @@ fn exported_planning_data_mentions_empty_fields() {
     let prepared = store.prepare_import(&ctx, &stored, &input, true).unwrap();
     assert_eq!(prepared.snapshot().input, old.input);
 }
+
+#[test]
+fn changes_to_a_stale_former_period_keep_later_results_valid() {
+    let ctx = Context::background();
+    let mut snapshot = with_future();
+    snapshot.allocation_runs[0].result_state = "stale".into();
+    for history in &mut snapshot.allocation_runs[1].history {
+        history.mean = None;
+    }
+    let (_dir, store, old) = setup(&snapshot);
+    for remove_period in [false, true] {
+        let mut input = old.input.clone();
+        if remove_period {
+            input.periods.retain(|p| p.id != "p1");
+        } else {
+            input
+                .wishes
+                .retain(|w| w.day_id != "d1" || w.student_id != "s1");
+        }
+        let prepared = store.prepare(&ctx, &old, input).unwrap();
+        assert!(prepared.effects().stale_periods.is_empty());
+    }
+}

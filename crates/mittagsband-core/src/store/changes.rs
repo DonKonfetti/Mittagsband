@@ -665,8 +665,9 @@ pub(super) fn invalidate(
             let mut affected = HashSet::new();
             for snapshot in [old, &*next] {
                 let wished = students_with_wish(&snapshot.input, &period.id);
+                // Stale results are no history, so no valid later run depends on them.
                 affected.extend(
-                    (snapshot.period_results.iter())
+                    (snapshot.valid_results())
                         .filter(|r| r.period_id == period.id)
                         .map(|r| r.student_id.as_str())
                         .filter(|id| wished.contains(id)),

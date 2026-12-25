@@ -362,29 +362,59 @@ fn only_yes_no_values_are_changed_and_a_required_no_is_stored() {
 
 #[test]
 fn a_new_home_group_alone_does_not_store_a_required_no() {
-    let directory = tempfile::tempdir().unwrap();
-    let app = App::own(directory.path(), None);
-    app.create().unwrap();
-    import_own(directory.path());
-    app.reload().unwrap();
     let input = |group: &str, marks: &[&str]| StudentInput {
         id: Some("s\"1".into()),
+        first: "Mira".into(),
+        last: "Beispiel".into(),
+        grade: 3,
         group: group.into(),
         marks: Some(marks.iter().map(|m| m.to_string()).collect()),
         ..mia("p1")
     };
-    let stored = || app.snapshot_input().student_years[0].clone();
+    let own = || {
+        let directory = tempfile::tempdir().unwrap();
+        let app = App::own(directory.path(), None);
+        app.create().unwrap();
+        import_own(directory.path());
+        app.reload().unwrap();
+        (directory, app)
+    };
+    let stored = |app: &App| app.snapshot_input().student_years[0].clone();
+    let (_directory, app) = own();
     for group in [" Rote  Füchse ", "Rote Füchse "] {
         saved(app.save_student(input(group, &[]), false).unwrap());
-        assert_eq!(stored().home_group, "Rote Füchse");
-        assert!(stored().attributes.is_empty());
+        assert_eq!(stored(&app).home_group, "Rote Füchse");
+        assert!(stored(&app).attributes.is_empty());
     }
     // Gleichzeitig geänderte Merkmale gelten.
     saved(app.save_student(input("Eulen", &["Chor"]), false).unwrap());
-    assert_eq!(stored().attributes["Chor"].as_bool(), Some(true));
+    assert_eq!(stored(&app).attributes["Chor"].as_bool(), Some(true));
     // Ohne neue Stammgruppe hält das Formular ein verlangtes Nein wie bisher fest.
     saved(app.save_student(input("Eulen", &[]), false).unwrap());
-    assert_eq!(stored().attributes["Chor"].as_bool(), Some(false));
+    assert_eq!(stored(&app).attributes["Chor"].as_bool(), Some(false));
+
+    // Ändert sich noch etwas, entscheidet die Stammgruppe samt Leerraum nicht mit.
+    let others: [fn(&mut StudentInput); 4] = [
+        |i| i.grade = 4,
+        |i| i.first = "Mia".into(),
+        |i| i.status = StudentStatus::Inactive,
+        |i| i.participates = false,
+    ];
+    for (n, other) in others.into_iter().enumerate() {
+        for group in ["Eulen", "Eulen ", "Dachse"] {
+            let (_directory, app) = own();
+            saved(app.save_student(input("Eulen", &[]), false).unwrap());
+            assert!(stored(&app).attributes.is_empty());
+            let mut changed = input(group, &[]);
+            other(&mut changed);
+            saved(app.save_student(changed, false).unwrap());
+            let no = stored(&app)
+                .attributes
+                .get("Chor")
+                .and_then(|v| v.as_bool());
+            assert_eq!(no, Some(false), "{n} {group:?}");
+        }
+    }
 }
 
 #[test]

@@ -433,24 +433,30 @@ impl App {
                     });
                     data.student_years.len() - 1
                 });
-            let year = &mut data.student_years[position];
-            year.grade = input.grade;
-            // Auch eine Eingabe, die sich nur im Leerraum unterscheidet, galt der Stammgruppe.
-            let regrouped = year.home_group != input.group;
-            year.home_group = normalize_home_group(&input.group);
-            year.status = input.status;
-            // Ein verlangtes Nein nachzutragen, ließe Verteilungen veralten. Wer nur die
-            // Stammgruppe wechselt, rechnet damit nicht.
-            if let Some(marks) = &input.marks
-                && !(regrouped && has_marks(old, start_year, &year.student_id, marks))
-            {
-                set_marks(old, &data.students[index].attributes, year, marks);
-            }
             let participation = Participation {
                 period_id: input.period.clone(),
                 student_id: id,
             };
             let present = data.participations.contains(&participation);
+            let year = &mut data.student_years[position];
+            // Auch eine Eingabe, die sich nur im Leerraum unterscheidet, galt der Stammgruppe.
+            let regrouped = year.home_group != input.group;
+            year.grade = input.grade;
+            year.status = input.status;
+            // Ein verlangtes Nein nachzutragen, ließe Verteilungen veralten. Wer nur die
+            // Stammgruppe wechselt, rechnet damit nicht.
+            let only_regrouped = regrouped
+                && present == input.participates
+                && old.input.students.contains(&data.students[index])
+                && old.input.student_years.contains(year)
+                && (input.marks.as_ref())
+                    .is_some_and(|marks| has_marks(old, start_year, &year.student_id, marks));
+            year.home_group = normalize_home_group(&input.group);
+            if let Some(marks) = &input.marks
+                && !only_regrouped
+            {
+                set_marks(old, &data.students[index].attributes, year, marks);
+            }
             if input.participates && !present {
                 data.participations.push(participation);
             } else if !input.participates && present {

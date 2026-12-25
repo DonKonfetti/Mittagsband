@@ -104,9 +104,13 @@ pub struct Participation {
 }
 
 /// Lists are grouped by this name, so whitespace that nobody sees must not split a group:
-/// none around it and single spaces within, which also keeps it on one line.
+/// none around it and single spaces within, which also keeps it on one line. Control
+/// characters count as whitespace.
 pub fn normalize_home_group(name: &str) -> String {
-    name.split_whitespace().collect::<Vec<_>>().join(" ")
+    name.split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 fn deserialize_home_group<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     crate::domain::null_default::<D, String>(d).map(|name| normalize_home_group(&name))

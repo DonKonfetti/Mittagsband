@@ -100,6 +100,7 @@ fn home_group_is_optional_normalized_and_always_written() {
         (Some(json!(" \t")), ""),
         (Some(json!(" Rote Füchse\u{85}")), "Rote Füchse"),
         (Some(json!("Rote \n\tFüchse")), "Rote Füchse"),
+        (Some(json!("Rote\0Füchse\u{1b}")), "Rote Füchse"),
     ] {
         assert_eq!(read(value.clone()).unwrap(), expected, "{value:?}");
     }
@@ -109,7 +110,7 @@ fn home_group_is_optional_normalized_and_always_written() {
     let text = serde_json::to_string(&data).unwrap();
     assert!(text.contains(r#""home_group":"""#));
     // A database edited by hand must not split a group invisibly.
-    for name in ["Koalas ", "Rote  Füchse", "Rote\nFüchse"] {
+    for name in ["Koalas ", "Rote  Füchse", "Rote\nFüchse", "Rote\0Füchse"] {
         data.student_years[0].home_group = name.into();
         let error = validate(&ctx, &data).unwrap_err();
         assert!(error.to_string().contains("Stammgruppe"), "{error}");

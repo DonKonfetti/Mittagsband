@@ -5,16 +5,28 @@ mod common;
 
 use common::Client;
 use serde_json::json;
-use std::{path::Path, process::Command, thread, time::Duration};
+use std::{
+    path::Path,
+    process::Command,
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::Duration,
+};
 
 /// Die Störung beginnt, sobald diese Datei da ist, also erst nach dem Verbindungsaufbau.
 const SIGNAL: &str = "MITTAGSBAND_TEST_STOERUNG";
 const NOISE: &str = "Fremde Ausgabe";
+static FINISHED: AtomicBool = AtomicBool::new(false);
 
 fn main() -> std::process::ExitCode {
     if let Some(signal) = std::env::var_os(SIGNAL) {
-        thread::spawn(move || disturb(Path::new(&signal)));
-        return mittagsband_mcp::run(std::env::args_os().skip(1));
+        let noise = thread::spawn(move || disturb(Path::new(&signal)));
+        let code = mittagsband_mcp::run(std::env::args_os().skip(1));
+        // Die C-Laufzeit räumt am Programmende ihre Ausgabepuffer ab. Schreibt dann noch jemand,
+        // stürzt das Programm unter Windows ab.
+        FINISHED.store(true, Ordering::SeqCst);
+        noise.join().unwrap();
+        return code;
     }
     for version in ["2025-11-25", "2026-07-28"] {
         foreign_output_does_not_reach_the_protocol(version);
@@ -24,10 +36,10 @@ fn main() -> std::process::ExitCode {
 }
 
 fn disturb(signal: &Path) {
-    while !signal.exists() {
+    while !signal.exists() && !FINISHED.load(Ordering::SeqCst) {
         thread::sleep(Duration::from_millis(1));
     }
-    loop {
+    while !FINISHED.load(Ordering::SeqCst) {
         println!("{NOISE} aus Rust");
         // SAFETY: Beide Texte enden mit einem Nullzeichen; ohne Datei leert `fflush` alle Puffer.
         unsafe {

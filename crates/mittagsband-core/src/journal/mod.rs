@@ -549,8 +549,10 @@ mod tests {
         let journal = Journal::new(directory.path(), &files.database);
         (&journal).write_all(b"eins").unwrap();
         journal.flush(Duration::from_millis(50));
-        // Nach dieser Antwort ruht der Schreibthread bis zum nächsten Versuch, statt den Ordner
-        // gleichzeitig selbst anzulegen.
+        // Ohne Planung schreibt der Thread nichts. Nach seiner Antwort ist auch der letzte Versuch
+        // vorbei; sonst legte er den Ordner womöglich gleichzeitig an.
+        let away = directory.path().join("weg.sqlite");
+        fs::rename(&files.database, &away).unwrap();
         let (done, idle) = mpsc::sync_channel(1);
         let message = Message::Flush(done, Instant::now());
         journal.sender.send(message).unwrap();
@@ -559,6 +561,7 @@ mod tests {
         fs::create_dir(&logs).unwrap();
 
         let held = lock(&logs.join(LOCK)).unwrap();
+        fs::rename(&away, &files.database).unwrap();
         let started = Instant::now();
         for _ in 0..QUEUE * 2 {
             (&journal).write_all(b"zwei").unwrap();

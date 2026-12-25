@@ -10,7 +10,6 @@ use mittagsband_core::{
         normalize_home_group,
     },
     optimization::Backend,
-    solver::{self, Provider},
     store::Snapshot,
 };
 use serde::{Deserialize, Serialize};
@@ -41,16 +40,11 @@ pub struct App {
     /// Änderungen laufen nacheinander; Lesen wartet nicht auf sie.
     pub writing: Mutex<()>,
     job: Mutex<Option<Context>>,
-    /// Ausdrücklich angegebener Solver; hat Vorrang vor Einstellungen und Installation.
+    /// Ausdrücklich angegebener Solver; hat Vorrang vor Einstellungen und eingebautem HiGHS.
     solver: Option<PathBuf>,
-    /// Lädt HiGHS in den Datenordner. Tests ersetzen das, damit sie nie ins Netz gehen.
-    pub installer: Installer,
     /// Geprüfte Sicherung bis zur Entscheidung des Benutzers.
     pub pending: Mutex<Option<crate::backup::Pending>>,
 }
-
-/// Datenordner, Abbruch, ausdrückliche Zustimmung.
-pub type Installer = Box<dyn Fn(&Path, &Context, bool) -> Result<PathBuf> + Send + Sync>;
 
 #[derive(Debug, Serialize)]
 pub struct Start {
@@ -69,17 +63,6 @@ pub struct Solver {
     pub state: SolverState,
     /// Grund, warum nicht verteilt werden kann.
     pub note: Option<String>,
-    /// Fehlt, wenn eine Installation nicht helfen würde.
-    pub offer: Option<Download>,
-}
-
-/// Was ein Download nach Zustimmung holt und wohin.
-#[derive(Debug, Serialize)]
-pub struct Download {
-    pub version: &'static str,
-    /// Projektseite zum Nachlesen, nicht die Adresse des Archivs.
-    pub page: &'static str,
-    pub directory: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
@@ -87,7 +70,6 @@ pub struct Download {
 pub enum SolverState {
     Ready,
     Missing,
-    Damaged,
     /// Einfaches Testverfahren, nur für Beispieldaten.
     Test,
 }
@@ -193,9 +175,6 @@ impl App {
             writing: Mutex::new(()),
             job: Mutex::new(None),
             solver,
-            installer: Box::new(|directory, ctx, consent| {
-                Provider::new(directory.into()).install(ctx, consent)
-            }),
             pending: Mutex::new(None),
         }
     }
@@ -261,60 +240,24 @@ impl App {
         let started = Instant::now();
         let state = match (self.backend(), &self.solver, &self.source) {
             (Err(error), ..) => {
-                let offer = self.download_offer();
                 let cause = error;
                 let error = application::describe(&cause);
-                // Vor der Installation ist das der normale Zustand.
                 if error.code != "solver_missing" {
                     logging::failure("solver_check", started, &cause);
                 }
-                let (state, note) = match error.code.as_str() {
-                    "solver_missing" => (SolverState::Missing, error.message),
-                    "solver_damaged" => (SolverState::Damaged, error.message),
-                    _ => (
-                        SolverState::Missing,
-                        "Die Einstellungen zu HiGHS sind ungültig.".into(),
-                    ),
+                let note = match error.code.as_str() {
+                    "solver_missing" => error.message,
+                    _ => "Die Einstellungen zu HiGHS sind ungültig.".into(),
                 };
                 return Solver {
-                    state,
+                    state: SolverState::Missing,
                     note: Some(note),
-                    offer,
                 };
             }
             (Ok(_), None, Source::Examples { .. }) => SolverState::Test,
             (Ok(_), ..) => SolverState::Ready,
         };
-        Solver {
-            state,
-            note: None,
-            offer: None,
-        }
-    }
-
-    /// Ein ausdrücklich angegebenes Programm hat Vorrang; dann hilft kein Download.
-    fn download_offer(&self) -> Option<Download> {
-        let config = self.service.configuration().ok()?;
-        let own = matches!(self.source, Source::Own) && self.solver.is_none();
-        let provider = Provider::new(self.service.directory.clone());
-        let offered =
-            own && config.solver_path.is_empty() && solver::manifest(&provider.platform).is_ok();
-        offered.then(|| Download {
-            version: solver::VERSION,
-            page: crate::browser::HIGHS_PAGE,
-            directory: provider.directory().display().to_string(),
-        })
-    }
-
-    /// HiGHS herunterladen. Ohne Zustimmung lehnt der Kern vor jedem Netzzugriff ab.
-    pub fn install_solver(&self, consent: bool) -> Result<Solver> {
-        // Seit der Rückfrage kann sich etwas geändert haben, etwa durch die CLI.
-        let current = self.solver_state();
-        if current.offer.is_none() {
-            return Ok(current);
-        }
-        self.exclusively(|ctx| (self.installer)(&self.service.directory, ctx, consent))?;
-        Ok(self.solver_state())
+        Solver { state, note: None }
     }
 
     fn backend(&self) -> Result<Box<dyn Backend>> {
@@ -329,18 +272,10 @@ impl App {
             }
             (None, Source::Own) => {
                 let config = self.service.configuration()?;
-                application::solver_status(&self.service.directory, &config)?.ok_or_else(|| {
-                    Error::new(
-                        "solver_missing",
-                        "Ohne dieses Programm kann Mittagsband nicht verteilen.",
-                    )
-                })?
+                application::external_solver(&config)?.unwrap_or_default()
             }
         };
-        Ok(Box::new(LocalBackend {
-            directory: self.service.directory.clone(),
-            path,
-        }))
+        Ok(Box::new(LocalBackend { path }))
     }
 
     fn budget(&self) -> Result<i64> {
@@ -573,7 +508,7 @@ impl App {
         }
     }
 
-    /// Beim Beenden: abbrechen und dem Solverprozess Zeit zum Aufräumen geben. Eine angefangene
+    /// Beim Beenden: abbrechen und dem Solver Zeit zum Aufhören geben. Eine angefangene
     /// Sicherung darf länger dauern, etwa auf einem langsamen USB-Stick.
     pub fn shut_down(&self) {
         self.cancel();
@@ -587,7 +522,7 @@ impl App {
         wait(30, &|| self.is_writing());
     }
 
-    /// Ob eine Verteilung oder Installation läuft; erst dann lässt sie sich abbrechen.
+    /// Ob eine Verteilung läuft; erst dann lässt sie sich abbrechen.
     pub fn is_busy(&self) -> bool {
         lock(&self.job).is_some()
     }

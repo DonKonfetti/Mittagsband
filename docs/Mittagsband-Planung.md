@@ -10,7 +10,7 @@ Eine Schule bietet an festen Wochentagen Kurse an. Das Programm verteilt die Sch
 - Anzahl und Auswahl der Wochentage sind je Periode frei. Die Oberfläche bietet Montag bis Freitag an, Samstag und Sonntag nur, wenn die Periode oder eine gewählte Quelle sie schon enthält. Zum Verteilen braucht eine Periode mindestens einen Tag; die Oberfläche verlangt ihn schon beim Anlegen. Die Tage sind unabhängig voneinander: Wer montags Kurs A besucht, muss das mittwochs nicht tun.
 - Das Programm arbeitet lokal, ohne externen Dienst und ohne Datenbankserver, unter Windows/x64, Linux/x64 und macOS/ARM64. Je Plattform genügt eine ausführbare Datei. Intel-macOS ist nicht vorgesehen.
 - CLI und Desktop-Oberfläche sind zwei Programme mit demselben Kern und Datenbestand.
-- HiGHS berechnet die Verteilung als eigener Prozess. Er wird nur nach ausdrücklicher Zustimmung [direkt vom Anbieter geladen](Lizenzprüfung-HiGHS.md); ein selbst bereitgestellter Solver ist möglich.
+- HiGHS berechnet die Verteilung und ist als Prototyp im Programm [eingebaut](Lizenzprüfung-HiGHS.md); es braucht dafür weder Download noch Netz. Ein selbst bereitgestelltes HiGHS läuft als eigener Prozess.
 - Dateiformate bleiben vom Fachmodell getrennt, damit Excel später als weiterer Adapter hinzukommen kann.
 
 ## Glossar
@@ -137,6 +137,8 @@ Wer bisher schlechter wegkam, hat damit Vorrang, wenn nicht alle einen Wunsch er
 ### Zeitbudget
 
 Prüfung und Optimierung haben zusammen standardmäßig 60 Sekunden. Läuft die Zeit ab, wird die beste vollständige Verteilung gespeichert und gekennzeichnet, falls die Optimalität nicht bewiesen ist. Gibt es keine, bleibt alles unverändert. Ein Zeitlimit beweist keine Unlösbarkeit.
+
+Das eingebaute HiGHS prüft Zeitlimit und Abbruch nur zwischen seinen Rechenschritten. Kleine Überschreitungen sind zulässig (Entscheidung vom 25.12.2026); auch eine etwas zu spät gelieferte Verteilung wird gespeichert.
 
 ## Ergebnisse
 

@@ -13,7 +13,9 @@ use num_rational::BigRational;
 use num_traits::{One, Signed, ToPrimitive, Zero};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
+mod embedded;
 mod highs;
+pub use embedded::{EmbeddedHighs, embedded_version};
 pub use highs::*;
 #[derive(Clone, Debug, Default)]
 pub struct Term {

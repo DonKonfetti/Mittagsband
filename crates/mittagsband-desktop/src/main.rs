@@ -3,7 +3,6 @@
 
 mod app;
 mod backup;
-mod browser;
 mod demo;
 #[cfg(target_os = "linux")]
 mod dialog;
@@ -35,7 +34,7 @@ const HELP: &str = "Mittagsband – Kursplanung am eigenen Rechner
   --data-dir ORDNER  Ordner mit der Planung (Vorgabe: .mittagsband im Benutzerverzeichnis)
   --beispiele N      mit 1 bis 1000 erfundenen Schülern starten; beim Schließen wird
                      alles gelöscht, die eigene Planung bleibt unberührt
-  --solver DATEI     dieses HiGHS-Programm zum Verteilen verwenden
+  --solver DATEI     dieses HiGHS-Programm statt des eingebauten verwenden
   --menueintrag      Symbol und Eintrag im Anwendungsmenü anlegen (nur Linux)
   --help             diese Hilfe anzeigen
 ";
@@ -124,14 +123,6 @@ async fn create(state: State<'_, Shared>) -> Answer<view::View> {
 #[tauri::command]
 async fn solver_state(state: State<'_, Shared>) -> Answer<Solver> {
     work(state, "solver_state", |app| Ok(app.solver_state())).await
-}
-/// Nur nach der Rückfrage in der Oberfläche; der Kern verlangt die Zustimmung zusätzlich.
-#[tauri::command]
-async fn install_solver(state: State<'_, Shared>, confirmed: bool) -> Answer<Solver> {
-    work(state, "install_solver", move |app| {
-        app.install_solver(confirmed)
-    })
-    .await
 }
 #[tauri::command]
 async fn reload(state: State<'_, Shared>) -> Answer<view::View> {
@@ -435,12 +426,6 @@ fn discard_backup(state: State<'_, Shared>, id: String) {
     state.discard_backup(&id);
 }
 
-/// Im normalen Browser; der Aufruf überträgt nichts und lädt nichts herunter.
-#[tauri::command]
-async fn open_highs_page(state: State<'_, Shared>) -> Answer<()> {
-    work(state, "open_highs_page", |_| browser::open_highs_page()).await
-}
-
 /// Lizenztexte aller enthaltenen Rust-Pakete. Sie stecken im Programm und gehen so mit jeder Auslieferung mit.
 #[tauri::command]
 async fn licenses() -> &'static str {
@@ -531,7 +516,6 @@ fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>, app: Shared) -> taur
         close,
         create,
         solver_state,
-        install_solver,
         reload,
         save_student,
         remove_student,
@@ -549,7 +533,6 @@ fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>, app: Shared) -> taur
         wish_options,
         allocate,
         cancel,
-        open_highs_page,
         licenses,
         save_backup,
         choose_backup,

@@ -11,7 +11,7 @@ Entscheidung vom 23.12.2026: Es gibt noch keine Benutzer und keine alten Dateien
 - [x] **A3 – Alten Code löschen** und die Berechnung auf das aktuelle Modell umstellen.
 - [x] **A4 – Schema 1** festlegen, ableitbare Felder streichen und Module umbenennen.
 - [x] **A5 – Doku** zusammenführen und auf Aktuelles kürzen.
-- [ ] **Native Abnahme:** Die [Pipeline](../.github/workflows/rust.yml) besteht unter Windows/x64, Linux/x64 und macOS/ARM64 einschließlich echtem HiGHS und unabhängiger CLI-Abnahme.
+- [ ] **Native Abnahme:** Die [Pipeline](../.github/workflows/rust.yml) besteht unter Windows/x64, Linux/x64 und macOS/ARM64 einschließlich eingebautem und externem HiGHS und unabhängiger CLI-Abnahme.
 - [ ] **Gesamtreview:** Ein eigener Review des gesamten Datenmodells prüft Beziehungen, Löschungen in einem Schritt, Veraltung, Übernahmen, Revisionsschutz und Statuskodierung; Findings sind behoben und nachgeprüft. Erst mit ihm und der nativen Abnahme ist auch die Umstellung auf Schuljahre abgeschlossen (bisher S6).
 
 ## Desktop-Oberfläche
@@ -20,8 +20,8 @@ Entscheidung vom 23.12.2026: Es gibt noch keine Benutzer und keine alten Dateien
 
 - [ ] **T4 – Datensicherung, manuelle Abnahme:** Screenreader, echte Dateidialoge und Bedienung unter Windows und macOS, dort auch „Beenden“ während einer Sicherung. Die letzten Korrekturen an der Sicherung hat niemand unabhängig geprüft.
 - [ ] **T2 – Schuljahresplanung:** Test durch den Benutzer (Schuljahre, Perioden, Übernahme, Löschen).
-- [ ] **T5 – Weitergabe der Programme:** Lizenzpflichten klären, bevor die Pipeline die Desktop-Programme wieder als Artefakte anbietet. Offen sind Hinweise und Quellen zu den Systembibliotheken im AppImage (etwa WebKitGTK unter LGPL), die Bedingungen des WebView2-Loaders in der Windows-EXE und der Hinweis auf die Quellen der MPL-Pakete. Hinweise zur Rust-Standardbibliothek fehlen auch bei der CLI.
-- [ ] Klären, ob das Programm auf den verwalteten Schulrechnern starten darf, und den HiGHS-Download in einem Schulnetz ausprobieren.
+- [ ] **T5 – Weitergabe der Programme:** Lizenzpflichten klären, bevor die Pipeline Oberfläche und CLI wieder als Artefakte anbietet; die CLI ist seit dem eingebauten HiGHS ausgenommen. Offen sind Hinweise und Quellen zu den Systembibliotheken im AppImage (etwa WebKitGTK unter LGPL), die Bedingungen des WebView2-Loaders in der Windows-EXE und der Hinweis auf die Quellen der MPL-Pakete. Hinweise zur Rust-Standardbibliothek fehlen auch bei der CLI. Die offenen Punkte zu HiGHS nennt dessen [Lizenzprüfung](Lizenzprüfung-HiGHS.md#enthaltene-bestandteile).
+- [ ] Klären, ob das Programm auf den verwalteten Schulrechnern starten darf.
 
 Nicht enthalten sind Import und Export in der Oberfläche, eine dunkle Darstellung und weitere Einstellungen. Drucken ist unter Windows und macOS ungeprüft. Eine Verschlüsselung der Sicherungen mit Kennwort ist eine Idee; zu klären wären vergessene Kennwörter und die Verträglichkeit mit der CLI.
 
@@ -34,7 +34,16 @@ Nicht enthalten sind Import und Export in der Oberfläche, eine dunkle Darstellu
 - Antwortet ein Laufwerk nach einer Minute nicht, lässt sich das Fenster schließen. Ob die Sicherung noch fertig wurde, zeigt sich erst beim nächsten Blick auf die Datei.
 - Scheitert unter Linux ohne Desktop-Portal ein gestartetes `zenity`, sieht das wie „Abbrechen“ aus.
 - Beim Einspielen prüft das Programm nicht, ob die gespeicherten Historiengewichte zu den früheren Perioden der Sicherung passen. Bei veralteten Läufen weichen sie regulär ab, etwa nach dem Löschen einer Vorperiode. Bei gültigen Läufen fiele eine von Hand geänderte Sicherung nicht auf, wenn auch der Zielwert passend geändert ist oder in einer Vorperiode nur ein unerfüllter Wunsch ergänzt oder entfernt wurde. Das Programm selbst erzeugt solche Sicherungen nicht; eine erneute Verteilung rechnet richtig.
-- Die Zustimmung zum HiGHS-Download prüft nur die Oberfläche. Installationen durch zwei Programme zugleich sind nicht gegeneinander gesperrt; eine fertige gültige Installation bleibt aber erhalten.
+- Zwei gleichzeitige Aufrufe von `solver install` sind nicht gegeneinander gesperrt; eine fertige gültige Installation bleibt aber erhalten.
+- Stürzt das eingebaute HiGHS ab oder reicht der Arbeitsspeicher nicht für das Modell, endet das ganze Programm. Gespeicherte Daten bleiben erhalten; die laufende Verteilung ist verloren.
+
+## Eingebautes HiGHS
+
+Prototyp zu [Issue 11](https://github.com/DonKonfetti/Mittagsband/issues/11), beauftragt am 25.12.2026: HiGHS statisch einbinden und im selben Prozess aufrufen. Ein Abbruch per Callback und kleine Überschreitungen des Zeitlimits sind für den Benutzer in Ordnung. Bestandteile und Lizenzen nennt die [Bereitstellung von HiGHS](Lizenzprüfung-HiGHS.md).
+
+- [x] CLI und Oberfläche verteilen ohne Installation und Netz; der Installationsdialog der Oberfläche ist entfernt.
+- [ ] Native Abnahme durch die [Pipeline](../.github/workflows/rust.yml) unter Windows/x64, Linux/x64 und macOS/ARM64. Unter Windows ist dabei vor allem die statische Visual-C++-Laufzeit offen.
+- [ ] Danach entscheiden: endgültig übernehmen und `solver install`, `solver_path` samt externem Prozess entfernen, oder zum externen HiGHS zurückkehren.
 
 ## Betriebsprotokoll
 

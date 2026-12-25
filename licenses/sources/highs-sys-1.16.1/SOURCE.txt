@@ -1,0 +1,8 @@
+HiGHS, cuPDLP-C und pdqsort: unverändert aus dem Crate highs-sys 1.16.1
+(HiGHS/LICENSE.txt, HiGHS/highs/pdlp/cupdlp/LICENSE, HiGHS/extern/pdqsort/license.txt).
+IPX und BASICLU: Das Crate enthält beide als Teil von HiGHS, aber nicht ihre Lizenzdateien.
+Übernommen sind der vorgegebene Vermerk und der MIT-Teil aus
+https://github.com/ERGO-Code/ipx/blob/master/LICENSE und
+https://github.com/ERGO-Code/basiclu/blob/master/LICENSE; die dort ebenfalls angebotene GPL
+wird nicht gewählt.
+highs-sys selbst nennt nur in Cargo.toml „MIT OR Apache-2.0“ und enthält keine Lizenzdatei.

@@ -27,13 +27,14 @@ Aufruf: mittagsband [globale Optionen] <Befehl>
     --revision HASH schützt gegen Änderungen seit einer vorherigen Vorschau.
     Ein Plan bindet Daten und Revision; apply verwendet dessen feste IDs.
 
-  analyze --period ID [--json]   Zuteilbarkeit prüfen; kein Solverdownload
-  allocate --period ID [--json]  Mit vorhandenem HiGHS verteilen und speichern
+  analyze --period ID [--json]   Zuteilbarkeit prüfen, ohne zu verteilen
+  allocate --period ID [--json]  Mit HiGHS verteilen und speichern
     --time-budget SEKUNDEN       Gemeinsames Zeitbudget; Standard aus config.json
   results --period ID [--json]   Gespeicherte Ergebnisse laden
-  solver status                 Lokalen Solver prüfen; kein Download
+  solver status                 Eingebautes HiGHS oder eingestellten Pfad anzeigen
   solver install [--accept-download]
-                                HiGHS ausschließlich mit ausdrücklicher Zustimmung laden
+                                Externes HiGHS zum Vergleich laden, nur mit ausdrücklicher
+                                Zustimmung; verwendet wird es erst über solver_path
   help                          Diese Hilfe anzeigen
   licenses                      Drittanbieter-Lizenzhinweise anzeigen
 

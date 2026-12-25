@@ -197,6 +197,35 @@ fn configured_solver_status_is_plain_and_has_no_cache() {
     assert!(!dir.path().join("solvers").exists());
 }
 #[test]
+fn embedded_solver_allocates_without_installation() {
+    let dir = tempfile::tempdir().unwrap();
+    init_fixture(dir.path());
+    let (result, out, _) = invoke(dir.path(), &["solver", "status"]);
+    result.unwrap();
+    assert!(out.contains("eingebaut"), "{out}");
+    let (result, out, _) = invoke(dir.path(), &["allocate", "--period", "p1", "--json"]);
+    result.unwrap();
+    // Nothing but the report may reach stdout.
+    let report: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(report["status"], "optimal");
+    assert!(!dir.path().join("solvers").exists());
+}
+#[test]
+fn missing_external_solver_is_named() {
+    let dir = tempfile::tempdir().unwrap();
+    init_fixture(dir.path());
+    let missing = dir.path().join("fehlt");
+    let config = serde_json::json!({"solver_path": missing}).to_string();
+    std::fs::write(dir.path().join("config.json"), config).unwrap();
+    for args in [
+        &["solver", "status"][..],
+        &["allocate", "--period", "p1"][..],
+    ] {
+        let error = format!("{:#}", invoke(dir.path(), args).0.unwrap_err());
+        assert!(error.contains(missing.to_str().unwrap()), "{error}");
+    }
+}
+#[test]
 fn init_import_export_roundtrip_and_force_reset() {
     let dir = tempfile::tempdir().unwrap();
     init_fixture(dir.path());

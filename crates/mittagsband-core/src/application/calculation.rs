@@ -5,16 +5,13 @@ use crate::{
     domain::{AllocationRun, OBJECTIVE_POLICY},
     feasibility,
     model::Wish,
-    optimization, solver,
+    optimization,
     store::Snapshot,
     validation::Eligibility,
 };
-use anyhow::{Result, bail};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::{
-    path::{Path, PathBuf},
-    time::Duration,
-};
+use std::{path::PathBuf, time::Duration};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WishChoice {
@@ -118,7 +115,6 @@ impl Service {
             period,
             seconds,
             &LocalBackend {
-                directory: self.directory.clone(),
                 path: solver_path.into(),
             },
         )
@@ -200,8 +196,8 @@ fn analyze_snapshot(
     feasibility::check(ctx, &problem)
 }
 
+/// HiGHS as part of this program, or the program at `path` unless that is empty.
 pub struct LocalBackend {
-    pub directory: PathBuf,
     pub path: PathBuf,
 }
 impl optimization::Backend for LocalBackend {
@@ -210,12 +206,13 @@ impl optimization::Backend for LocalBackend {
         ctx: &Context,
         request: &optimization::Request,
     ) -> Result<optimization::Solution> {
-        let path = if !self.path.as_os_str().is_empty() {
-            self.path.clone()
-        } else {
-            solver::Provider::new(self.directory.clone()).installed()?.ok_or_else(|| Error::new("solver_missing", "HiGHS fehlt; zuerst solver install ausführen und dem Download ausdrücklich zustimmen"))?
-        };
-        optimization::Highs { path }.solve(ctx, request)
+        if self.path.as_os_str().is_empty() {
+            return optimization::EmbeddedHighs.solve(ctx, request);
+        }
+        optimization::Highs {
+            path: self.path.clone(),
+        }
+        .solve(ctx, request)
     }
 }
 
@@ -228,13 +225,18 @@ fn budget_duration(seconds: i64) -> Result<Duration> {
     })
 }
 
-pub fn solver_status(dir: &Path, cfg: &Config) -> Result<Option<PathBuf>> {
-    if !cfg.solver_path.is_empty() {
-        let path = PathBuf::from(&cfg.solver_path);
-        if !path.is_file() {
-            bail!("konfigurierter Solverpfad ungültig: {}", path.display());
-        }
-        return Ok(Some(path));
+/// The external solver from the settings; without one, the embedded HiGHS is used.
+pub fn external_solver(cfg: &Config) -> Result<Option<PathBuf>> {
+    if cfg.solver_path.is_empty() {
+        return Ok(None);
     }
-    solver::Provider::new(dir.to_path_buf()).installed()
+    let path = PathBuf::from(&cfg.solver_path);
+    if !path.is_file() {
+        let message = format!(
+            "Das in den Einstellungen gewählte HiGHS {} wurde nicht gefunden.",
+            path.display()
+        );
+        return Err(Error::new("solver_missing", &message).into());
+    }
+    Ok(Some(path))
 }

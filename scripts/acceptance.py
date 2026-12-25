@@ -364,8 +364,8 @@ class Runner:
         self.config(directory)
 
     def config(self, directory, solver=None):
-        write_json(directory / "config.json", {"time_budget_seconds": 60,
-                                               "solver_path": str(solver or self.solver)})
+        path = solver or self.solver
+        write_json(directory / "config.json", {"time_budget_seconds": 60, **({"solver_path": str(path)} if path else {})})
 
     def import_data(self, directory, data, strict=False, success=True):
         self.sequence += 1
@@ -515,11 +515,12 @@ class Runner:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True, type=Path)
-    parser.add_argument("--solver-path", required=True, type=Path)
+    parser.add_argument("--solver-path", type=Path, help="external HiGHS; the embedded one by default")
     parser.add_argument("--work-dir", required=True, type=Path, help="new isolated directory; existing directories are rejected")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
-    binary, solver = args.binary.resolve(strict=True), args.solver_path.resolve(strict=True)
+    binary = args.binary.resolve(strict=True)
+    solver = args.solver_path.resolve(strict=True) if args.solver_path else None
     args.work_dir.mkdir(mode=0o700, parents=False, exist_ok=False)
     r = Runner(binary, solver, args.work_dir.resolve())
     for i, answer in enumerate(("", "n\n", "j\n")):
@@ -527,7 +528,7 @@ def main():
         p = r.command(directory, "solver", "install", success=False, stdin=answer)
         require("Zustimmung" in p.stdout+p.stderr and not (directory / "solvers").exists(), "noninteractive consent")
     report = {"platform": platform.system()+"/"+platform.machine(), "python_version": platform.python_version(),
-              "evaluation_cases": r.evaluation(), "measurements": []}
+              "solver": "external" if solver else "embedded", "evaluation_cases": r.evaluation(), "measurements": []}
     for n in (300, 500):
         print(f"Native CLI acceptance: {n} synthetic students", file=sys.stderr, flush=True)
         report["measurements"].append(r.scenario(n))

@@ -298,13 +298,12 @@ function wmove(s){ const p=P(),l=U.open?byName(p.part).filter(k=>k===U.ws||!hasW
 
 /* ---------- Verteilen und Listen ---------- */
 function vRun(p,st){ const li=(k,t,x,b='')=>`<li><span class="dot ${k}" aria-hidden="true">${k==='ok'?TICK:k==='info'?'i':'!'}</span><div class="grow"><b>${t}</b><p>${x}</p></div>${b}</li>`, go=(i,t)=>`<button data-act="step" data-v="${i}">${t}</button>`, r=p.result, sv=START.solver, solver=solverReady(), ready=st.ready&&solver;
-  if(U.busy){ const [title,text,label]=U.busy==='install'?['HiGHS wird heruntergeladen und geprüft …','Das dauert meist weniger als eine Minute.','Installation läuft']:['Die beste Verteilung wird gesucht …','Das kann etwas dauern.','Verteilung läuft'];
-  return`<div class="check" role="status"><h2>${title}</h2><p class="mut" style="margin:6px 0 20px">${text}</p><progress aria-label="${label}"></progress><p style="margin-top:20px"><button data-act="stop">Abbrechen</button></p></div>` }
+  if(U.busy){ return`<div class="check" role="status"><h2>Die beste Verteilung wird gesucht …</h2><p class="mut" style="margin:6px 0 20px">Das kann etwas dauern.</p><progress aria-label="Verteilung läuft"></progress><p style="margin-top:20px"><button data-act="stop">Abbrechen</button></p></div>` }
   return`<div class="check"><h2>${r&&!r.stale?'Die Schüler sind verteilt':'Ist alles bereit?'}</h2>${U.fail?`<div style="margin-top:14px">${note('bad',esc(U.fail)+' Erhöhen Sie die Plätze oder lockern Sie eine Bedingung.')}</div>`:''}<ul>
   ${st.n?li('ok',`${st.n} Schüler ${st.n===1?'nimmt':'nehmen'} teil`,'Jeder bekommt an jedem Kurstag genau einen Platz.'):li('warn','Noch keine Schüler','Mindestens ein Schüler muss teilnehmen.',go(1,'Zu Schüler'))}
   ${!st.nc?li('warn','Noch keine Kurse','Legen Sie zuerst Kurse an.',go(2,'Zu Kurse')):st.short.length?li('warn','Zu wenig Plätze',`Am ${st.short.map(d=>DAY[d]).join(' und ')} gibt es weniger Plätze als Schüler.`,go(2,'Kurse ansehen')):li('ok','Genug Plätze an jedem Tag',`${pl(st.nc,'Kurs','Kurse')} an ${p.days.map(d=>DAY[d]).join(', ')}.`)}
   ${st.w===st.n&&st.n?li('ok','Alle haben Wünsche abgegeben','Mittagsband erfüllt so viele wie möglich.'):st.w?li('info',`${st.n-st.w} Schüler ohne Wünsche`,'Auch sie werden verteilt und bekommen passende freie Plätze.',go(3,'Wünsche eintragen')):st.n?li('warn','Noch keine Wünsche eingetragen','Sie können trotzdem verteilen. Dann bekommen alle Schüler passende freie Plätze.',go(3,'Wünsche eintragen')):''}
-  ${solver?'':li('warn',sv?.state==='damaged'?'Das Rechenprogramm HiGHS ist beschädigt':'Das Rechenprogramm HiGHS fehlt',`${esc(sv?.note||'')} Alles andere können Sie schon vorbereiten.`,sv?.offer?`<button data-act="install" class="main">HiGHS ${sv.state==='damaged'?'neu ':''}installieren</button>`:'<button data-act="solver">Erneut prüfen</button>')}</ul>
+  ${solver?'':li('warn','Das Rechenprogramm HiGHS fehlt',`${esc(sv?.note||'')} Alles andere können Sie schon vorbereiten.`,'<button data-act="solver">Erneut prüfen</button>')}</ul>
   <div class="row"><button class="main go" data-act="run"${ready?'':' disabled'}>${r?'Neu verteilen':'Jetzt verteilen'}</button>${r&&!r.stale?'<button data-act="step" data-v="5" style="min-height:48px">Listen ansehen</button>':''}${ready?'':'<span class="mut">Beheben Sie zuerst die offenen Punkte.</span>'}</div></div>` }
 
 function vLists(p){ const r=p.result; if(!r)return`<div class="empty"><h2>Noch keine Listen</h2><p>Die Kurs- und Schülerlisten entstehen beim Verteilen.</p><button class="main" data-act="step" data-v="4">Zu Verteilen</button></div>`;
@@ -345,22 +344,12 @@ function printPages(){ const p=P(),r=p.result,ks=byName(assigned(r)),grade=k=>S.
 /* Laufendes im Kern abbrechen; wiederholen, falls er den Auftrag gerade erst annimmt. */
 function halt(){ U.stop=true; const again=()=>{ if(U.busy&&U.stop){ core('cancel'); setTimeout(again,100) } }; again() }
 const solverReady=()=>['ready','test'].includes(START.solver?.state), checkSolver=async()=>{ START.solver=await core('solver_state').catch(()=>START.solver) };
-const busy=()=>U.busy&&(toast(`Bitte warten Sie, bis die ${U.busy==='install'?'Installation':'Verteilung'} fertig ist.`),true);
-let deleting=false, opening=false; // gegen doppelte Klicks
+const busy=()=>U.busy&&(toast(`Bitte warten Sie, bis die Verteilung fertig ist.`),true);
+let deleting=false; // gegen doppelte Klicks
 const A={
   async again(b){ b.disabled=true; await boot() },
   async create(b){ b.disabled=true; try{ await core('create'); await boot() }catch(e){ await failed(e); await boot() } },
   async solver(){ try{ START.solver=await core('solver_state') }catch(e){ return failed(e) } render(); ($('[data-act=solver]')||$('[data-act=run]')).focus(); if($('[data-act=solver]'))toast('HiGHS wurde noch nicht gefunden.') },
-  /* Geht nur nach dieser Rückfrage ins Netz. */
-  async install(){ const o=START.solver.offer; if(!await box('HiGHS herunterladen?',{html:`<p>Zum Verteilen braucht Mittagsband das kostenlose Rechenprogramm HiGHS. Der Download ist nur einmal nötig.</p>
-    <p><b>Ihre Daten werden dabei nicht übertragen.</b></p>
-    <dl><dt>Version</dt><dd>${esc(o.version)}, rund 8 MB</dd><dt>Quelle</dt><dd><button type="button" class="link" role="link" data-act="page" title="Im Browser öffnen">${esc(o.page.replace('https://',''))}</button><div class="err" role="alert" id="page-e"></div></dd><dt>Speicherort</dt><dd>${esc(o.directory)}</dd></dl>`},'Herunterladen','main'))return;
-    /* Während der Rückfrage kann neu geladen worden sein, etwa nach einem Konflikt. */
-    if(U.busy||!S||!P())return; let error; U.busy='install'; U.stop=false;
-    try{ render(); $('[data-act=stop]')?.focus(); START.solver=await core('install_solver',{confirmed:true}) }catch(e){ trouble(e); error=e; await checkSolver() }finally{ U.busy=false }
-    render(); ($('[data-act=run]:not(:disabled)')||$('[data-act=install]')||$('#main button'))?.focus();
-    if(error?.code==='canceled')toast('Abgebrochen. Es wurde nichts installiert.'); else if(!error&&solverReady())toast('HiGHS ist installiert.'); else await box('HiGHS wurde nicht installiert',error?error.message||String(error):START.solver.note||'','') },
-  async page(){ if(opening)return; opening=true; const e=$('#page-e'); e.textContent=''; await core('open_highs_page').catch(()=>e.textContent='Der Browser ließ sich nicht öffnen. Bitte geben Sie die Adresse dort selbst ein.'); opening=false },
   open(b){ if(busy())return; const p=S.periods.find(p=>p.id===b.dataset.v); Object.assign(U,{pid:p.id,step:p.result&&!p.result.stale?5:1,q:'',fg:'',fh:'',ws:'',fail:null}); render() },
   step(b){ if(busy())return; U.step=+b.dataset.v; render(); if(U.step===3)$$('.wf input').find(i=>!i.disabled&&!i.value)?.focus({preventScroll:true}) },
   newp(){ if(!busy())periodDlg() }, editp(){ if(!busy())periodDlg(P()) }, newc(){courseDlg()}, course(b){courseDlg(b.dataset.v)}, offer(b){offerDlg(b.dataset.v,+b.dataset.d,b.dataset.o)},
@@ -383,7 +372,7 @@ const A={
     if(U.busy||P()?.id!==p.id)return; const mine=epoch; U.busy='run'; U.stop=false; U.fail=null; render(); $('[data-act=stop]')?.focus(); await queue;
     if(U.stop||mine!==epoch){ U.busy=false; render(); return U.stop?toast('Abgebrochen. Es wurde nichts geändert.'):undefined }
     try{ S=await core('allocate',{period:p.id}); U.busy=false; U.step=5; render(); toast('Alle Schüler sind verteilt.') }
-    catch(e){ trouble(e); U.busy=false; if(e.code==='infeasible')U.fail=e.message; if(/^solver_/.test(e.code))await checkSolver(); render(); ($('[data-act=run]:not(:disabled)')||$('[data-act=install]')||$('#main button'))?.focus();
+    catch(e){ trouble(e); U.busy=false; if(e.code==='infeasible')U.fail=e.message; if(/^solver_/.test(e.code))await checkSolver(); render(); ($('[data-act=run]:not(:disabled)')||$('#main button'))?.focus();
       if(e.code==='canceled')toast('Abgebrochen. Es wurde nichts geändert.'); else if(e.code!=='infeasible')await failed(e) } },
   stop(b){ b.disabled=true; b.textContent='Wird abgebrochen …'; halt() },
   lt(b){U.lt=b.dataset.v;render();$('[data-act=lt][aria-pressed=true]').focus()}, ld(b){U.ld=+b.dataset.v;render();$('[data-act=ld][aria-pressed=true]').focus()}, print(){ $('#print').innerHTML=printPages(); window.print() } };

@@ -7,6 +7,8 @@ use std::{
     process::{Command, Stdio},
     thread,
 };
+/// Fixed, so that repeated runs find the same allocation.
+pub(super) const RANDOM_SEED: i32 = 20261006;
 /// Executes an explicitly supplied or already verified executable. Never downloads.
 #[derive(Clone, Debug)]
 pub struct Highs {
@@ -48,7 +50,9 @@ pub fn validate_request(r: &Request) -> AnyResult<()> {
             }
         }
     }
-    for row in r.model.rows.iter().chain(&r.frozen) {
+    // Last row that used the variable; the LP format adds up repeated terms, the C interface rejects them.
+    let mut last_row = vec![usize::MAX; r.model.variables];
+    for (i, row) in r.model.rows.iter().chain(&r.frozen).enumerate() {
         if row.operator != "=" && row.operator != "<=" {
             bail!("unbekannter Solververgleich")
         }
@@ -61,6 +65,9 @@ pub fn validate_request(r: &Request) -> AnyResult<()> {
                 || t.coefficient.unsigned_abs() >= 1_000_000_000_000_000
             {
                 bail!("ungültiger Solverterm")
+            }
+            if std::mem::replace(&mut last_row[t.variable], i) == i {
+                bail!("doppelter Solverterm")
             }
             sum += t.coefficient.unsigned_abs();
             if sum > (1 << 53) - 1 {
@@ -113,6 +120,25 @@ pub fn write_start(path: &Path, r: &Request) -> AnyResult<()> {
     s.push_str("\n# Dual solution values\nNone\n");
     private_write(path, s.as_bytes())
 }
+/// Value of a binary variable; the solver may miss it by its tolerance.
+pub(super) fn binary(v: f64) -> AnyResult<bool> {
+    if !v.is_finite() || (v - v.round()).abs() > 1e-7 || !(-1e-7..=1.0 + 1e-7).contains(&v) {
+        bail!("nichtbinärer Wert in Solverlösung")
+    }
+    Ok(v.round() == 1.0)
+}
+/// Time limit for the solver, leaving a little of the budget for evaluating its result.
+pub(super) fn solver_seconds(ctx: &Context, r: &Request) -> AnyResult<f64> {
+    let mut seconds = r.seconds;
+    if let Some(d) = ctx.remaining() {
+        let remain = d.as_secs_f64();
+        seconds = seconds.min(remain - (0.2f64).min(remain * 0.05))
+    }
+    if seconds <= 0.0 {
+        return Err(crate::context::DeadlineExceeded.into());
+    }
+    Ok(seconds)
+}
 pub fn parse_solution(data: &[u8], variables: usize) -> AnyResult<Solution> {
     if variables > 2_000_000 {
         bail!("ungültige Anzahl von Solvervariablen")
@@ -156,14 +182,9 @@ pub fn parse_solution(data: &[u8], variables: usize) -> AnyResult<Solution> {
                     bail!("unbekannte oder doppelte Solvervariable")
                 }
                 let v: f64 = f[1].parse().context("nichtbinärer Wert in Solverlösung")?;
-                if !v.is_finite()
-                    || (v - v.round()).abs() > 1e-7
-                    || !(-1e-7..=1.0 + 1e-7).contains(&v)
-                {
-                    bail!("nichtbinärer Wert in Solverlösung")
-                }
+                let v = binary(v)?;
                 seen[id - 1] = true;
-                s.values[id - 1] = v.round() == 1.0
+                s.values[id - 1] = v
             }
         }
         i += 1
@@ -346,6 +367,7 @@ impl Backend for Highs {
             bail!("ungültiger HiGHS-Pfad")
         }
         let path = fs::canonicalize(&self.path)
+            .with_context(|| self.path.display().to_string())
             .context("ungültiger HiGHS-Pfad")
             .context(CannotStart)?;
         let dir = tempfile::Builder::new()
@@ -353,15 +375,11 @@ impl Backend for Highs {
             .tempdir()?;
         write_lp(&dir.path().join("model.lp"), r)?;
         write_start(&dir.path().join("start.sol"), r)?;
-        private_write(&dir.path().join("options.txt"),b"threads = 1\nparallel = off\nrandom_seed = 20261006\nwrite_solution_to_file = true\nwrite_solution_style = 0\nmip_rel_gap = 0\nmip_abs_gap = 0\nmip_feasibility_tolerance = 1e-9\nprimal_feasibility_tolerance = 1e-9\nsmall_matrix_value = 1e-12\n")?;
-        let mut seconds = r.seconds;
-        if let Some(d) = ctx.remaining() {
-            let remain = d.as_secs_f64();
-            seconds = seconds.min(remain - (0.2f64).min(remain * 0.05))
-        }
-        if seconds <= 0.0 {
-            return Err(crate::context::DeadlineExceeded.into());
-        }
+        private_write(
+            &dir.path().join("options.txt"),
+            format!("threads = 1\nparallel = off\nrandom_seed = {RANDOM_SEED}\nwrite_solution_to_file = true\nwrite_solution_style = 0\nmip_rel_gap = 0\nmip_abs_gap = 0\nmip_feasibility_tolerance = 1e-9\nprimal_feasibility_tolerance = 1e-9\nsmall_matrix_value = 1e-12\n").as_bytes(),
+        )?;
+        let seconds = solver_seconds(ctx, r)?;
         let mut cmd = Command::new(path);
         cmd.args([
             "model.lp",

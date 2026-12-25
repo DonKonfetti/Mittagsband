@@ -102,29 +102,20 @@ fn unreadable_plan_is_reported_and_left_unchanged() {
 }
 
 #[test]
-fn own_plan_never_uses_the_test_solver() {
+fn own_plan_uses_the_embedded_solver_without_installation() {
     let directory = tempfile::tempdir().unwrap();
     let app = App::own(directory.path(), None);
     app.create().unwrap();
     import_own(directory.path());
-    let start = app.start();
-    assert_eq!(start.solver.state, SolverState::Missing);
-    assert_eq!(code(app.allocate("p1").unwrap_err()), "solver_missing");
-    assert!(app.reload().unwrap().periods[0].result.is_none());
-
-    let absent = App::own(directory.path(), Some(directory.path().join("fehlt")));
-    let state = absent.solver_state();
-    assert_eq!(state.state, SolverState::Missing);
-    assert!(state.offer.is_none());
+    assert_eq!(app.start().solver.state, SolverState::Ready);
+    let view = app.allocate("p1").unwrap();
+    let result = view.periods[0].result.as_ref().unwrap();
+    assert!(result.optimal && !result.timed_out && !result.stale);
+    assert!(!directory.path().join("solvers").exists());
 }
 
 #[test]
-fn solver_download_needs_consent_and_can_be_cancelled() {
-    let directory = tempfile::tempdir().unwrap();
-    let mut app = App::own(directory.path(), None);
-    app.create().unwrap();
-    let offer = app.solver_state().offer.unwrap();
-    assert!(offer.directory.contains(offer.version));
+fn window_loads_only_its_own_pages() {
     for (url, own) in [
         ("tauri://localhost", !cfg!(windows)),
         ("tauri://localhost/index.html", !cfg!(windows)),
@@ -133,90 +124,55 @@ fn solver_download_needs_consent_and_can_be_cancelled() {
         ("tauri://localhost:81/", false),
         ("https://tauri.localhost/", false),
         ("http://tauri.localhost:81/", false),
-        (offer.page, false),
+        ("https://github.com/ERGO-Code/HiGHS", false),
         ("https://tauri.localhost.example/", false),
         ("file:///etc/hosts", false),
     ] {
         assert_eq!(crate::is_own_page(&url.parse().unwrap()), own, "{url}");
     }
-    // Der echte Weg lehnt ohne Zustimmung vor jedem Netzzugriff ab.
-    assert_eq!(
-        code(app.install_solver(false).err().unwrap()),
-        "consent_required"
-    );
-    assert!(!directory.path().join("solvers").exists());
-
-    app.installer = Box::new(|_, ctx, consent| {
-        assert!(consent);
-        loop {
-            ctx.check()?;
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    });
-    let app = Arc::new(app);
-    let running = std::thread::spawn({
-        let app = app.clone();
-        move || app.install_solver(true).err().unwrap()
-    });
-    std::thread::sleep(Duration::from_millis(200));
-    assert_eq!(code(app.allocate("p1").unwrap_err()), "busy");
-    app.shut_down();
-    assert_eq!(code(running.join().unwrap()), "canceled");
-    assert_eq!(app.solver_state().state, SolverState::Missing);
 }
 
 #[test]
-fn solver_problems_are_explained() {
-    use mittagsband_core::solver::InstallError;
+fn problems_with_an_external_solver_are_explained() {
     let directory = tempfile::tempdir().unwrap();
-    let mut app = App::own(directory.path(), None);
+    let app = App::own(directory.path(), None);
     app.create().unwrap();
-    for (error, expected) in [
-        (InstallError::Download, "solver_download"),
-        (InstallError::Checksum, "solver_checksum"),
-        (InstallError::Storage, "solver_storage"),
-    ] {
-        app.installer = Box::new(move |_, _, _| Err(anyhow::anyhow!("Ursache").context(error)));
-        assert_eq!(code(app.install_solver(true).err().unwrap()), expected);
-    }
+    import_own(directory.path());
+    let missing = directory.path().join("fehlt");
 
-    // Eine veränderte Installation wird erkannt und lässt sich ersetzen.
-    let folder = PathBuf::from(app.solver_state().offer.unwrap().directory);
-    std::fs::create_dir_all(&folder).unwrap();
-    let name = if cfg!(windows) { "highs.exe" } else { "highs" };
-    std::fs::create_dir(folder.join(name)).unwrap();
-    assert_eq!(app.solver_state().state, SolverState::Damaged);
-    std::fs::remove_dir(folder.join(name)).unwrap();
-    std::fs::write(folder.join(name), "beschädigt").unwrap();
+    // Ein ausdrücklich gewähltes Programm wird nie stillschweigend ersetzt.
+    let absent = App::own(directory.path(), Some(missing.clone()));
+    absent.reload().unwrap();
+    assert_eq!(absent.solver_state().state, SolverState::Missing);
+    assert_eq!(code(absent.allocate("p1").unwrap_err()), "solver_missing");
+    let config = directory.path().join("config.json");
+    let normal = std::fs::read(&config).unwrap();
+    let broken_path = serde_json::json!({"solver_path": missing}).to_string();
+    std::fs::write(&config, broken_path).unwrap();
+    app.reload().unwrap();
     let state = app.solver_state();
-    assert_eq!(state.state, SolverState::Damaged);
-    assert!(state.offer.is_some());
+    assert_eq!(state.state, SolverState::Missing);
+    let note = state.note.unwrap();
+    assert!(note.contains("Einstellungen") && note.contains("fehlt"));
+    assert_eq!(code(app.allocate("p1").unwrap_err()), "solver_missing");
+    std::fs::write(&config, normal).unwrap();
 
     // Ein Programm, das sich nicht starten lässt.
-    import_own(directory.path());
-    let broken = App::own(directory.path(), Some(folder.join(name)));
+    let program = directory.path().join("kein-programm");
+    std::fs::write(&program, "beschädigt").unwrap();
+    let broken = App::own(directory.path(), Some(program));
     broken.reload().unwrap();
     assert_eq!(code(broken.allocate("p1").unwrap_err()), "solver_start");
 
-    // Ein eingestellter Pfad hat Vorrang, deshalb hülfe ein Download nicht.
-    let config = serde_json::json!({"solver_path": folder.join("fehlt")});
-    std::fs::write(directory.path().join("config.json"), config.to_string()).unwrap();
-    app.installer = Box::new(|_, _, _| panic!("Download trotz eingestelltem Pfad"));
-    let state = app.install_solver(true).unwrap();
-    assert_eq!(state.state, SolverState::Missing);
-    assert!(state.offer.is_none());
-
     // Verschwindet das Programm erst beim Verteilen, ist die Ursache ebenfalls erkennbar.
-    let gone = mittagsband_core::application::LocalBackend {
-        directory: directory.path().into(),
-        path: folder.join("fehlt"),
-    };
+    let gone = mittagsband_core::application::LocalBackend { path: missing };
     let snapshot = broken.current().unwrap();
     let error = broken
         .service
         .allocate_with_backend(&Context::background(), &snapshot, "p1", 5, &gone)
         .unwrap_err();
     assert_eq!(code(error), "solver_start");
+    assert!(app.reload().unwrap().periods[0].result.is_none());
 }
 
 fn wait_until(problem: &str, ready: impl Fn() -> bool) {
@@ -227,49 +183,21 @@ fn wait_until(problem: &str, ready: impl Fn() -> bool) {
     }
 }
 
-/// Laufende HiGHS-Prozesse dieses Tests; nur unter Linux feststellbar.
-fn solver_running(program: &std::path::Path) -> Option<bool> {
-    let program = std::fs::canonicalize(program).unwrap();
-    let running = |entry: std::fs::DirEntry| {
-        std::fs::read_link(entry.path().join("exe")).is_ok_and(|exe| exe == program)
-    };
-    let mut entries = std::fs::read_dir("/proc").ok()?;
-    cfg!(target_os = "linux").then(|| entries.any(|e| e.is_ok_and(running)))
+/// Erfundener Bestand als eigene Planung, damit das eingebaute HiGHS rechnet.
+fn own_examples(students: usize) -> (tempfile::TempDir, Shared) {
+    let directory = tempfile::tempdir().unwrap();
+    drop(App::examples(directory.path(), students, None, Duration::ZERO).unwrap());
+    let app = App::own(directory.path(), None);
+    app.reload().unwrap();
+    (directory, Arc::new(app))
 }
 
-/// Lädt das echte HiGHS über denselben Weg wie die Oberfläche in einen temporären Ordner:
-/// MITTAGSBAND_ACCEPT_HIGHS_DOWNLOAD=1 cargo test --release --locked echtes_highs -- --ignored
+/// Das eingebaute HiGHS verteilt 200 Schüler; bei 1000 wird es abgebrochen. Nur optimiert schnell:
+/// cargo test --release --locked eingebautes_highs -- --ignored --nocapture
 #[test]
-#[ignore = "Lädt HiGHS nur mit ausdrücklicher Zustimmung über MITTAGSBAND_ACCEPT_HIGHS_DOWNLOAD"]
-fn echtes_highs_installieren_und_verteilen() {
-    let consent = std::env::var("MITTAGSBAND_ACCEPT_HIGHS_DOWNLOAD").is_ok_and(|v| v == "1");
-    assert!(consent, "Zustimmung zum Download fehlt");
-    let directory = tempfile::tempdir().unwrap();
-    let app = App::own(directory.path(), None);
-    app.create().unwrap();
-    import_own(directory.path());
-    app.reload().unwrap();
-    let state = app.install_solver(true).unwrap();
-    assert_eq!(state.state, SolverState::Ready);
-    let view = app.allocate("p1").unwrap();
-    let result = view.periods[0].result.as_ref().unwrap();
-    assert!(result.optimal && !result.timed_out && !result.stale);
-
-    // Größerer Bestand mit demselben Programm, danach Abbruch.
-    let folder = directory
-        .path()
-        .join("solvers/highs")
-        .join(mittagsband_core::solver::VERSION)
-        .join(mittagsband_core::solver::platform());
-    let name = if cfg!(windows) { "highs.exe" } else { "highs" };
-    let examples = tempfile::tempdir().unwrap();
-    let app = App::examples(
-        examples.path(),
-        200,
-        Some(folder.join(name)),
-        Duration::ZERO,
-    );
-    let app = Arc::new(app.unwrap());
+#[ignore = "Rechnet mit größeren Beständen; für den Release-Build gedacht"]
+fn eingebautes_highs_verteilt_und_bricht_ab() {
+    let (_directory, app) = own_examples(200);
     let start = Instant::now();
     let view = app.allocate("p3").unwrap();
     let p = period(&view, "p3");
@@ -283,24 +211,24 @@ fn echtes_highs_installieren_und_verteilen() {
     assert!(p.part.iter().all(|s| result.assign[s].len() == 3));
     assert!(result.optimal || result.timed_out);
 
-    // Abbruch eines nachweislich laufenden Prozesses; 1000 Schüler rechnen lange genug.
-    let examples = tempfile::tempdir().unwrap();
-    let program = folder.join(name);
-    let app = App::examples(examples.path(), 1000, Some(program.clone()), Duration::ZERO);
-    let app = Arc::new(app.unwrap());
+    let (_directory, app) = own_examples(1000);
     let running = std::thread::spawn({
         let app = app.clone();
         move || app.allocate("p3")
     });
-    // Vorher gäbe es noch nichts abzubrechen. Den Prozess selbst sieht der Test nur unter Linux.
     wait_until("Verteilung startet nicht", || app.is_busy());
-    wait_until("HiGHS startet nicht", || {
-        solver_running(&program) != Some(false)
-    });
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(!running.is_finished(), "Verteilung endet vor dem Abbruch");
+    let start = Instant::now();
     app.shut_down();
-    assert_eq!(code(running.join().unwrap().unwrap_err()), "canceled");
-    assert_ne!(solver_running(&program), Some(true));
+    let error = running.join().unwrap().unwrap_err();
+    println!("1000 Schüler, Abbruch nach {:?}", start.elapsed());
+    assert_eq!(code(error), "canceled");
     assert!(period(&app.reload().unwrap(), "p3").result.is_none());
+
+    let start = Instant::now();
+    app.allocate("p3").unwrap();
+    println!("1000 Schüler: {:?}", start.elapsed());
 }
 
 #[test]

@@ -852,14 +852,22 @@ fn schema_error_has_a_stable_classification_and_does_not_initialize_missing_data
 }
 
 #[test]
-fn feasible_fallback_is_saved_and_missing_solver_never_downloads() {
+fn embedded_solver_is_used_unless_a_path_is_configured() {
+    let (dir, app, old) = setup();
+    let ctx = Context::background();
+    let missing = dir.path().join("fehlt");
+    let error = app.allocate(&ctx, &old, "p1", 5, missing.to_str().unwrap());
+    assert_eq!(super::describe(&error.unwrap_err()).code, "solver_start");
+    assert_eq!(app.snapshot(&ctx).unwrap(), old);
+    let result = app.allocate(&ctx, &old, "p1", 30, "").unwrap();
+    assert_eq!(result.allocation_runs[0].status, "optimal");
+    assert_eq!(result.allocations.len(), 1);
+}
+
+#[test]
+fn feasible_fallback_is_saved() {
     let (_dir, app, old) = setup();
     let ctx = Context::background();
-    assert_eq!(
-        super::describe(&app.allocate(&ctx, &old, "p1", 5, "").unwrap_err()).code,
-        "solver_missing"
-    );
-    assert_eq!(app.snapshot(&ctx).unwrap(), old);
     let result = app
         .allocate_with_backend(&ctx, &old, "p1", 5, &TimedOut)
         .unwrap();

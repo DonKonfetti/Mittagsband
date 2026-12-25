@@ -275,7 +275,7 @@ MCP kann nicht beweisen, dass ein Mensch zugestimmt hat. Ein Parameter wie `conf
 
 **Restrisiko:** Wer im Agentenprogramm alle Nachfragen abschaltet, erlaubt dem Agenten auch das Löschen. Dann bleibt nur die Sicherung. Für mehr Schutz könnte der Server vor Datenverlust später selbst nachfragen, so wie beim HiGHS-Download.
 
-**HiGHS-Download:** Die Projektregeln verlangen ausdrückliche Zustimmung. Der Server fragt deshalb den Benutzer selbst über eine MCP-Rückfrage (*Elicitation*), mit Version, Quelle und Speicherort. Claude Code, Codex und Antigravity unterstützen solche Rückfragen. Für lokale Server in Claude Desktop ist das nicht dokumentiert. Fehlt die Unterstützung oder lehnt der Benutzer ab, lädt der Server nichts und verweist auf Oberfläche oder CLI.
+**HiGHS-Download:** Bleibt es beim [eingebauten HiGHS](Aufgabenpakete.md#eingebautes-highs), entfallen `install_solver` und dieser Absatz. Er gilt nur bei einer Rückkehr zum externen HiGHS. Die Projektregeln verlangen ausdrückliche Zustimmung. Der Server fragt deshalb den Benutzer selbst über eine MCP-Rückfrage (*Elicitation*), mit Version, Quelle und Speicherort. Claude Code, Codex und Antigravity unterstützen solche Rückfragen. Für lokale Server in Claude Desktop ist das nicht dokumentiert. Fehlt die Unterstützung oder lehnt der Benutzer ab, lädt der Server nichts und verweist auf `solver install` der CLI.
 
 **Weitere Grenzen:**
 
@@ -400,7 +400,7 @@ T4 und das Aufräumen auf Schema 1 sind umgesetzt. Offen sind laut [Aufgabenpake
 | **M1 – Operationen im Kern** | Pflegeregeln aus dem Desktop-Adapter in den Kern verschieben, Operationenliste mit vorläufigen Kennungen, Fehlerort, vollständige Verluste einschließlich überschriebener Felder beim Import, gemeinsame Protokollregeln | Oberfläche verwendet dieselben Funktionen, ihre Tests einschließlich der Fenstertests bestehen unverändert |
 | **M2 – Lesender Server** | `mittagsband mcp`, Lesewerkzeuge, Handbuch | Agent beantwortet Fragen zu Beispieldaten; Schemas in den drei Programmen erprobt |
 | **M3 – Ändern** | Pläne, Übernahme, automatische Sicherung, Import, Wiederherstellung, Export | Planung über zwei Schuljahre von leerem Bestand bis zu fertigen Wünschen ohne Oberfläche |
-| **M4 – Verteilen** | Jobs, Ersetzen, Abbruch, HiGHS mit Rückfrage | Verteilung mit echtem HiGHS; Abbruch und Verbindungsende hinterlassen keinen Prozess und kein Teilergebnis |
+| **M4 – Verteilen** | Jobs, Ersetzen, Abbruch; HiGHS-Download mit Rückfrage nur bei einer Rückkehr zum externen HiGHS | Verteilung mit echtem HiGHS; Abbruch und Verbindungsende hinterlassen keinen Prozess und kein Teilergebnis |
 | **M5 – Einrichtung und Abnahme** | `mcp install`, `.mcpb`, Anleitung mit Datenschutzhinweis, dedizierter Review, native Abnahme | Einrichtung und Musterablauf mit Claude Code, Codex, ChatGPT-Desktop und Claude Desktop dokumentiert |
 | **M6 – Antigravity** | Einrichtung und Abnahme | wie M5 |
 

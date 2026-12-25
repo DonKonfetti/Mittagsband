@@ -8,7 +8,7 @@ use mittagsband_core::{
     application::{self, Service},
     config,
     context::Context,
-    results, solver,
+    optimization, results, solver,
 };
 use std::{
     collections::BTreeMap,
@@ -116,13 +116,11 @@ fn run_solver(
         if args.len() != 1 {
             bail!("unerwartete Argumente für solver status");
         }
-        if let Some(path) = application::solver_status(dir, &cfg)? {
+        if let Some(path) = application::external_solver(&cfg)? {
             writeln!(out, "{}", path.display())?;
         } else {
-            writeln!(
-                out,
-                "HiGHS ist noch nicht installiert. Installation: solver install"
-            )?;
+            let version = optimization::embedded_version();
+            writeln!(out, "HiGHS {version} ist eingebaut.")?;
         }
         return Ok(());
     }

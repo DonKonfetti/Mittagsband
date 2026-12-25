@@ -8,8 +8,6 @@
 mittagsband --data-dir ./planung init
 mittagsband --data-dir ./planung import --input examples/planning.json --strict
 mittagsband --data-dir ./planung analyze --period p1
-mittagsband --data-dir ./planung solver install
-# Nur bei gewünschtem Download im Terminal ausdrücklich zustimmen.
 mittagsband --data-dir ./planung allocate --period p1
 mittagsband --data-dir ./planung export --output backup.json
 ```
@@ -23,8 +21,8 @@ Globale Optionen stehen vor dem Befehl. Ohne `--data-dir` gilt `.mittagsband` im
 | `mittagsband.sqlite` | Planung; gemeinsam mit der Desktop-Oberfläche. `--db DATEI` wählt eine andere. |
 | `mittagsband-wiederhergestellt-1.sqlite` | Entsteht, wenn die Oberfläche eine beschädigte Planung durch eine Sicherung ersetzt. Beide Programme verwenden dann die Datei mit der höchsten Nummer. |
 | `mittagsband.sqlite.allocation.lock` | Leere Sperrdatei; verhindert zwei Verteilungen zugleich. |
-| `config.json` | Wird von Hand gepflegt: `time_budget_seconds` (Standard 60) und `solver_path` für einen selbst bereitgestellten Solver. Unbekannte Schlüssel, `null` und nichtpositive Zeitbudgets führen zum Abbruch. |
-| `solvers/` | Heruntergeladener HiGHS samt Lizenztexten. |
+| `config.json` | Wird von Hand gepflegt: `time_budget_seconds` (Standard 60) und `solver_path` für ein externes HiGHS statt des eingebauten. Unbekannte Schlüssel, `null` und nichtpositive Zeitbudgets führen zum Abbruch. |
+| `solvers/` | Mit `solver install` geladenes externes HiGHS samt Lizenztexten. |
 
 Wunschmaximum und Scores gehören zur Periode, nicht in `config.json`.
 
@@ -120,7 +118,9 @@ Mit `--json` enthält der Bericht `schema_version`, Kurs- und Schülerlisten, Ke
 
 ## Solver
 
-`solver status` prüft den vorhandenen Solver ohne Netzzugriff. `solver install` fragt im Terminal, bevor es HiGHS 1.15.1 vom Anbieter lädt; die Standardantwort ist Nein. In Skripten ist `--accept-download` nötig. Leere Antwort, Dateiende oder eine Antwort ohne Enter gelten nicht als Zustimmung. Archiv und Programm werden mit festen Prüfsummen geprüft. Schlägt der Download fehl, bleibt die bisherige Installation erhalten. Kein anderer Befehl lädt etwas herunter; Datenpflege, Analyse und gespeicherte Ergebnisse brauchen keinen Solver.
+HiGHS ist eingebaut; `allocate` braucht keine Installation. `solver status` nennt die eingebaute Version oder den Pfad aus `solver_path`. Fehlt die dort eingetragene Datei, meldet es das; das eingebaute HiGHS springt nicht stillschweigend ein.
+
+`solver install` ist nur für Vergleiche mit einem externen HiGHS nötig. Verwendet wird es erst, wenn der ausgegebene Pfad als `solver_path` in `config.json` steht. Der Befehl fragt im Terminal, bevor er HiGHS 1.15.1 vom Anbieter lädt; die Standardantwort ist Nein. In Skripten ist `--accept-download` nötig. Leere Antwort, Dateiende oder eine Antwort ohne Enter gelten nicht als Zustimmung. Archiv und Programm werden mit festen Prüfsummen geprüft. Schlägt der Download fehl, bleibt die bisherige Installation erhalten. Kein anderer Befehl lädt etwas herunter.
 
 ## Ausgabe
 

@@ -1,0 +1,4 @@
+# Das eingebaute HiGHS ist C++. Ohne diese Einstellung brauchte die EXE die Visual-C++-Laufzeit
+# als DLL, die auf fremden Rechnern fehlen kann.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

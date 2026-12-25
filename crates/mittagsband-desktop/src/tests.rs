@@ -374,12 +374,11 @@ fn a_new_home_group_alone_does_not_store_a_required_no() {
         ..mia("p1")
     };
     let stored = || app.snapshot_input().student_years[0].clone();
-    saved(
-        app.save_student(input(" Rote  Füchse ", &[]), false)
-            .unwrap(),
-    );
-    assert_eq!(stored().home_group, "Rote Füchse");
-    assert!(stored().attributes.is_empty());
+    for group in [" Rote  Füchse ", "Rote Füchse "] {
+        saved(app.save_student(input(group, &[]), false).unwrap());
+        assert_eq!(stored().home_group, "Rote Füchse");
+        assert!(stored().attributes.is_empty());
+    }
     // Gleichzeitig geänderte Merkmale gelten.
     saved(app.save_student(input("Eulen", &["Chor"]), false).unwrap());
     assert_eq!(stored().attributes["Chor"].as_bool(), Some(true));

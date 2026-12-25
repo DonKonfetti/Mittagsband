@@ -435,9 +435,9 @@ impl App {
                 });
             let year = &mut data.student_years[position];
             year.grade = input.grade;
-            let group = normalize_home_group(&input.group);
-            let regrouped = year.home_group != group;
-            year.home_group = group;
+            // Auch eine Eingabe, die sich nur im Leerraum unterscheidet, galt der Stammgruppe.
+            let regrouped = year.home_group != input.group;
+            year.home_group = normalize_home_group(&input.group);
             year.status = input.status;
             // Ein verlangtes Nein nachzutragen, ließe Verteilungen veralten. Wer nur die
             // Stammgruppe wechselt, rechnet damit nicht.

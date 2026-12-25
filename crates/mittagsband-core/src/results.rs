@@ -59,7 +59,7 @@ pub struct StudentList {
     pub last_name: String,
     pub name: String,
     /// In the school year of the period, as stored now.
-    #[serde(skip_serializing_if = "String::is_empty")]
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub home_group: String,
     pub period_score: Option<Score>,
     pub fulfilled_wishes: usize,

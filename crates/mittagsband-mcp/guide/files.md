@@ -30,7 +30,7 @@ Vor jedem Datenverlust legt der Server selbst eine Sicherung in `sicherungen` an
 
 `prepare_import` führt Planungsdaten mit den vorhandenen zusammen: Gleiche Kennung heißt derselbe Datensatz. Was die Datei nicht nennt, bleibt. Fehlen bei einem vorhandenen Datensatz `attributes`, `home_group`, `leader` oder `variant`, bleiben auch diese Werte; angegebene `attributes` ersetzen dagegen den ganzen Satz. Unzulässige Wünsche werden ausgelassen und als `rejected` genannt, mit `strict: true` verhindern sie den Import.
 
-Eine Datei enthält `schema_version: 1` und diese Listen, jede freiwillig:
+Eine Datei enthält `schema_version: 1` und diese Listen, jede freiwillig. Alle Felder sind Pflicht, außer `attributes`, `home_group`, `leader` und `variant`. `scores` nennt für jeden der `max_wishes` Wünsche die Punkte, beginnt mit 1 und steigt nie an, etwa `["1", "1/2"]`:
 
 | Liste | Felder |
 | --- | --- |

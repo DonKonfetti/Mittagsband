@@ -4,7 +4,7 @@ Diese Regeln gelten für das gesamte Repository. Explizite Benutzeranweisungen h
 
 ## Projekt und maßgebliche Dokumente
 
-Mittagsband ist eine lokale Kursplanung in Rust mit SQLite und dem statisch eingebundenen Solver HiGHS. CLI und Desktop-Oberfläche verwenden denselben Anwendungskern. Die Desktop-Oberfläche verwendet Tauri. Zielplattformen sind Windows/x64, Linux/x64 und macOS/ARM64. Mittagsband greift nicht auf das Netz zu und startet keinen externen Solver.
+Mittagsband ist eine lokale Kursplanung in Rust mit SQLite und dem statisch eingebundenen Solver HiGHS. CLI, Desktop-Oberfläche und MCP-Server verwenden denselben Anwendungskern. Die Desktop-Oberfläche verwendet Tauri. Zielplattformen sind Windows/x64, Linux/x64 und macOS/ARM64. Mittagsband greift nicht auf das Netz zu und startet keinen externen Solver.
 
 - [README.md](README.md): Einstieg, Architektur und Prüfkommandos.
 - [Mittagsband-Planung.md](docs/Mittagsband-Planung.md): Datenmodell, fachliche Regeln und bestätigte Entscheidungen.
@@ -12,6 +12,7 @@ Mittagsband ist eine lokale Kursplanung in Rust mit SQLite und dem statisch eing
 - [Datenformat.md](docs/Datenformat.md): JSON-Dateien und Datenbank, Schema 1.
 - [CLI-Schuljahre.md](docs/CLI-Schuljahre.md): CLI-Handbuch.
 - [README des Desktop-Crates](crates/mittagsband-desktop/README.md) und [Desktop-Stil.md](docs/Desktop-Stil.md): Oberfläche und Gestaltung.
+- [README des MCP-Crates](crates/mittagsband-mcp/README.md) und [MCP-Agentenanbindung.md](docs/MCP-Agentenanbindung.md): Server für KI-Agenten und Konzept.
 - [examples/evaluation/README.md](examples/evaluation/README.md): Bewertungsfälle mit handgerechneten Erwartungen.
 - [.github/workflows/rust.yml](.github/workflows/rust.yml): technische Prüfungen und native Abnahme.
 
@@ -34,6 +35,7 @@ Den wechselnden Paketstatus ausschließlich in den dafür vorgesehenen Projektdo
 | `crates/mittagsband-core` | Fachmodell, Anwendungsschicht, Validierung, Machbarkeit, Optimierung, Ergebnisse, SQLite, Formate, Konfiguration und Solver |
 | `crates/mittagsband-cli` | CLI und Terminaldarstellung |
 | `crates/mittagsband-desktop` | Tauri-Oberfläche, Dateidialoge und Fenstertests, siehe [README](crates/mittagsband-desktop/README.md) |
+| `crates/mittagsband-mcp` | MCP-Server über stdio, Beschreibungen und Handbuch für Agenten, siehe [README](crates/mittagsband-mcp/README.md) |
 | `scripts/acceptance.py` | Unabhängige native CLI-Abnahme und exakte Rohdatenprüfung |
 | `scripts/check-cli.py` | Offline-CLI-, Backup- und SQLite-Roundtrips |
 | `scripts/rust-notices.py` | Generierte Drittanbieter-Lizenzhinweise |
@@ -62,6 +64,7 @@ Fachlogik im gemeinsamen Kern halten. Dateidialoge und Darstellung gehören in d
 - Es gibt nur Schema 1. Bis auf Weiteres darf es ohne neue Version und ohne Migration geändert werden; Datenbanken eines früheren Standes müssen dann unverändert abgewiesen werden. Stabile fachliche Fehlercodes erhalten.
 - Maschinenlesbare CLI-Ausgaben frei von Farben, Animationen und Zusatztext halten; Warnungen und Fortschritt gehören auf stderr.
 - Das Betriebsprotokoll enthält keine personenbezogenen Daten: nur feste Texte, Zahlen und Fehlercodes, nie Meldungstexte, Eingaben oder Pfade.
+- Im MCP-Server gehört stdout allein dem Protokoll. Er nennt Namen, Stammgruppen und Merkmale nur, wo die Frage sie braucht. Ändern sich Regeln oder Berichte, das Handbuch unter `crates/mittagsband-mcp/guide` mitpflegen.
 - Keine Netzzugriffe und keine Downloads im Programm oder in Tests.
 
 ## Tests und Prüfungen
@@ -77,6 +80,7 @@ cargo fmt --all -- --check
 cargo test --workspace --locked
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo build --release --locked -p mittagsband-cli
+cargo build --release --locked -p mittagsband-mcp
 python3 scripts/rust-notices.py --check
 python3 -m unittest discover -s scripts -p 'test_*.py'
 python3 scripts/check-cli.py --binary target/release/mittagsband

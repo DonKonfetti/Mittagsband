@@ -63,9 +63,10 @@ Benutzerwunsch vom 05.12.2026: Ein Coding-Agent soll den vollständigen Funktion
 Seine bestätigten Punkte stehen dort unter [Entscheidungen](MCP-Agentenanbindung.md#entscheidungen). Der Gesamtreview ist abgeschlossen. Nach M1 folgt die manuelle Abnahme der Oberfläche (T4).
 
 - [x] **M1 – Operationen im Kern:** Die Oberfläche übersetzt ihre Formulare in die Operationen des Kerns und verhält sich wie zuvor. Sechs Reviewrunden, Findings behoben oder begründet abgelehnt. Die Pipeline besteht unter Windows/x64, Linux/x64 und macOS/ARM64, die Fenstertests laufen darin unter Linux ([Lauf vom 25.12.2026](https://github.com/DonKonfetti/Mittagsband/actions/runs/51832041836) am Stand `0879f55`); die letzten Korrekturen prüft die Pipeline im [PR 15](https://github.com/DonKonfetti/Mittagsband/pull/15).
+- [ ] **M2 – Lesender Server:** umgesetzt; es fehlen der Nachweis der Pipeline auf allen drei Plattformen und die Entscheidung über einen Review. Der [Server](../crates/mittagsband-mcp/README.md) beantwortet Fragen mit acht Werkzeugen und einem Handbuch. Mit Claude Code und Codex an erfundenen Daten [erprobt](MCP-Agentenanbindung.md#erprobt-am-25122026-m2). Tests belegen, dass fremde Ausgaben auf stdout das Protokoll nicht stören.
 
-- [ ] Abbildung der Kernfunktionen festlegen: Datenpflege, Import/Export, Analyse, Verteilung, Ergebnisse und Einstellungen.
-- [ ] Lokaler Start über stdio. Fachregeln, atomare Änderungen, Revisionsprüfung und Fehlercodes bleiben erhalten; auf stdout steht nur das Protokoll.
+- [ ] Abbildung der Kernfunktionen festlegen: Datenpflege, Import/Export, Verteilung und Einstellungen; Analyse und Ergebnisse sind mit M2 lesbar.
+- [ ] Fachregeln, atomare Änderungen, Revisionsprüfung und Fehlercodes bleiben beim Ändern über den Server erhalten.
 - [ ] Lange Berechnungen, Fortschritt, Abbruch, Datenverzeichnis und Dateizugriffe klären. Automatisierte Prüfungen und Nutzungsdokumentation.
 
 ## Import behält fehlende Felder

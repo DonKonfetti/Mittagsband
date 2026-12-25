@@ -7,6 +7,10 @@ license.workspace = true
 publish = false
 description = "Gemeinsamer Anwendungskern der lokalen Mittagsband-Kursplanung"
 
+[features]
+# JSON-Schemas der Abfragen für den MCP-Server. CLI und Oberfläche brauchen sie nicht.
+schema = ["dep:schemars"]
+
 [dependencies]
 anyhow.workspace = true
 serde.workspace = true
@@ -24,6 +28,7 @@ same-file.workspace = true
 highs-sys.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+schemars = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true

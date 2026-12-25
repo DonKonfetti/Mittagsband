@@ -298,18 +298,34 @@ pub struct SetOffer {
     pub remove_attribute_conditions: Vec<String>,
 }
 
-/// Short form of the conditions of an offer. Only the named ones change.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+/// Short form of the conditions of an offer. In an operation, only the named ones change.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Conditions {
-    #[serde(default, deserialize_with = "given")]
+    #[serde(
+        default,
+        deserialize_with = "given",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub max_participants: Option<i64>,
-    #[serde(default, deserialize_with = "given")]
+    #[serde(
+        default,
+        deserialize_with = "given",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub grades: Option<Vec<i64>>,
-    #[serde(default, deserialize_with = "given")]
+    #[serde(
+        default,
+        deserialize_with = "given",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub genders: Option<Vec<String>>,
     /// Required value for each attribute.
-    #[serde(default, deserialize_with = "attributes")]
+    #[serde(
+        default,
+        deserialize_with = "attributes",
+        skip_serializing_if = "Attributes::is_empty"
+    )]
     pub attributes: Attributes,
 }
 

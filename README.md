@@ -1,20 +1,21 @@
 # Mittagsband
 
-Mittagsband verteilt 300 bis 500 Schüler auf Kurse und berücksichtigt dabei Wünsche, Plätze, Teilnahmebedingungen und frühere Verteilungen. Alle Daten bleiben auf dem eigenen Rechner. Es gibt eine Desktop-Oberfläche und eine CLI für Windows/x64, Linux/x64 und macOS/ARM64; beide verwenden denselben Datenbestand.
+Mittagsband verteilt 300 bis 500 Schüler auf Kurse und berücksichtigt dabei Wünsche, Plätze, Teilnahmebedingungen und frühere Verteilungen. Alle Daten bleiben auf dem eigenen Rechner. Es gibt eine Desktop-Oberfläche und eine CLI für Windows/x64, Linux/x64 und macOS/ARM64; beide verwenden denselben Datenbestand. Ein MCP-Server lässt zusätzlich KI-Agenten wie Claude Code und Codex darin lesen.
 
 Zum Benutzen genügt eine ausführbare Datei. Die Verteilung berechnet der Solver HiGHS, der im Programm eingebaut ist. Weder Download noch Internetverbindung sind nötig.
 
-**Die Desktop-Oberfläche noch nicht für echte Schülerdaten verwenden:** Ihre [Abnahme](docs/Aufgabenpakete.md#desktop-oberfläche) steht aus.
+**Die Desktop-Oberfläche noch nicht für echte Schülerdaten verwenden:** Ihre [Abnahme](docs/Aufgabenpakete.md#desktop-oberfläche) steht aus. Über den MCP-Server gehen Daten an den Anbieter des Agenten; auch dort [nur erfundene Daten verwenden](crates/mittagsband-mcp/README.md#datenschutz), bis die Schule das geklärt hat.
 
 ## Dokumentation
 
 - [Fachliche Planung](docs/Mittagsband-Planung.md): Datenmodell, Regeln und Verteilungsziele
 - [CLI-Handbuch](docs/CLI-Schuljahre.md)
 - [Desktop-Oberfläche](crates/mittagsband-desktop/README.md) und ihre [Gestaltung](docs/Desktop-Stil.md)
+- [MCP-Server für KI-Agenten](crates/mittagsband-mcp/README.md)
 - [Datenformat](docs/Datenformat.md): JSON-Dateien und Datenbank
 - [Beispieldaten](examples/README.md) und [handgerechnete Bewertungsfälle](examples/evaluation/README.md)
 - [Aufgabenpakete](docs/Aufgabenpakete.md): Arbeitsstand und offene Punkte
-- [Steuerung durch KI-Agenten über MCP](docs/MCP-Agentenanbindung.md): Konzept; bisher nur die Operationen im Kern umgesetzt
+- [Steuerung durch KI-Agenten über MCP](docs/MCP-Agentenanbindung.md): Konzept und Umsetzungsstand
 - [Bereitstellung und Lizenzen von HiGHS](docs/Lizenzprüfung-HiGHS.md)
 
 ## Bauen und starten
@@ -33,7 +34,7 @@ target/release/mittagsband --data-dir ./planung analyze --period p1
 target/release/mittagsband --data-dir ./planung allocate --period p1
 ```
 
-Die Programme heißen `mittagsband` und `mittagsband-desktop`, unter Windows mit der Endung `.exe`. Ohne `--data-dir` verwenden beide `.mittagsband` im Benutzerverzeichnis.
+Die Programme heißen `mittagsband`, `mittagsband-desktop` und `mittagsband-mcp`, unter Windows mit der Endung `.exe`. Ohne `--data-dir` verwenden alle `.mittagsband` im Benutzerverzeichnis.
 
 ## Architektur
 
@@ -42,6 +43,7 @@ Die Programme heißen `mittagsband` und `mittagsband-desktop`, unter Windows mit
 | `crates/mittagsband-core` | Fachmodell, exakte Scores, Prüfung, Machbarkeit, Optimierung, SQLite, Dateiformate |
 | `crates/mittagsband-cli` | Befehle und Terminalausgabe |
 | `crates/mittagsband-desktop` | Oberfläche mit Tauri; eingebettete Dateien in einem WebView, ohne Webserver |
+| `crates/mittagsband-mcp` | MCP-Server über stdio: Protokoll, Beschreibungen und Handbuch für KI-Agenten |
 
 Alle fachlichen Regeln stehen im Kern. HiGHS rechnet im selben Prozess; Abbruch und Zeitlimit wirken deshalb nur zwischen zwei Rechenschritten, und ein Absturz im Solver beendet das Programm.
 
@@ -57,7 +59,7 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 python3 scripts/check-cli.py --binary target/release/mittagsband
 ```
 
-Ohne WebKitGTK bei `test` und `clippy` `--exclude mittagsband-desktop` ergänzen. Die Python-Prüfer brauchen Python 3.10 oder neuer und keine weiteren Pakete. `check-cli.py` prüft die gebaute CLI mit Import, Backup, Datenbankinhalt und Berichten. Die Fenstertests beschreibt die [README der Oberfläche](crates/mittagsband-desktop/README.md#prüfen).
+`-p mittagsband-cli` und `-p mittagsband-mcp` in getrennten Aufrufen bauen, sonst enthält auch die CLI die Schemas des Servers. Ohne WebKitGTK bei `test` und `clippy` `--exclude mittagsband-desktop` ergänzen. Die Python-Prüfer brauchen Python 3.10 oder neuer und keine weiteren Pakete. `check-cli.py` prüft die gebaute CLI mit Import, Backup, Datenbankinhalt und Berichten. Die Fenstertests beschreibt die [README der Oberfläche](crates/mittagsband-desktop/README.md#prüfen).
 
 Diese Tests verwenden temporäre Daten, rechnen auch mit dem eingebauten HiGHS und laden nichts herunter. Die [Pipeline](.github/workflows/rust.yml) führt sie und die CLI-Abnahme auf allen drei Zielplattformen aus.
 

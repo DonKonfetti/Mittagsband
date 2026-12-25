@@ -177,7 +177,7 @@ impl Service {
     }
 }
 
-fn analyze_snapshot(
+pub(super) fn analyze_snapshot(
     ctx: &Context,
     snapshot: &Snapshot,
     period: &str,

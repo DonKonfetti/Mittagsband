@@ -269,6 +269,18 @@ fn explain(cause: anyhow::Error) -> anyhow::Error {
     cause.context(Error::new(code, message))
 }
 
+/// Why a plan cannot be read, for programs that offer no rescue themselves.
+pub(super) fn explain_reading(cause: anyhow::Error) -> anyhow::Error {
+    if is_damaged(&cause) {
+        cause.context(Error::new(
+            "database_damaged",
+            "Die Planungsdatei ist beschädigt oder stammt aus einem anderen Stand von Mittagsband. In der Oberfläche lässt sich stattdessen eine Sicherung einspielen.",
+        ))
+    } else {
+        explain(cause)
+    }
+}
+
 /// Make sure the written file holds exactly `expected` before it gets its final name.
 pub(super) fn verify(ctx: &Context, file: &mut NamedTempFile, expected: &Snapshot) -> Result<()> {
     file.flush()?;

@@ -1,0 +1,2 @@
+# Das Handbuch wird einkompiliert; sein Text soll auf allen Plattformen gleich sein.
+/crates/mittagsband-mcp/guide/*.md text eol=lf

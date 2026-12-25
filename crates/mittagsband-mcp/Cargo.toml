@@ -1,0 +1,31 @@
+[package]
+name = "mittagsband-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "MCP-Server der lokalen Mittagsband-Kursplanung für KI-Agenten"
+
+[dependencies]
+mittagsband-core = { path = "../mittagsband-core", features = ["schema"] }
+rmcp = { version = "=3.17.0", default-features = false, features = ["server"] }
+tokio = { version = "1", default-features = false, features = ["rt", "time", "macros", "io-std", "fs"] }
+schemars.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[dev-dependencies]
+rusqlite.workspace = true
+tempfile.workspace = true
+
+# Startet sich selbst als gestörten Server und braucht dafür ein eigenes `main`.
+[[test]]
+name = "stdout"
+harness = false

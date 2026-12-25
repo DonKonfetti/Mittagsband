@@ -62,6 +62,13 @@ jobs:
         run: python3 scripts/rust-notices.py --check
       - name: Build standalone CLI
         run: cargo build --release --locked --offline -p mittagsband-cli
+      - name: Verify HiGHS is built with optimization and exception handling
+        if: runner.os == 'Windows'
+        run: |
+          project="$(find target/release/build -path '*highs-sys*' -name highs.vcxproj)"
+          test -f "$project"
+          grep -F '<Optimization>MaxSpeed</Optimization>' "$project"
+          grep -F '<ExceptionHandling>Sync</ExceptionHandling>' "$project"
       - name: Verify fresh CLI starts
         run: target/release/${{ matrix.executable }} help
       - name: Independent acceptance oracle regression tests

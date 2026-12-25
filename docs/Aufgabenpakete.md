@@ -11,7 +11,7 @@ Entscheidung vom 23.12.2026: Es gibt noch keine Benutzer und keine alten Dateien
 - [x] **A3 – Alten Code löschen** und die Berechnung auf das aktuelle Modell umstellen.
 - [x] **A4 – Schema 1** festlegen, ableitbare Felder streichen und Module umbenennen.
 - [x] **A5 – Doku** zusammenführen und auf Aktuelles kürzen.
-- [ ] **Native Abnahme:** Die [Pipeline](../.github/workflows/rust.yml) besteht unter Windows/x64, Linux/x64 und macOS/ARM64 einschließlich eingebautem und externem HiGHS und unabhängiger CLI-Abnahme.
+- [ ] **Native Abnahme:** Die [Pipeline](../.github/workflows/rust.yml) besteht unter Windows/x64, Linux/x64 und macOS/ARM64 einschließlich unabhängiger CLI-Abnahme.
 - [ ] **Gesamtreview:** Ein eigener Review des gesamten Datenmodells prüft Beziehungen, Löschungen in einem Schritt, Veraltung, Übernahmen, Revisionsschutz und Statuskodierung; Findings sind behoben und nachgeprüft. Erst mit ihm und der nativen Abnahme ist auch die Umstellung auf Schuljahre abgeschlossen (bisher S6).
 
 ## Desktop-Oberfläche
@@ -34,16 +34,16 @@ Nicht enthalten sind Import und Export in der Oberfläche, eine dunkle Darstellu
 - Antwortet ein Laufwerk nach einer Minute nicht, lässt sich das Fenster schließen. Ob die Sicherung noch fertig wurde, zeigt sich erst beim nächsten Blick auf die Datei.
 - Scheitert unter Linux ohne Desktop-Portal ein gestartetes `zenity`, sieht das wie „Abbrechen“ aus.
 - Beim Einspielen prüft das Programm nicht, ob die gespeicherten Historiengewichte zu den früheren Perioden der Sicherung passen. Bei veralteten Läufen weichen sie regulär ab, etwa nach dem Löschen einer Vorperiode. Bei gültigen Läufen fiele eine von Hand geänderte Sicherung nicht auf, wenn auch der Zielwert passend geändert ist oder in einer Vorperiode nur ein unerfüllter Wunsch ergänzt oder entfernt wurde. Das Programm selbst erzeugt solche Sicherungen nicht; eine erneute Verteilung rechnet richtig.
-- Zwei gleichzeitige Aufrufe von `solver install` sind nicht gegeneinander gesperrt; eine fertige gültige Installation bleibt aber erhalten.
 - Stürzt das eingebaute HiGHS ab oder reicht der Arbeitsspeicher nicht für das Modell, endet das ganze Programm. Gespeicherte Daten bleiben erhalten; die laufende Verteilung ist verloren.
 
 ## Eingebautes HiGHS
 
-Prototyp zu [Issue 11](https://github.com/DonKonfetti/Mittagsband/issues/11), beauftragt am 25.12.2026: HiGHS statisch einbinden und im selben Prozess aufrufen. Ein Abbruch per Callback und kleine Überschreitungen des Zeitlimits sind für den Benutzer in Ordnung. Bestandteile und Lizenzen nennt die [Bereitstellung von HiGHS](Lizenzprüfung-HiGHS.md).
+Vom Benutzer am 25.12.2026 beauftragt ([Issue 11](https://github.com/DonKonfetti/Mittagsband/issues/11)): HiGHS statisch einbinden, im selben Prozess aufrufen und den externen Weg nach erfolgreichem Vergleich entfernen. Ein Abbruch per Callback und kleine Überschreitungen des Zeitlimits sind für ihn in Ordnung. Bestandteile und Lizenzen nennt die [Bereitstellung von HiGHS](Lizenzprüfung-HiGHS.md).
 
-- [x] CLI und Oberfläche verteilen ohne Installation und Netz; der Installationsdialog der Oberfläche ist entfernt.
-- [ ] Native Abnahme durch die [Pipeline](../.github/workflows/rust.yml) unter Windows/x64, Linux/x64 und macOS/ARM64. Unter Windows ist dabei vor allem die statische Visual-C++-Laufzeit offen.
-- [ ] Danach entscheiden: endgültig übernehmen und `solver install`, `solver_path` samt externem Prozess entfernen, oder zum externen HiGHS zurückkehren.
+- [x] CLI und Oberfläche verteilen ohne Installation und Netz.
+- [x] Vergleich mit dem offiziellen HiGHS 1.15.1 in der Pipeline unter Windows/x64, Linux/x64 und macOS/ARM64: gleiche Zielwerte bei 300 und 500 Schülern, ähnliche oder kürzere Laufzeit. Unter Windows sorgt `.cargo/msvc.cmake` für den optimierten Build; ohne sie rechnete HiGHS etwa siebenmal so lange.
+- [x] `solver install`, `solver status`, `solver_path` und der externe Prozess sind entfernt.
+- [ ] Native Abnahme dieses Stands durch die [Pipeline](../.github/workflows/rust.yml).
 
 ## Betriebsprotokoll
 
@@ -60,7 +60,7 @@ Benutzerwunsch vom 05.12.2026: Ein Coding-Agent soll den vollständigen Funktion
 Vom Benutzer am 23.12.2026 bestätigt: echte Schülernamen, Freigabe im Agentenprogramm mit vorheriger Sicherung, zuerst Claude Code, Codex mit ChatGPT-Desktop und Claude Desktop. Am 24.12.2026 angepasst: Umsetzung nach T4; nur M5 und M6 warten auf T5, weil erst sie fertige Programme weitergeben.
 
 - [ ] Abbildung der Kernfunktionen festlegen: Datenpflege, Import/Export, Analyse, Verteilung, Ergebnisse und Einstellungen.
-- [ ] Lokaler Start über stdio. Fachregeln, atomare Änderungen, Revisionsprüfung, Fehlercodes und Zustimmung zu Solverdownloads bleiben erhalten; auf stdout steht nur das Protokoll.
+- [ ] Lokaler Start über stdio. Fachregeln, atomare Änderungen, Revisionsprüfung und Fehlercodes bleiben erhalten; auf stdout steht nur das Protokoll.
 - [ ] Lange Berechnungen, Fortschritt, Abbruch, Datenverzeichnis und Dateizugriffe klären. Automatisierte Prüfungen und Nutzungsdokumentation.
 
 ## Import behält fehlende Felder

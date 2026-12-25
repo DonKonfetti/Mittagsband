@@ -11,14 +11,11 @@ use std::{
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub time_budget_seconds: i64,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub solver_path: String,
 }
 impl Default for Config {
     fn default() -> Self {
         Self {
             time_budget_seconds: 60,
-            solver_path: String::new(),
         }
     }
 }
@@ -165,11 +162,11 @@ mod tests {
         assert_eq!(load(&d).unwrap(), Config::default());
         init(&d).unwrap();
         assert_eq!(load(&d).unwrap(), Config::default());
-        let custom = br#"{"time_budget_seconds":90,"solver_path":"highs"}"#;
+        let custom = br#"{"time_budget_seconds":90}"#;
         fs::write(d.join("config.json"), custom).unwrap();
         init(&d).unwrap();
         assert_eq!(fs::read(d.join("config.json")).unwrap(), custom);
-        assert_eq!(load(&d).unwrap().solver_path, "highs");
+        assert_eq!(load(&d).unwrap().time_budget_seconds, 90);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -192,10 +189,9 @@ mod tests {
             r#"{"time_budget_seconds":-1}"#,
             r#"{"time_budget_seconds":0.5}"#,
             "{",
-            r#"{"solver_path":true}"#,
             r#"{"strict_improt":true}"#,
             "null",
-            r#"{"solver_path":null}"#,
+            r#"{"solver_path":"highs"}"#,
             r#"{"time_budget_seconds":null}"#,
             "{} {}",
         ] {

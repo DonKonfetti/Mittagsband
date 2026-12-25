@@ -1,6 +1,6 @@
 use super::{Error, Service, invalid};
 use crate::{
-    config::{self, Config},
+    config,
     context::Context,
     domain::{AllocationRun, OBJECTIVE_POLICY},
     feasibility,
@@ -11,7 +11,7 @@ use crate::{
 };
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::{path::PathBuf, time::Duration};
+use std::time::Duration;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WishChoice {
@@ -107,17 +107,8 @@ impl Service {
         expected: &Snapshot,
         period: &str,
         seconds: i64,
-        solver_path: &str,
     ) -> Result<Snapshot> {
-        self.allocate_with_backend(
-            ctx,
-            expected,
-            period,
-            seconds,
-            &LocalBackend {
-                path: solver_path.into(),
-            },
-        )
+        self.allocate_with_backend(ctx, expected, period, seconds, &optimization::Highs)
     }
     pub fn allocate_with_backend(
         &self,
@@ -196,26 +187,6 @@ fn analyze_snapshot(
     feasibility::check(ctx, &problem)
 }
 
-/// HiGHS as part of this program, or the program at `path` unless that is empty.
-pub struct LocalBackend {
-    pub path: PathBuf,
-}
-impl optimization::Backend for LocalBackend {
-    fn solve(
-        &self,
-        ctx: &Context,
-        request: &optimization::Request,
-    ) -> Result<optimization::Solution> {
-        if self.path.as_os_str().is_empty() {
-            return optimization::EmbeddedHighs.solve(ctx, request);
-        }
-        optimization::Highs {
-            path: self.path.clone(),
-        }
-        .solve(ctx, request)
-    }
-}
-
 fn budget_duration(seconds: i64) -> Result<Duration> {
     config::budget(seconds).map_err(|cause| {
         cause.context(Error::new(
@@ -223,20 +194,4 @@ fn budget_duration(seconds: i64) -> Result<Duration> {
             "Zeitbudget muss eine gültige positive Sekundenzahl sein.",
         ))
     })
-}
-
-/// The external solver from the settings; without one, the embedded HiGHS is used.
-pub fn external_solver(cfg: &Config) -> Result<Option<PathBuf>> {
-    if cfg.solver_path.is_empty() {
-        return Ok(None);
-    }
-    let path = PathBuf::from(&cfg.solver_path);
-    if !path.is_file() {
-        let message = format!(
-            "Das in den Einstellungen gewählte HiGHS {} wurde nicht gefunden.",
-            path.display()
-        );
-        return Err(Error::new("solver_missing", &message).into());
-    }
-    Ok(Some(path))
 }

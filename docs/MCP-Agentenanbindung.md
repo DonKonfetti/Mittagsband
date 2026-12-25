@@ -89,7 +89,6 @@ Namen und Felder sind englisch, Beschreibungen und Meldungen deutsch. Die Client
 | `get_job` | Zustand abfragen, wartet auf Wunsch bis zu 25 Sekunden |
 | `cancel_job` | Abbrechen; das bisherige Ergebnis bleibt |
 | `export_file` | Sicherung, Planungsdaten, Kurs- oder Schülerlisten, auch je Stammgruppe, lokal schreiben; überschreibt nichts. Der Export der CLI schützt nur Datenbanken, Einstellungen und Protokolle. |
-| `install_solver` | HiGHS laden, nur nach Rückfrage beim Benutzer, siehe [Zustimmung](#zustimmung-und-sicherheit) |
 
 ### Operationen in `prepare_changes`
 
@@ -191,7 +190,6 @@ Listen liefern deshalb standardmäßig 50 und höchstens 200 Einträge mit `next
 | Beschädigte Planung retten | `prepare_restore`, `apply_destructive_plan`; die Sicherung wird wie in der Oberfläche eine neue Datei neben der alten |
 | Gesperrte, unzugängliche oder neuere Planung | nur Fehlermeldung, wie in der Oberfläche |
 | **`init --force`** | **bewusst nicht;** löscht alles und bleibt der CLI vorbehalten |
-| **Eigener Solverpfad** | **nicht änderbar,** denn er bestimmt, welches Programm startet. Ein in `config.json` eingetragener Pfad gilt weiter; `get_overview` zeigt ihn. |
 | Drucken | nicht möglich; `export_file` liefert Listen |
 
 ## Datenmodell beschreiben
@@ -262,7 +260,6 @@ MCP kann nicht beweisen, dass ein Mensch zugestimmt hat. Ein Parameter wie `conf
 | `initialize_planning`, `export_file`, `start_allocation`, `cancel_job` | `false` | `false` | `false` | |
 | `apply_plan` | `false` | `true` | `false` | |
 | `apply_destructive_plan`, `replace_allocation` | `false` | `true` | `false` | `anthropic/requiresUserInteraction` |
-| `install_solver` | `false` | `false` | `true` | `anthropic/requiresUserInteraction` |
 
 `apply_plan` gilt als zerstörend, weil es vorhandene Werte überschreibt. Alle drei Hinweise stehen immer ausdrücklich da, denn fehlende bedeuten bei MCP „zerstörend“ und „nach außen gerichtet“.
 
@@ -273,13 +270,11 @@ MCP kann nicht beweisen, dass ein Mensch zugestimmt hat. Ein Parameter wie `conf
 | Claude Desktop | bei der Abnahme zu prüfen |
 | Antigravity | fragt bei jedem nicht freigegebenen Werkzeug |
 
-**Restrisiko:** Wer im Agentenprogramm alle Nachfragen abschaltet, erlaubt dem Agenten auch das Löschen. Dann bleibt nur die Sicherung. Für mehr Schutz könnte der Server vor Datenverlust später selbst nachfragen, so wie beim HiGHS-Download.
-
-**HiGHS-Download:** Bleibt es beim [eingebauten HiGHS](Aufgabenpakete.md#eingebautes-highs), entfallen `install_solver` und dieser Absatz. Er gilt nur bei einer Rückkehr zum externen HiGHS. Die Projektregeln verlangen ausdrückliche Zustimmung. Der Server fragt deshalb den Benutzer selbst über eine MCP-Rückfrage (*Elicitation*), mit Version, Quelle und Speicherort. Claude Code, Codex und Antigravity unterstützen solche Rückfragen. Für lokale Server in Claude Desktop ist das nicht dokumentiert. Fehlt die Unterstützung oder lehnt der Benutzer ab, lädt der Server nichts und verweist auf `solver install` der CLI.
+**Restrisiko:** Wer im Agentenprogramm alle Nachfragen abschaltet, erlaubt dem Agenten auch das Löschen. Dann bleibt nur die Sicherung. Für mehr Schutz könnte der Server vor Datenverlust später selbst nachfragen.
 
 **Weitere Grenzen:**
 
-- Kein Werkzeug für SQL, beliebige Programme oder Netzzugriffe; einzige Ausnahme ist der zugestimmte HiGHS-Download.
+- Kein Werkzeug für SQL, beliebige Programme oder Netzzugriffe.
 - Dateien nur in `austausch` im Datenordner oder in Ordnern, die der Benutzer beim Einrichten nennt. Geprüft wird beim Öffnen, Verknüpfungen werden abgelehnt, neue Dateien entstehen atomar.
 - Namen, Merkmale und importierte Dateien können Anweisungen an den Agenten enthalten. Der Server gibt sie nur als Datenfelder aus. Das verringert die Gefahr, verhindert sie aber nicht; auch deshalb ist die Freigabe wichtig.
 - Diese Grenzen gelten für den Server. Ein Agent mit eigener Shell kann die CLI oder die Datenbankdatei direkt öffnen. Davor schützt nur die Rechteverwaltung des Agenten.
@@ -400,7 +395,7 @@ T4 und das Aufräumen auf Schema 1 sind umgesetzt. Offen sind laut [Aufgabenpake
 | **M1 – Operationen im Kern** | Pflegeregeln aus dem Desktop-Adapter in den Kern verschieben, Operationenliste mit vorläufigen Kennungen, Fehlerort, vollständige Verluste einschließlich überschriebener Felder beim Import, gemeinsame Protokollregeln | Oberfläche verwendet dieselben Funktionen, ihre Tests einschließlich der Fenstertests bestehen unverändert |
 | **M2 – Lesender Server** | `mittagsband mcp`, Lesewerkzeuge, Handbuch | Agent beantwortet Fragen zu Beispieldaten; Schemas in den drei Programmen erprobt |
 | **M3 – Ändern** | Pläne, Übernahme, automatische Sicherung, Import, Wiederherstellung, Export | Planung über zwei Schuljahre von leerem Bestand bis zu fertigen Wünschen ohne Oberfläche |
-| **M4 – Verteilen** | Jobs, Ersetzen, Abbruch; HiGHS-Download mit Rückfrage nur bei einer Rückkehr zum externen HiGHS | Verteilung mit echtem HiGHS; Abbruch und Verbindungsende hinterlassen keinen Prozess und kein Teilergebnis |
+| **M4 – Verteilen** | Jobs, Ersetzen, Abbruch | Verteilung mit echtem HiGHS; Abbruch und Verbindungsende hinterlassen keine laufende Berechnung und kein Teilergebnis |
 | **M5 – Einrichtung und Abnahme** | `mcp install`, `.mcpb`, Anleitung mit Datenschutzhinweis, dedizierter Review, native Abnahme | Einrichtung und Musterablauf mit Claude Code, Codex, ChatGPT-Desktop und Claude Desktop dokumentiert |
 | **M6 – Antigravity** | Einrichtung und Abnahme | wie M5 |
 
@@ -411,7 +406,7 @@ M2 ist allein schon nützlich und kann keine Daten verändern. Personenbezogene 
 - Unit-Tests je Operation mit Fehler- und Grenzfällen; Vergleich mit den bisherigen Desktop-Ergebnissen.
 - Protokolltests gegen den echten Prozess mit beiden MCP-Fassungen: nur gültige Nachrichten auf `stdout`, Abbruch, Verbindungsende, veraltete und doppelt verwendete Pläne, gleichzeitige Änderung durch die CLI.
 - Datenschutztest: eindeutige Testnamen anlegen und `stderr`, Betriebsprotokoll, Übersicht, Analyse und Statistik danach durchsuchen.
-- Zustimmungstest: kein Download ohne Rückfrage, auch nicht bei Clients ohne Unterstützung; kein Datenverlust über `apply_plan`; ohne Sicherung kein Datenverlust.
+- Zustimmungstest: kein Datenverlust über `apply_plan`; ohne Sicherung kein Datenverlust.
 - Aufgabensammlung für echte Agenten mit erfundenen Daten: unordentliche Wunschliste übernehmen, zwei gleichnamige Schüler, Engpass erklären, Periode löschen, eingeschleuste Anweisung im Kursnamen. Bewertet wird der gespeicherte Stand, nicht der Text.
 
 ## Quellen

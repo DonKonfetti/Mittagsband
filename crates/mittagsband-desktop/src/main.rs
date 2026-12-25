@@ -13,7 +13,7 @@ mod planning;
 mod tests;
 mod view;
 
-use app::{App, Reply, Solver, Start, StudentInput, WishOption};
+use app::{App, Reply, Start, StudentInput, WishOption};
 use mittagsband_core::{
     application::{self, Error},
     config, model,
@@ -34,7 +34,6 @@ const HELP: &str = "Mittagsband – Kursplanung am eigenen Rechner
   --data-dir ORDNER  Ordner mit der Planung (Vorgabe: .mittagsband im Benutzerverzeichnis)
   --beispiele N      mit 1 bis 1000 erfundenen Schülern starten; beim Schließen wird
                      alles gelöscht, die eigene Planung bleibt unberührt
-  --solver DATEI     dieses HiGHS-Programm statt des eingebauten verwenden
   --menueintrag      Symbol und Eintrag im Anwendungsmenü anlegen (nur Linux)
   --help             diese Hilfe anzeigen
 ";
@@ -43,7 +42,6 @@ const HELP: &str = "Mittagsband – Kursplanung am eigenen Rechner
 struct Options {
     data_dir: String,
     examples: Option<usize>,
-    solver: Option<PathBuf>,
     menu: bool,
 }
 
@@ -75,7 +73,6 @@ fn options(args: impl Iterator<Item = std::ffi::OsString>) -> anyhow::Result<Opt
                         })?,
                 )
             }
-            Some("--solver") => options.solver = Some(value()?.into()),
             Some("--menueintrag") => options.menu = true,
             _ => anyhow::bail!("Unbekannte Option {}. Siehe --help.", arg.display()),
         }
@@ -119,10 +116,6 @@ async fn load(state: State<'_, Shared>) -> Answer<Start> {
 #[tauri::command]
 async fn create(state: State<'_, Shared>) -> Answer<view::View> {
     work(state, "create", App::create).await
-}
-#[tauri::command]
-async fn solver_state(state: State<'_, Shared>) -> Answer<Solver> {
-    work(state, "solver_state", |app| Ok(app.solver_state())).await
 }
 #[tauri::command]
 async fn reload(state: State<'_, Shared>) -> Answer<view::View> {
@@ -515,7 +508,6 @@ fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>, app: Shared) -> taur
         load,
         close,
         create,
-        solver_state,
         reload,
         save_student,
         remove_student,
@@ -576,7 +568,7 @@ fn start() -> anyhow::Result<()> {
             // Ohne Fenster hilft der Hinweis auf den Ordner nicht weiter.
             Err(error) => return display.and(Err(error)),
         };
-        let app = App::own(&directory, options.solver.clone());
+        let app = App::own(&directory);
         logging::start(&app.service.directory, &app.service.db_path, false);
         Some(app)
     } else {
@@ -597,7 +589,6 @@ fn start() -> anyhow::Result<()> {
             let app = App::examples(
                 directory.path(),
                 students.unwrap_or_default(),
-                options.solver,
                 Duration::from_secs(3),
             )?;
             temporary = Some(directory);

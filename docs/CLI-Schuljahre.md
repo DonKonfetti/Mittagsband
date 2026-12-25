@@ -21,8 +21,7 @@ Globale Optionen stehen vor dem Befehl. Ohne `--data-dir` gilt `.mittagsband` im
 | `mittagsband.sqlite` | Planung; gemeinsam mit der Desktop-Oberfläche. `--db DATEI` wählt eine andere. |
 | `mittagsband-wiederhergestellt-1.sqlite` | Entsteht, wenn die Oberfläche eine beschädigte Planung durch eine Sicherung ersetzt. Beide Programme verwenden dann die Datei mit der höchsten Nummer. |
 | `mittagsband.sqlite.allocation.lock` | Leere Sperrdatei; verhindert zwei Verteilungen zugleich. |
-| `config.json` | Wird von Hand gepflegt: `time_budget_seconds` (Standard 60) und `solver_path` für ein externes HiGHS statt des eingebauten. Unbekannte Schlüssel, `null` und nichtpositive Zeitbudgets führen zum Abbruch. |
-| `solvers/` | Mit `solver install` geladenes externes HiGHS samt Lizenztexten. |
+| `config.json` | Wird von Hand gepflegt: `time_budget_seconds` (Standard 60). Unbekannte Schlüssel, `null` und nichtpositive Zeitbudgets führen zum Abbruch. |
 
 Wunschmaximum und Scores gehören zur Periode, nicht in `config.json`.
 
@@ -33,7 +32,7 @@ Wunschmaximum und Scores gehören zur Periode, nicht in `config.json`.
 mittagsband --data-dir ./planung init --force
 ```
 
-Vorher andere Programme schließen und eine Sicherung anlegen. Das geschieht in einem Schritt; Konfiguration, Solver und andere Datenbanken bleiben erhalten. Während einer Verteilung wird das Zurücksetzen abgelehnt. Auch eine beschädigte Datenbank wird geleert, soweit SQLite sie noch lesen kann; soll sie erhalten bleiben, vorher kopieren. Kann SQLite die Datei nicht lesen, endet der Befehl mit einem Fehler: Datei verschieben oder mit `--db` einen anderen Pfad wählen.
+Vorher andere Programme schließen und eine Sicherung anlegen. Das geschieht in einem Schritt; Konfiguration und andere Datenbanken bleiben erhalten. Während einer Verteilung wird das Zurücksetzen abgelehnt. Auch eine beschädigte Datenbank wird geleert, soweit SQLite sie noch lesen kann; soll sie erhalten bleiben, vorher kopieren. Kann SQLite die Datei nicht lesen, endet der Befehl mit einem Fehler: Datei verschieben oder mit `--db` einen anderen Pfad wählen.
 
 Nur der angemeldete Benutzer darf Datenbank und Begleitdateien lesen; bestehende Datenbanken erhalten diesen Schutz beim Öffnen. Für `config.json` gilt das nur unter Linux und macOS und nur, wenn das Programm sie angelegt hat; sonst gelten die Rechte der Datei oder des Ordners. Ist die Datenbank gerade belegt, wartet ein Befehl bis zu fünf Sekunden.
 
@@ -115,12 +114,6 @@ Stammgruppen lassen sich so für viele Schüler auf einmal eintragen. `grade` un
 `status` ist `optimal`, wenn alle drei Ziele bewiesen sind, sonst `feasible`; `proven_stages` nennt die bewiesenen, `timed_out` ein erreichtes Zeitlimit. `result_state: "stale"` kennzeichnet veraltete Ergebnisse; ihr Lauf beweist nichts mehr, der Status ist dann `unknown`.
 
 Mit `--json` enthält der Bericht `schema_version`, Kurs- und Schülerlisten, Kennzahlen, Zuteilungen, Periodenmittel und unter `allocation_run` den Laufnachweis. Die Schülerlisten nennen unter `home_group` die Stammgruppe im Schuljahr der Periode; ohne Stammgruppe fehlt das Feld. Scores sind exakte Zeichenketten. In `statistics` zählt `participants` die Teilnehmerliste, `students` die vorhandenen Periodenmittel und `missing_period_scores` die fehlenden. `students_without_fulfilled_wish` teilt sich auf in `students_without_valid_wishes` und `students_with_valid_wishes_but_none_fulfilled`; bei veralteten Ergebnissen sind diese beiden `null`. `partial` kennzeichnet unvollständige veraltete Bestände; dann sind auch die drei Zielwerte in `value` und die Wunschkennzahlen `null`. Fehlende Mittel sind `null`, nicht 0.
-
-## Solver
-
-HiGHS ist eingebaut; `allocate` braucht keine Installation. `solver status` nennt die eingebaute Version oder den Pfad aus `solver_path`. Fehlt die dort eingetragene Datei, meldet es das; das eingebaute HiGHS springt nicht stillschweigend ein.
-
-`solver install` ist nur für Vergleiche mit einem externen HiGHS nötig. Verwendet wird es erst, wenn der ausgegebene Pfad als `solver_path` in `config.json` steht. Der Befehl fragt im Terminal, bevor er HiGHS 1.15.1 vom Anbieter lädt; die Standardantwort ist Nein. In Skripten ist `--accept-download` nötig. Leere Antwort, Dateiende oder eine Antwort ohne Enter gelten nicht als Zustimmung. Archiv und Programm werden mit festen Prüfsummen geprüft. Schlägt der Download fehl, bleibt die bisherige Installation erhalten. Kein anderer Befehl lädt etwas herunter.
 
 ## Ausgabe
 

@@ -1,6 +1,6 @@
 //! Lokales Betriebsprotokoll: begrenzte Dateien im Datenverzeichnis und Fehlerursachen ohne
 //! personenbezogene Daten.
-use crate::{application, context, optimization, solver, store};
+use crate::{application, context, store};
 use anyhow::Result;
 use std::{
     fmt::Debug,
@@ -318,22 +318,6 @@ fn cause(error: &(dyn std::error::Error + 'static)) -> Option<String> {
     if let Some(e) = error.downcast_ref::<std::str::Utf8Error>() {
         return Some(format!("UTF-8 ab Byte {}", e.valid_up_to()));
     }
-    if let Some(e) = error.downcast_ref::<reqwest::Error>() {
-        let kind = match () {
-            () if e.is_timeout() => "Zeitlimit",
-            () if e.is_connect() => "Verbindung",
-            () if e.is_status() => "Status",
-            () => "Übertragung",
-        };
-        let status = e.status().map(|s| format!(" {}", s.as_u16()));
-        return Some(format!("Netz {kind}{}", status.unwrap_or_default()));
-    }
-    if let Some(e) = error.downcast_ref::<zip::result::ZipError>() {
-        return Some(format!("ZIP {}", variant(e)));
-    }
-    if let Some(e) = error.downcast_ref::<solver::InstallError>() {
-        return Some(format!("Installation {e:?}"));
-    }
     if let Some(e) = error.downcast_ref::<application::Error>() {
         return Some(format!("Kern {}", e.code));
     }
@@ -353,7 +337,6 @@ fn cause(error: &(dyn std::error::Error + 'static)) -> Option<String> {
     let known = [
         (error.is::<context::Cancelled>(), "Abbruch"),
         (error.is::<context::DeadlineExceeded>(), "Zeitbudget"),
-        (error.is::<optimization::CannotStart>(), "Solverstart"),
     ];
     known.iter().find(|k| k.0).map(|k| k.1.into())
 }

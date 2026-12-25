@@ -1,2 +1,0 @@
-MIT-Lizenz aus rustls-platform-verifier 0.7.1, demselben Upstream-Projekt.
-https://github.com/rustls/rustls-platform-verifier

@@ -1,12 +1,11 @@
 use super::*;
-use app::SolverState;
 use mittagsband_core::{context::Context, model::StudentStatus};
 use planning::Takeover;
 use std::time::Instant;
 
 fn app(students: usize, pause: Duration) -> (tempfile::TempDir, Shared) {
     let directory = tempfile::tempdir().unwrap();
-    let app = App::examples(directory.path(), students, None, pause).unwrap();
+    let app = App::examples(directory.path(), students, pause).unwrap();
     (directory, Arc::new(app))
 }
 fn mia(period: &str) -> StudentInput {
@@ -65,7 +64,7 @@ fn import_data(directory: &std::path::Path, data: &str) {
 fn first_start_creates_nothing_until_confirmed_and_keeps_data_afterwards() {
     let directory = tempfile::tempdir().unwrap();
     let own = directory.path().join("neu");
-    let app = App::own(&own, None);
+    let app = App::own(&own);
     let start = app.start();
     assert!(start.view.is_none() && start.error.is_none() && !start.examples);
     assert_eq!(
@@ -85,7 +84,7 @@ fn first_start_creates_nothing_until_confirmed_and_keeps_data_afterwards() {
     saved(app.save_student(student, false).unwrap());
     // Erneutes Anlegen und ein neuer Programmstart ersetzen nichts.
     assert_eq!(app.create().unwrap().students.len(), 2);
-    let view = App::own(&own, None).start().view.unwrap();
+    let view = App::own(&own).start().view.unwrap();
     assert_eq!(view.students.len(), 2);
 }
 
@@ -94,7 +93,7 @@ fn unreadable_plan_is_reported_and_left_unchanged() {
     let directory = tempfile::tempdir().unwrap();
     let file = directory.path().join("mittagsband.sqlite");
     std::fs::write(&file, "keine Datenbank").unwrap();
-    let app = App::own(directory.path(), None);
+    let app = App::own(directory.path());
     let start = app.start();
     assert!(start.view.is_none() && start.error.is_some());
     assert!(app.create().is_err());
@@ -102,16 +101,15 @@ fn unreadable_plan_is_reported_and_left_unchanged() {
 }
 
 #[test]
-fn own_plan_uses_the_embedded_solver_without_installation() {
+fn own_plan_is_allocated_optimally() {
     let directory = tempfile::tempdir().unwrap();
-    let app = App::own(directory.path(), None);
+    let app = App::own(directory.path());
     app.create().unwrap();
     import_own(directory.path());
-    assert_eq!(app.start().solver.state, SolverState::Ready);
+    app.reload().unwrap();
     let view = app.allocate("p1").unwrap();
     let result = view.periods[0].result.as_ref().unwrap();
     assert!(result.optimal && !result.timed_out && !result.stale);
-    assert!(!directory.path().join("solvers").exists());
 }
 
 #[test]
@@ -133,45 +131,17 @@ fn window_loads_only_its_own_pages() {
 }
 
 #[test]
-fn problems_with_an_external_solver_are_explained() {
+fn invalid_settings_are_explained_when_allocating() {
     let directory = tempfile::tempdir().unwrap();
-    let app = App::own(directory.path(), None);
+    let app = App::own(directory.path());
     app.create().unwrap();
     import_own(directory.path());
-    let missing = directory.path().join("fehlt");
-
-    // Ein ausdrücklich gewähltes Programm wird nie stillschweigend ersetzt.
-    let absent = App::own(directory.path(), Some(missing.clone()));
-    absent.reload().unwrap();
-    assert_eq!(absent.solver_state().state, SolverState::Missing);
-    assert_eq!(code(absent.allocate("p1").unwrap_err()), "solver_missing");
-    let config = directory.path().join("config.json");
-    let normal = std::fs::read(&config).unwrap();
-    let broken_path = serde_json::json!({"solver_path": missing}).to_string();
-    std::fs::write(&config, broken_path).unwrap();
     app.reload().unwrap();
-    let state = app.solver_state();
-    assert_eq!(state.state, SolverState::Missing);
-    let note = state.note.unwrap();
-    assert!(note.contains("Einstellungen") && note.contains("fehlt"));
-    assert_eq!(code(app.allocate("p1").unwrap_err()), "solver_missing");
-    std::fs::write(&config, normal).unwrap();
-
-    // Ein Programm, das sich nicht starten lässt.
-    let program = directory.path().join("kein-programm");
-    std::fs::write(&program, "beschädigt").unwrap();
-    let broken = App::own(directory.path(), Some(program));
-    broken.reload().unwrap();
-    assert_eq!(code(broken.allocate("p1").unwrap_err()), "solver_start");
-
-    // Verschwindet das Programm erst beim Verteilen, ist die Ursache ebenfalls erkennbar.
-    let gone = mittagsband_core::application::LocalBackend { path: missing };
-    let snapshot = broken.current().unwrap();
-    let error = broken
-        .service
-        .allocate_with_backend(&Context::background(), &snapshot, "p1", 5, &gone)
-        .unwrap_err();
-    assert_eq!(code(error), "solver_start");
+    let config = directory.path().join("config.json");
+    std::fs::write(&config, r#"{"time_budget_seconds":0}"#).unwrap();
+    let error = mittagsband_core::application::describe(&app.allocate("p1").unwrap_err());
+    assert_eq!(error.code, "invalid");
+    assert!(error.message.contains("config.json"));
     assert!(app.reload().unwrap().periods[0].result.is_none());
 }
 
@@ -186,8 +156,8 @@ fn wait_until(problem: &str, ready: impl Fn() -> bool) {
 /// Erfundener Bestand als eigene Planung, damit das eingebaute HiGHS rechnet.
 fn own_examples(students: usize) -> (tempfile::TempDir, Shared) {
     let directory = tempfile::tempdir().unwrap();
-    drop(App::examples(directory.path(), students, None, Duration::ZERO).unwrap());
-    let app = App::own(directory.path(), None);
+    drop(App::examples(directory.path(), students, Duration::ZERO).unwrap());
+    let app = App::own(directory.path());
     app.reload().unwrap();
     (directory, Arc::new(app))
 }
@@ -234,7 +204,7 @@ fn eingebautes_highs_verteilt_und_bricht_ab() {
 #[test]
 fn variants_and_other_attributes_stay_visible_and_untouched() {
     let directory = tempfile::tempdir().unwrap();
-    let app = App::own(directory.path(), None);
+    let app = App::own(directory.path());
     app.create().unwrap();
     import_own(directory.path());
     let view = app.reload().unwrap();
@@ -258,7 +228,7 @@ fn variants_and_other_attributes_stay_visible_and_untouched() {
 #[test]
 fn only_yes_no_values_are_changed_and_a_required_no_is_stored() {
     let directory = tempfile::tempdir().unwrap();
-    let app = App::own(directory.path(), None);
+    let app = App::own(directory.path());
     app.create().unwrap();
     import_own(directory.path());
     app.reload().unwrap();
@@ -301,7 +271,7 @@ fn a_new_home_group_alone_does_not_store_a_required_no() {
     };
     let own = || {
         let directory = tempfile::tempdir().unwrap();
-        let app = App::own(directory.path(), None);
+        let app = App::own(directory.path());
         app.create().unwrap();
         import_own(directory.path());
         app.reload().unwrap();
@@ -392,7 +362,7 @@ fn confirm(reply: Reply) -> app::Losses {
 }
 fn empty() -> (tempfile::TempDir, App) {
     let directory = tempfile::tempdir().unwrap();
-    let app = App::own(directory.path(), None);
+    let app = App::own(directory.path());
     app.create().unwrap();
     (directory, app)
 }
@@ -1070,7 +1040,6 @@ fn commands_answer_over_the_webview_bridge() {
     let invoke = bridge(app);
     let loaded = invoke("load", serde_json::json!({})).unwrap();
     assert_eq!(loaded["examples"], true);
-    assert_eq!(loaded["solver"]["state"], "test");
     assert_eq!(loaded["view"]["periods"].as_array().unwrap().len(), 3);
     let error = invoke("allocate", serde_json::json!({"period": "fehlt"})).unwrap_err();
     assert_eq!(error["code"], "not_found");
@@ -1102,7 +1071,7 @@ fn log_explains_failures_without_personal_data() {
     }
     let root = tempfile::tempdir().unwrap();
     let own = root.path().join("Zyxine");
-    let app = Arc::new(App::own(&own, None));
+    let app = Arc::new(App::own(&own));
     config::init(&own).unwrap();
     logging::start(&own, &app.service.db_path, false);
     let invoke = bridge(app.clone());
@@ -1181,14 +1150,13 @@ fn command_line_is_checked() {
     assert_eq!(parse(&["--data-dir", "x"]).unwrap().unwrap().data_dir, "x");
     assert!(parse(&["--data-dir", ""]).is_err());
     assert!(parse(&["--menueintrag"]).unwrap().unwrap().menu);
-    assert!(parse(&["--solver"]).is_err());
     assert!(parse(&["--unbekannt"]).is_err());
 }
 
 #[test]
 fn a_backup_brings_back_the_saved_plan_and_keeps_the_replaced_one() {
     let directory = tempfile::tempdir().unwrap();
-    let app = App::own(directory.path(), None);
+    let app = App::own(directory.path());
     app.create().unwrap();
     import_own(directory.path());
     app.reload().unwrap();
@@ -1248,7 +1216,7 @@ fn a_backup_brings_back_the_saved_plan_and_keeps_the_replaced_one() {
 
     // Schon ein leeres Schuljahr ist eine Planung, die ersetzt würde.
     let fresh = tempfile::tempdir().unwrap();
-    let other = App::own(fresh.path(), None);
+    let other = App::own(fresh.path());
     other.create().unwrap();
     let replaces = |app: &App| app.read_backup(&file).unwrap().replaces;
     assert_eq!(replaces(&other), crate::backup::Replaces::Nothing);
@@ -1264,7 +1232,7 @@ fn a_backup_brings_back_the_saved_plan_and_keeps_the_replaced_one() {
 #[test]
 fn changes_after_the_preview_stop_the_restore() {
     let directory = tempfile::tempdir().unwrap();
-    let app = App::own(directory.path(), None);
+    let app = App::own(directory.path());
     app.create().unwrap();
     let file = directory.path().join("leer.json");
     app.save_backup(&file).unwrap();
@@ -1281,7 +1249,7 @@ fn changes_after_the_preview_stop_the_restore() {
 #[test]
 fn an_unreadable_plan_is_not_mistaken_for_the_one_loaded_before() {
     let directory = tempfile::tempdir().unwrap();
-    let app = App::own(directory.path(), None);
+    let app = App::own(directory.path());
     app.create().unwrap();
     import_own(directory.path());
     assert!(app.start().view.is_some());
@@ -1305,7 +1273,7 @@ fn an_unreadable_plan_is_not_mistaken_for_the_one_loaded_before() {
 #[test]
 fn a_backup_is_only_offered_for_damaged_plans() {
     let directory = tempfile::tempdir().unwrap();
-    let app = App::own(directory.path(), None);
+    let app = App::own(directory.path());
     assert!(!app.start().damaged);
     // Vorhanden, aber nicht zu öffnen: Das kann auch an Rechten oder am Laufwerk liegen.
     std::fs::create_dir(&app.service.db_path).unwrap();
@@ -1320,7 +1288,7 @@ fn a_backup_is_only_offered_for_damaged_plans() {
 #[test]
 fn closing_waits_for_a_running_backup() {
     let directory = tempfile::tempdir().unwrap();
-    let app = App::own(directory.path(), None);
+    let app = App::own(directory.path());
     let done = std::sync::atomic::AtomicBool::new(false);
     std::thread::scope(|scope| {
         let writing = app.writing.lock().unwrap();
@@ -1356,7 +1324,7 @@ fn a_running_backup_keeps_the_window_open_but_not_forever() {
 #[test]
 fn backups_open_a_new_computer() {
     let source = tempfile::tempdir().unwrap();
-    let app = App::own(source.path(), None);
+    let app = App::own(source.path());
     app.create().unwrap();
     import_own(source.path());
     app.reload().unwrap();
@@ -1365,7 +1333,7 @@ fn backups_open_a_new_computer() {
     let expected = app.snapshot_input();
 
     let target = tempfile::tempdir().unwrap();
-    let app = App::own(&target.path().join("neu"), None);
+    let app = App::own(&target.path().join("neu"));
     let preview = app.read_backup(&file).unwrap();
     assert!(preview.current.is_none());
     assert_eq!(preview.replaces, crate::backup::Replaces::Nothing);
@@ -1378,7 +1346,7 @@ fn backups_open_a_new_computer() {
 #[test]
 fn examples_have_no_backups() {
     let directory = tempfile::tempdir().unwrap();
-    let app = App::examples(directory.path(), 5, None, Duration::ZERO).unwrap();
+    let app = App::examples(directory.path(), 5, Duration::ZERO).unwrap();
     let file = directory.path().join("x.json");
     assert_eq!(code(app.save_backup(&file).unwrap_err()), "invalid");
     assert_eq!(code(app.read_backup(&file).unwrap_err()), "invalid");

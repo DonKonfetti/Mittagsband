@@ -39,11 +39,11 @@ Die Programme heißen `mittagsband` und `mittagsband-desktop`, unter Windows mit
 
 | Crate | Aufgabe |
 | --- | --- |
-| `crates/mittagsband-core` | Fachmodell, exakte Scores, Prüfung, Machbarkeit, Optimierung, SQLite, Dateiformate, Solververwaltung |
+| `crates/mittagsband-core` | Fachmodell, exakte Scores, Prüfung, Machbarkeit, Optimierung, SQLite, Dateiformate |
 | `crates/mittagsband-cli` | Befehle und Terminalausgabe |
 | `crates/mittagsband-desktop` | Oberfläche mit Tauri; eingebettete Dateien in einem WebView, ohne Webserver |
 
-Alle fachlichen Regeln stehen im Kern. HiGHS rechnet im selben Prozess; Abbruch und Zeitlimit wirken deshalb nur zwischen zwei Rechenschritten, und ein Absturz im Solver beendet das Programm. Trägt `config.json` einen `solver_path` ein, startet Mittagsband stattdessen dieses externe HiGHS als eigenen Prozess.
+Alle fachlichen Regeln stehen im Kern. HiGHS rechnet im selben Prozess; Abbruch und Zeitlimit wirken deshalb nur zwischen zwei Rechenschritten, und ein Absturz im Solver beendet das Programm.
 
 ## Tests
 
@@ -59,14 +59,7 @@ python3 scripts/check-cli.py --binary target/release/mittagsband
 
 Ohne WebKitGTK bei `test` und `clippy` `--exclude mittagsband-desktop` ergänzen. Die Python-Prüfer brauchen Python 3.10 oder neuer und keine weiteren Pakete. `check-cli.py` prüft die gebaute CLI mit Import, Backup, Datenbankinhalt und Berichten. Die Fenstertests beschreibt die [README der Oberfläche](crates/mittagsband-desktop/README.md#prüfen).
 
-Diese Tests verwenden temporäre Daten, rechnen auch mit dem eingebauten HiGHS und laden nichts herunter. Prüfungen mit einem externen HiGHS sind `ignored` und brauchen einen bereitgestellten Solver:
-
-```sh
-MITTAGSBAND_HIGHS_TEST_PATH=/absoluter/pfad/highs \
-  cargo test --workspace --exclude mittagsband-desktop --locked -- --ignored
-```
-
-Die [Pipeline](.github/workflows/rust.yml) prüft und baut auf allen drei Zielplattformen. Die CLI-Abnahme läuft dort zweimal: mit dem eingebauten HiGHS und zum Vergleich mit dem offiziellen externen Programm. Dieses lädt die Pipeline selbst herunter; die Zustimmung ist im Workflow hinterlegt. Vor dem Download prüft sie, dass die Installation ohne Zustimmung scheitert, danach die Wiederverwendung ohne Netz.
+Diese Tests verwenden temporäre Daten, rechnen auch mit dem eingebauten HiGHS und laden nichts herunter. Die [Pipeline](.github/workflows/rust.yml) führt sie und die CLI-Abnahme auf allen drei Zielplattformen aus.
 
 ### Unabhängige CLI-Abnahme
 
@@ -75,7 +68,7 @@ python3 scripts/acceptance.py --binary target/release/mittagsband \
   --work-dir /tmp/mittagsband-abnahme-neu --output /tmp/mittagsband-abnahme.json
 ```
 
-Das Arbeitsverzeichnis darf noch nicht bestehen. Mit `--solver-path /absoluter/pfad/highs` rechnet statt des eingebauten ein externes HiGHS. Der Prüfer verteilt 300 und 500 erfundene Schüler in je zwei Perioden und rechnet Zulässigkeit, Scores, Historie, Zielwerte und Listen aus den Rohdaten nach. Er prüft auch abgebrochene und fehlgeschlagene Läufe, Backups und veraltete Ergebnisse sowie die neun Bewertungsfälle. Gleichwertige optimale Verteilungen gelten als richtig.
+Das Arbeitsverzeichnis darf noch nicht bestehen. Der Prüfer verteilt 300 und 500 erfundene Schüler in je zwei Perioden und rechnet Zulässigkeit, Scores, Historie, Zielwerte und Listen aus den Rohdaten nach. Er prüft auch abgebrochene und fehlgeschlagene Läufe, Backups und veraltete Ergebnisse sowie die neun Bewertungsfälle. Gleichwertige optimale Verteilungen gelten als richtig.
 
 Grenzen: Bei den großen Fällen prüft er den Optimalitätsnachweis des Solvers auf Widersprüche, beweist das Optimum aber nicht selbst. Gemessene Laufzeiten sind Einzelwerte. Unter Windows braucht der Abbruchtest eine gemeinsame Konsole; fehlt sie, beendet er den Prozess und vermerkt das im Bericht.
 

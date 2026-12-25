@@ -1,5 +1,5 @@
 //! Public errors with stable codes.
-use crate::{feasibility, optimization, solver, store};
+use crate::{feasibility, store};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
@@ -55,27 +55,6 @@ pub fn describe(err: &anyhow::Error) -> Error {
     if err.is::<crate::context::DeadlineExceeded>() {
         return Error::new("time_limit", "Das Zeitbudget ist abgelaufen.");
     }
-    if err.is::<solver::ConsentRequired>() {
-        return Error::new(
-            "consent_required",
-            "Für diesen Download ist eine ausdrückliche Zustimmung erforderlich.",
-        );
-    }
-    if let Some(error) = err.downcast_ref::<solver::InstallError>() {
-        let code = match error {
-            solver::InstallError::Download => "solver_download",
-            solver::InstallError::Checksum => "solver_checksum",
-            solver::InstallError::Damaged => "solver_damaged",
-            solver::InstallError::Storage => "solver_storage",
-        };
-        return Error::new(code, &error.to_string());
-    }
-    if err.is::<optimization::CannotStart>() {
-        return Error::new(
-            "solver_start",
-            "HiGHS lässt sich auf diesem Rechner nicht starten. Möglicherweise blockieren der Virenschutz oder die Rechnerverwaltung das Programm.",
-        );
-    }
     Error::new("internal", "Der Vorgang konnte nicht abgeschlossen werden.")
 }
 
@@ -96,7 +75,6 @@ mod tests {
             ),
             (crate::context::Cancelled.into(), "canceled"),
             (crate::context::DeadlineExceeded.into(), "time_limit"),
-            (solver::ConsentRequired.into(), "consent_required"),
             (
                 store::ChangeError {
                     code: "referenced".into(),

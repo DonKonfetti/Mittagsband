@@ -75,8 +75,6 @@ fn invalid_commands_never_create_data() {
         vec!["init", "--force", "extra"],
         vec!["init", "--unknown"],
         vec!["solver"],
-        vec!["solver", "unknown"],
-        vec!["solver", "install", "extra"],
         vec!["import", "data.json"],
         vec!["export", "--output", "-"],
         vec!["results"],
@@ -129,101 +127,27 @@ fn consent_needs_complete_affirmative_answer() {
         ("yes", false),
         ("vielleicht\n", false),
     ] {
-        let mut out = vec![];
-        assert_eq!(
-            confirm_download(
-                &Context::background(),
-                &mut Cursor::new(answer),
-                &mut out,
-                Path::new("unused")
-            )
-            .unwrap(),
-            want
-        );
-        assert!(String::from_utf8(out).unwrap().contains("[j/N]"));
-    }
-}
-#[test]
-fn denied_solver_download_does_not_create_files() {
-    for (answer, interactive) in [
-        ("", false),
-        ("\n", true),
-        ("nein\n", true),
-        ("j", true),
-        ("yes", true),
-        ("", true),
-    ] {
-        let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().join("not initialized");
-        let args = vec![
-            "--data-dir".into(),
-            dir.to_string_lossy().into_owned(),
-            "solver".into(),
-            "install".into(),
-        ];
-        let mut out = vec![];
-        let err = run_presented(
+        let mut question = vec![];
+        let confirmed = cli::confirm(
             &Context::background(),
-            &args,
+            &Flags::default(),
             &mut Cursor::new(answer),
-            &mut out,
-            &mut vec![],
-            interactive,
-            None,
-        )
-        .unwrap_err();
-        assert!(err.is::<solver::ConsentRequired>(), "{err:#}");
-        assert_eq!(
-            String::from_utf8(out).unwrap().contains("[j/N]"),
-            interactive
+            &mut question,
+            true,
         );
-        assert!(!dir.exists());
+        assert_eq!(confirmed.is_ok(), want, "{answer:?}");
+        assert!(String::from_utf8(question).unwrap().contains("[j/N]"));
     }
 }
 #[test]
-fn configured_solver_status_is_plain_and_has_no_cache() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("fake highs");
-    fs::write(&path, b"not executed").unwrap();
-    fs::write(
-        dir.path().join("config.json"),
-        serde_json::to_vec(&serde_json::json!({"solver_path":path})).unwrap(),
-    )
-    .unwrap();
-    let (result, out, err) = invoke(dir.path(), &["solver", "status"]);
-    result.unwrap();
-    assert_eq!(out.trim(), path.to_str().unwrap());
-    assert!(err.is_empty());
-    assert!(!dir.path().join("solvers").exists());
-}
-#[test]
-fn embedded_solver_allocates_without_installation() {
+fn allocation_report_is_plain_json() {
     let dir = tempfile::tempdir().unwrap();
     init_fixture(dir.path());
-    let (result, out, _) = invoke(dir.path(), &["solver", "status"]);
-    result.unwrap();
-    assert!(out.contains("eingebaut"), "{out}");
     let (result, out, _) = invoke(dir.path(), &["allocate", "--period", "p1", "--json"]);
     result.unwrap();
     // Nothing but the report may reach stdout.
     let report: Value = serde_json::from_str(&out).unwrap();
     assert_eq!(report["status"], "optimal");
-    assert!(!dir.path().join("solvers").exists());
-}
-#[test]
-fn missing_external_solver_is_named() {
-    let dir = tempfile::tempdir().unwrap();
-    init_fixture(dir.path());
-    let missing = dir.path().join("fehlt");
-    let config = serde_json::json!({"solver_path": missing}).to_string();
-    std::fs::write(dir.path().join("config.json"), config).unwrap();
-    for args in [
-        &["solver", "status"][..],
-        &["allocate", "--period", "p1"][..],
-    ] {
-        let error = format!("{:#}", invoke(dir.path(), args).0.unwrap_err());
-        assert!(error.contains(missing.to_str().unwrap()), "{error}");
-    }
 }
 #[test]
 fn init_import_export_roundtrip_and_force_reset() {
@@ -268,7 +192,7 @@ fn init_import_export_roundtrip_and_force_reset() {
     assert!(dir.path().join("config.json").exists());
 }
 #[test]
-fn analyze_json_does_not_save_or_download() {
+fn analyze_json_does_not_save() {
     let dir = tempfile::tempdir().unwrap();
     init_fixture(dir.path());
     let before = invoke(dir.path(), &["export", "--output", "-"]).1;
@@ -278,7 +202,6 @@ fn analyze_json_does_not_save_or_download() {
     assert_eq!(report["feasible"], true);
     assert!(err.is_empty());
     assert_eq!(invoke(dir.path(), &["export", "--output", "-"]).1, before);
-    assert!(!dir.path().join("solvers").exists());
     assert!(
         invoke(
             dir.path(),
@@ -429,24 +352,12 @@ impl BufRead for FailedReader {
 }
 #[test]
 fn stream_errors_are_not_lost() {
-    assert!(
-        confirm_download(
-            &Context::background(),
-            &mut FailedReader,
-            &mut vec![],
-            Path::new("unused")
-        )
-        .is_err()
-    );
-    assert!(
-        confirm_download(
-            &Context::background(),
-            &mut Cursor::new("ja\n"),
-            &mut FailedWriter,
-            Path::new("unused")
-        )
-        .is_err()
-    );
+    let confirm = |ctx: &Context, input: &mut dyn BufRead, question: &mut dyn Write| {
+        cli::confirm(ctx, &Flags::default(), input, question, true)
+    };
+    let ctx = Context::background();
+    assert!(confirm(&ctx, &mut FailedReader, &mut vec![]).is_err());
+    assert!(confirm(&ctx, &mut Cursor::new("ja\n"), &mut FailedWriter).is_err());
     for command in ["help", "licenses"] {
         assert!(
             run_presented(
@@ -462,15 +373,7 @@ fn stream_errors_are_not_lost() {
         );
     }
     let ctx = Context::background().with_timeout(Duration::ZERO);
-    assert!(
-        confirm_download(
-            &ctx,
-            &mut Cursor::new("ja\n"),
-            &mut vec![],
-            Path::new("unused")
-        )
-        .is_err()
-    );
+    assert!(confirm(&ctx, &mut Cursor::new("ja\n"), &mut vec![]).is_err());
 }
 #[test]
 fn result_text_json_and_output_failures() {

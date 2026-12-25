@@ -128,7 +128,7 @@ def check_workflow(r, root):
 def check(binary):
     with tempfile.TemporaryDirectory(prefix="mittagsband-cli-") as temporary:
         root = Path(temporary)
-        r = Runner(binary, root / "missing-solver", root)
+        r = Runner(binary, root)
         check_workflow(r, root)
         inputs = [ROOT / "examples/two-periods.json", *sorted((ROOT / "examples/evaluation").glob("[0-9]*.json"))]
         for n in (300, 500):
@@ -178,7 +178,6 @@ def check(binary):
                     require(x.returncode == y.returncode and bool(x.stdout) == bool(y.stdout), "report status roundtrip")
                     if x.stdout:
                         require(document(x.stdout) == document(y.stdout), "report roundtrip")
-            require(not (a / "solvers").exists() and not (b / "solvers").exists(), "unexpected solver cache")
         for bottleneck in (False, True):
             directory = root / f"negative-{bottleneck}"
             r.init(directory)
@@ -190,7 +189,7 @@ def check(binary):
             p = r.command(directory, "allocate", "--period", "p", success=False)
             require("unmöglich" in p.stderr, "solver invoked despite proven bottleneck")
             r.unchanged(directory, before)
-        print(f"{len(inputs)} synthetic inputs: exact JSON/SQLite/report roundtrips; planning workflow and negative formats; two infeasibility cases; no solver download")
+        print(f"{len(inputs)} synthetic inputs: exact JSON/SQLite/report roundtrips; planning workflow and negative formats; two infeasibility cases")
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@ Diese Regeln gelten für das gesamte Repository. Explizite Benutzeranweisungen h
 
 ## Projekt und maßgebliche Dokumente
 
-Mittagsband ist eine lokale Kursplanung in Rust mit SQLite und dem Solver HiGHS, der als Prototyp zu Issue 11 statisch eingebunden ist. CLI und Desktop-Oberfläche verwenden denselben Anwendungskern. Die Desktop-Oberfläche verwendet Tauri. Zielplattformen sind Windows/x64, Linux/x64 und macOS/ARM64. Ein externes HiGHS ist über `solver_path` möglich; Downloads benötigen ausdrücklich erteilte Zustimmung.
+Mittagsband ist eine lokale Kursplanung in Rust mit SQLite und dem statisch eingebundenen Solver HiGHS. CLI und Desktop-Oberfläche verwenden denselben Anwendungskern. Die Desktop-Oberfläche verwendet Tauri. Zielplattformen sind Windows/x64, Linux/x64 und macOS/ARM64. Mittagsband greift nicht auf das Netz zu und startet keinen externen Solver.
 
 - [README.md](README.md): Einstieg, Architektur und Prüfkommandos.
 - [Mittagsband-Planung.md](docs/Mittagsband-Planung.md): Datenmodell, fachliche Regeln und bestätigte Entscheidungen.
@@ -62,13 +62,13 @@ Fachlogik im gemeinsamen Kern halten. Dateidialoge und Darstellung gehören in d
 - Es gibt nur Schema 1. Bis auf Weiteres darf es ohne neue Version und ohne Migration geändert werden; Datenbanken eines früheren Standes müssen dann unverändert abgewiesen werden. Stabile fachliche Fehlercodes erhalten.
 - Maschinenlesbare CLI-Ausgaben frei von Farben, Animationen und Zusatztext halten; Warnungen und Fortschritt gehören auf stderr.
 - Das Betriebsprotokoll enthält keine personenbezogenen Daten: nur feste Texte, Zahlen und Fehlercodes, nie Meldungstexte, Eingaben oder Pfade.
-- Solverdownloads erfordern ausdrückliche Zustimmung. Kein Download bei Analyse, Verteilung oder regulären lokalen Tests. Prüfsummenprüfung und Offline-Wiederverwendung erhalten.
+- Keine Netzzugriffe und keine Downloads im Programm oder in Tests.
 
 ## Tests und Prüfungen
 
 Verhaltensänderungen erhalten Unit-Tests sowie relevante Fehler-/Grenzfälle; Fehlerkorrekturen Regressionstests. SQLite, Transaktionen und Komponentenzusammenspiel zusätzlich mit Integrationstests absichern. Cargo führt Unit- und Integrationstests standardmäßig gemeinsam aus. Reine Dokumentationsänderungen benötigen keine neuen Tests.
 
-Tests und GUI-Prüfungen verwenden synthetische Daten und temporäre Dateien/Datenbanken. Reguläre Solvertests verwenden das eingebaute HiGHS sowie synthetische Archive, Prozesse und Testtransporte. Prüfungen mit einem externen HiGHS sind ausdrücklich `ignored` und benötigen `MITTAGSBAND_HIGHS_TEST_PATH` mit einem bereitgestellten lokalen Solver.
+Tests und GUI-Prüfungen verwenden synthetische Daten und temporäre Dateien/Datenbanken. Solvertests verwenden das eingebaute HiGHS.
 
 Zunächst gezielt betroffene Bereiche prüfen; vor Abschluss einer Implementierungsänderung:
 
@@ -82,7 +82,7 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 python3 scripts/check-cli.py --binary target/release/mittagsband
 ```
 
-Unter Windows `target/release/mittagsband.exe` verwenden. `--workspace` schließt die Desktop-Oberfläche ein; dafür benötigt Linux die Entwicklungspakete von WebKitGTK 4.1. Fehlen sie, `cargo test` und `cargo clippy` mit `--exclude mittagsband-desktop` ausführen und die Einschränkung nennen. Alle Builds brauchen für HiGHS einen C++-Compiler, CMake und libclang. `scripts/acceptance.py` prüft das eingebaute HiGHS gemäß README. Zusätzliche Prüfungen mit externem Solver nur, wenn er ausdrücklich bereitgestellt ist: `cargo test --workspace --exclude mittagsband-desktop --locked -- --ignored` und `scripts/acceptance.py --solver-path`. Änderungen an der Oberfläche zusätzlich mit den [Fenstertests](crates/mittagsband-desktop/README.md#prüfen) prüfen; Linux benötigt eine grafische Sitzung oder Xvfb.
+Unter Windows `target/release/mittagsband.exe` verwenden. `--workspace` schließt die Desktop-Oberfläche ein; dafür benötigt Linux die Entwicklungspakete von WebKitGTK 4.1. Fehlen sie, `cargo test` und `cargo clippy` mit `--exclude mittagsband-desktop` ausführen und die Einschränkung nennen. Alle Builds brauchen für HiGHS einen C++-Compiler, CMake und libclang. Änderungen an Solver oder Optimierung zusätzlich mit `scripts/acceptance.py` gemäß README prüfen. Änderungen an der Oberfläche zusätzlich mit den [Fenstertests](crates/mittagsband-desktop/README.md#prüfen) prüfen; Linux benötigt eine grafische Sitzung oder Xvfb.
 
 Aufgabenpakete erst abschließen, wenn Teilaufgaben und Abnahmekriterien erfüllt sind. Vorgeschriebene dedizierte Reviews durchführen, Findings beheben und native CI-Ergebnisse für alle Zielplattformen nachvollziehbar dokumentieren. Ein lokaler Cross-Build ersetzt keine native Abnahme. Commit/Push nur im Rahmen des Auftrags; diese Datei allein ist kein Auftrag zur Veröffentlichung.
 

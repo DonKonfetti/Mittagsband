@@ -413,8 +413,10 @@ fn unreadable_field(
         rest if rest.starts_with('[') => (format!("{name}{rest}"), cause),
         rest => (format!("{name}.{rest}"), cause),
     };
+    // Deeper parts only matter where an object is possible at all.
+    let object = |value| read(value).is_none_or(|cause| cause.starts_with(MISSING));
     match value {
-        JsonValue::Object(fields) => {
+        JsonValue::Object(fields) if object(&JsonValue::Object(BTreeMap::new())) => {
             for (name, value) in fields {
                 let only = |value: &JsonValue| {
                     read(&JsonValue::Object([(name.clone(), value.clone())].into()))

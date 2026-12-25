@@ -125,8 +125,9 @@ pub(super) fn apply(
                 if let Problem::Here(problem) = problem {
                     errors.push(problem.located(index));
                 }
-                let reference = operation.reference();
-                failed.extend(reference.map(|(kind, id)| (id.to_owned(), kind)));
+                if let Some((kind, id)) = operation.reference() {
+                    failed.entry(id.to_owned()).or_insert(kind);
+                }
             }
         }
     }
@@ -203,25 +204,34 @@ impl Step<'_> {
     fn id(&self, kind: Kind, id: &str) -> Outcome<String> {
         match (self.state.created.get(id), self.failed.get(id)) {
             (Some((known, id)), _) if *known == kind => Ok(id.clone()),
-            (None, Some(known)) if *known == kind => Err(Problem::Dependent),
+            // Imported records can have such an ID as well. Then it was refused only as `ref`.
+            (None, Some(known)) if *known == kind && !self.stored(kind, id) => {
+                Err(Problem::Dependent)
+            }
             _ => Ok(id.into()),
         }
     }
 
-    fn check_reference(&self, reference: &str) -> Outcome<()> {
+    fn stored(&self, kind: Kind, id: &str) -> bool {
         let input = &self.state.input;
+        match kind {
+            Kind::Student => input.students.iter().any(|s| s.id == id),
+            Kind::Period => input.periods.iter().any(|p| p.id == id),
+            Kind::Course => input.courses.iter().any(|c| c.id == id),
+            Kind::Offer => input.offers.iter().any(|o| o.id == id),
+        }
+    }
+
+    fn check_reference(&self, reference: &str) -> Outcome<()> {
         let name = reference.strip_prefix(PROVISIONAL);
         if name.is_none_or(|name| !id_valid(name)) {
             let message = format!("Eine vorläufige Kennung muss wie „{PROVISIONAL}name“ aussehen.");
             return Err(invalid(&message).at("ref").into());
         }
-        let mut stored = (input.students.iter().map(|s| &s.id))
-            .chain(input.periods.iter().map(|p| &p.id))
-            .chain(input.courses.iter().map(|c| &c.id))
-            .chain(input.offers.iter().map(|o| &o.id));
+        let kinds = [Kind::Student, Kind::Period, Kind::Course, Kind::Offer];
         if self.failed.contains_key(reference)
             || self.state.created.contains_key(reference)
-            || stored.any(|id| id == reference)
+            || kinds.iter().any(|kind| self.stored(*kind, reference))
         {
             return Err(invalid("Diese Kennung ist schon vergeben.")
                 .at("ref")
@@ -826,9 +836,17 @@ impl Step<'_> {
         let key = (student.clone(), day.clone());
         let previous = self.state.lists.get(&key);
         let mut replaced = previous.map_or(HashSet::new(), |list| list.replaced.clone());
-        for wish in input.wishes.iter().filter(|w| here(w)) {
+        let current: Vec<_> = input.wishes.iter().filter(|w| here(w)).collect();
+        let moved_up = closed_gaps(&rules, &self.expected.input, &current);
+        let usable = match &moved_up {
+            Some(wishes) => wishes.iter().collect(),
+            None => current.clone(),
+        };
+        let usable = usable.into_iter().filter(|w| rules.reason(w).is_empty());
+        let usable: HashSet<_> = usable.map(|w| &w.offer_id).collect();
+        for wish in current {
             // A wish that an earlier operation made unusable is lost in any case.
-            if rules.reason(wish).is_empty() {
+            if usable.contains(&wish.offer_id) {
                 replaced.insert(wish.offer_id.clone());
             } else {
                 replaced.remove(&wish.offer_id);
@@ -862,9 +880,32 @@ impl State {
         blocks.map(str::to_owned).collect()
     }
 
+    /// Fewer wishes per day must not cost a wish that moves up because others are gone.
+    fn close_gaps(&mut self, expected: &Dataset) {
+        let rules = WishRules::new(&self.input);
+        let mut lists = BTreeMap::<_, Vec<_>>::new();
+        for wish in &self.input.wishes {
+            let list = (wish.student_id.as_str(), wish.day_id.as_str());
+            lists.entry(list).or_default().push(wish);
+        }
+        let mut changed = HashMap::new();
+        for ((student, day), wishes) in lists {
+            if let Some(wishes) = closed_gaps(&rules, expected, &wishes) {
+                changed.insert((student.to_owned(), day.to_owned()), wishes);
+            }
+        }
+        if changed.is_empty() {
+            return;
+        }
+        (self.input.wishes)
+            .retain(|w| !changed.contains_key(&(w.student_id.clone(), w.day_id.clone())));
+        self.input.wishes.extend(changed.into_values().flatten());
+    }
+
     /// Delete what the operations left without any purpose. Doing so only now means that their
     /// order does not matter. What was unused before stays.
     fn finish(mut self, expected: &Snapshot) -> Applied {
+        self.close_gaps(&expected.input);
         if !self.withdrawn_students.is_empty() {
             let referenced = self.referenced_students(expected);
             let gone = |id: &str| self.withdrawn_students.contains(id) && !referenced.contains(id);
@@ -895,6 +936,32 @@ impl State {
             lists,
         }
     }
+}
+
+/// The wishes of one list without unusable ones and gaps, if a wish exceeds the limit only
+/// because of them. The stored list itself stays as it is.
+fn closed_gaps(rules: &WishRules, expected: &Dataset, list: &[&Wish]) -> Option<Vec<Wish>> {
+    let first = |wish: &Wish| Wish {
+        priority: 1,
+        ..wish.clone()
+    };
+    let eligible = |wish: &&&Wish| rules.reason(&first(wish)).is_empty();
+    let beyond = |wish: &&Wish| !rules.reason(wish).is_empty() && eligible(&wish);
+    if !list.iter().any(beyond) {
+        return None;
+    }
+    let mut kept: Vec<_> = list.iter().filter(eligible).collect();
+    let here = |w: &&Wish| w.student_id == list[0].student_id && w.day_id == list[0].day_id;
+    let gone = |w: &Wish| !kept.iter().any(|k| k.offer_id == w.offer_id);
+    if kept.len() == list.len() && !expected.wishes.iter().filter(here).any(gone) {
+        return None;
+    }
+    kept.sort_by_key(|w| w.priority);
+    let wishes = kept.into_iter().zip(1..).map(|(wish, priority)| Wish {
+        priority,
+        ..(**wish).clone()
+    });
+    Some(wishes.collect())
 }
 
 fn course_exists() -> OperationProblem {

@@ -1117,6 +1117,11 @@ fn unreadable_values_are_named_with_their_path() {
             "missing",
         ),
         (
+            json_value!({"op": "create_student", "ref": "new:a", "first_name": {"text": "Ada"}, "last_name": "B", "gender": "male"}),
+            "first_name",
+            "map",
+        ),
+        (
             json_value!({"op": "create_school_year", "start_year": 99999}),
             "start_year",
             "99999",
@@ -1279,4 +1284,83 @@ fn values_the_database_cannot_store_are_rejected_before_saving() {
         .app
         .prepare_change(&Context::background(), &plan.now, input);
     assert_eq!(describe(&error.unwrap_err()).code, "invalid");
+}
+
+#[test]
+fn unreadable_nested_values_are_found_quickly() {
+    let depth = 5_000;
+    let text = format!("{}1{}", r#"{"a":"#.repeat(depth), "}".repeat(depth));
+    let value = crate::domain::parse_json_value(&text).unwrap();
+    let operation = json_value!({"op": "delete_period", "period_id": value});
+    let started = std::time::Instant::now();
+    let error = decode_operations(&json_value!([operation])).unwrap_err();
+    let error = error.downcast_ref::<OperationErrors>().unwrap().first();
+    assert_eq!(place(error), at(0, "period_id", "invalid"));
+    assert!(started.elapsed().as_secs() < 5);
+}
+
+#[test]
+fn wishes_move_up_before_a_lower_limit_counts() {
+    let mut plan = Plan::new();
+    let result = plan.save(json_value!([
+        {"op": "create_course", "ref": "new:c", "name": "Schach"},
+        {"op": "set_offer", "ref": "new:o", "course_id": "new:c", "period_id": "p1", "weekday": 2},
+        {"op": "set_wishes", "student_id": "s1", "period_id": "p1", "weekday": 2, "offer_ids": ["o1", "new:o"]}
+    ]));
+    let other = result.created()["new:o"].clone();
+    let limit = json_value!({"op": "update_period", "period_id": "p1", "max_wishes": 1});
+    let delete = json_value!({"op": "delete_offer", "offer_id": "o1"});
+    let exclude = json_value!({"op": "set_offer", "offer_id": "o1", "conditions": {"grades": [9]}});
+    for first in [&delete, &exclude] {
+        for operations in [json_value!([first, limit]), json_value!([limit, first])] {
+            let result = plan.prepare(operations).unwrap();
+            let wishes = &result.review().snapshot().input.wishes;
+            assert_eq!(wishes.len(), 1);
+            assert_eq!((&wishes[0].offer_id, wishes[0].priority), (&other, 1));
+            assert_eq!(result.losses().wishes, 1);
+        }
+    }
+    // Replacing the remaining wish is no further loss.
+    let result = plan.prepare(json_value!([
+        delete, limit,
+        {"op": "set_offer", "ref": "new:n", "course_id": "c1", "period_id": "p1", "weekday": 2},
+        {"op": "set_wishes", "student_id": "s1", "period_id": "p1", "weekday": 2, "offer_ids": ["new:n"]}
+    ]));
+    assert_eq!(result.unwrap().losses().wishes, 1);
+    // Without a removed wish, the last one is lost as before.
+    let result = plan.prepare(json_value!([limit])).unwrap();
+    assert_eq!(result.review().snapshot().input.wishes[0].offer_id, "o1");
+    assert_eq!(result.losses().wishes, 1);
+}
+
+#[test]
+fn refused_references_do_not_hide_errors_of_stored_records() {
+    let mut plan = Plan::new();
+    plan.edit(|input| {
+        let mut student = input.students[0].clone();
+        student.id = "new:s".into();
+        input.students.push(student);
+    });
+    let student = |reference: &str| json_value!({"op": "create_student", "ref": reference, "first_name": "", "last_name": "B", "gender": "male"});
+    let errors = plan.errors(json_value!([
+        student("new:s"),
+        {"op": "update_student", "student_id": "new:s", "first_name": ""},
+    ]));
+    assert_eq!(
+        errors,
+        [at(0, "ref", "invalid"), at(1, "first_name", "invalid")]
+    );
+    // The first failure decides about the kind.
+    let errors = plan.errors(json_value!([
+        student("new:x"),
+        {"op": "create_course", "ref": "new:x", "name": "A"},
+        {"op": "update_student", "student_id": "new:x"},
+        {"op": "update_course", "course_id": "new:x"},
+    ]));
+    let expected = [
+        at(0, "first_name", "invalid"),
+        at(1, "ref", "invalid"),
+        at(3, "course_id", "not_found"),
+    ];
+    assert_eq!(errors, expected);
 }

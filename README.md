@@ -1,6 +1,6 @@
 # Mittagsband
 
-Mittagsband verteilt 300 bis 500 Schüler auf Kurse und berücksichtigt dabei Wünsche, Plätze, Teilnahmebedingungen und frühere Verteilungen. Alle Daten bleiben auf dem eigenen Rechner. Es gibt eine Desktop-Oberfläche und eine CLI für Windows/x64, Linux/x64 und macOS/ARM64; beide verwenden denselben Datenbestand. Ein MCP-Server lässt zusätzlich KI-Agenten wie Claude Code und Codex darin lesen.
+Mittagsband verteilt 300 bis 500 Schüler auf Kurse und berücksichtigt dabei Wünsche, Plätze, Teilnahmebedingungen und frühere Verteilungen. Alle Daten bleiben auf dem eigenen Rechner. Es gibt eine Desktop-Oberfläche und eine CLI für Windows/x64, Linux/x64 und macOS/ARM64; beide verwenden denselben Datenbestand. Ein MCP-Server lässt zusätzlich KI-Agenten wie Claude Code und Codex darin lesen und Daten pflegen.
 
 Zum Benutzen genügt eine ausführbare Datei. Die Verteilung berechnet der Solver HiGHS, der im Programm eingebaut ist. Weder Download noch Internetverbindung sind nötig.
 

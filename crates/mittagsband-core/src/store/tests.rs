@@ -1955,3 +1955,47 @@ fn removed_courses_aliases_and_conditions_are_losses() {
     assert_eq!(losses, expected);
     assert_eq!(prepared.effects().deleted_courses, ["c1"]);
 }
+
+#[test]
+fn import_names_overwritten_wish_priorities() {
+    let mut snapshot = fixture();
+    snapshot.allocations.clear();
+    snapshot.period_results.clear();
+    snapshot.allocation_runs.clear();
+    let data = &mut snapshot.input;
+    let mut offer = data.offers[0].clone();
+    offer.id = "o2".into();
+    data.offers.push(offer);
+    let mut wish = data.wishes[0].clone();
+    wish.priority = 1;
+    data.wishes[0] = wish.clone();
+    data.wishes.truncate(1);
+    wish.priority = 2;
+    wish.offer_id = "o2".into();
+    data.wishes.push(wish.clone());
+    let (_dir, store, old) = setup(&snapshot);
+    let ctx = Context::background();
+    let mut swapped = old.input.wishes.clone();
+    for wish in &mut swapped {
+        wish.priority = 3 - wish.priority;
+    }
+    let wishes = serde_json::to_string(&swapped).unwrap();
+    let text = format!(r#"{{"schema_version":1,"wishes":{wishes}}}"#);
+    let input = model::decode_import(&ctx, text.as_bytes()).unwrap();
+    let prepared = store.prepare_import(&ctx, &old, &input, true).unwrap();
+    assert!(prepared.effects().losses().is_empty());
+    let changed = prepared.effects().changed_values.iter().map(|v| {
+        assert_eq!(
+            (v.collection, v.field, &v.id),
+            ("wishes", "priority", &wish.student_id)
+        );
+        assert_eq!(v.day_id.as_ref(), Some(&wish.day_id));
+        let priorities = (v.before.to_string(), v.after.to_string());
+        (v.offer_id.clone().unwrap(), priorities)
+    });
+    let mut changed: Vec<_> = changed.collect();
+    changed.sort();
+    let expected = [("o1", ("1", "2")), ("o2", ("2", "1"))];
+    let expected = expected.map(|(id, (a, b))| (id.to_string(), (a.to_string(), b.to_string())));
+    assert_eq!(changed, expected);
+}

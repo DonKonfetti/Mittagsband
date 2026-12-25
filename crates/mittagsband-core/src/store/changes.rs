@@ -1,7 +1,7 @@
 use super::Snapshot;
 use crate::{
     context::Context,
-    domain::{Allocation, Attributes, JsonValue, PeriodResult, to_json_value},
+    domain::{Allocation, Attributes, JsonValue, PeriodResult, is_storable, to_json_value},
     model::{self, Condition, Dataset, Wish},
     validation::{RejectedWish, WishRules},
 };
@@ -125,6 +125,11 @@ pub struct ChangedValue {
     pub id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start_year: Option<i16>,
+    /// Only for wishes, together with the student as `id`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub day_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offer_id: Option<String>,
     /// Name in the file format, or `conditions`.
     pub field: &'static str,
     /// For attributes and conditions only those that change.
@@ -244,6 +249,7 @@ impl Values {
             |o| owner("offers", &o.id),
         )?;
         out.conditions(old, next, |id| owner("offers", id))?;
+        out.priorities(old, next);
         Ok(out)
     }
 
@@ -346,6 +352,25 @@ impl Values {
         Ok(())
     }
 
+    fn priorities(&mut self, old: &Dataset, next: &Dataset) {
+        let next = index(&next.wishes, |w| (&w.student_id, &w.day_id, &w.offer_id));
+        for wish in &old.wishes {
+            let after = next.get(&(&wish.student_id, &wish.day_id, &wish.offer_id));
+            if let Some(after) = after.filter(|after| after.priority != wish.priority) {
+                self.changed.push(ChangedValue {
+                    collection: "wishes",
+                    id: wish.student_id.clone(),
+                    start_year: None,
+                    day_id: Some(wish.day_id.clone()),
+                    offer_id: Some(wish.offer_id.clone()),
+                    field: "priority",
+                    before: wish.priority.into(),
+                    after: after.priority.into(),
+                });
+            }
+        }
+    }
+
     fn remove(&mut self, owner: &Owner, field: &'static str, value: JsonValue) {
         let Owner {
             collection,
@@ -371,6 +396,8 @@ impl Values {
             collection,
             id,
             start_year,
+            day_id: None,
+            offer_id: None,
             field,
             before,
             after,
@@ -465,6 +492,26 @@ fn missing<'a, T: Clone, K: Eq + Hash>(
         .filter(|record| !kept.contains(&key(record)))
         .cloned()
         .collect()
+}
+
+/// Files may be nested deeper than the database allows.
+fn check_depth(input: &Dataset) -> Result<()> {
+    let students = (input.students.iter()).map(|s| (&s.id, &s.attributes));
+    let years = (input.student_years.iter()).map(|y| (&y.student_id, &y.attributes));
+    for (id, attributes) in students.chain(years) {
+        if let Some((name, _)) = attributes.iter().find(|(_, value)| !is_storable(value)) {
+            bail!("Schüler {id}: Attribut {name:?} ist zu tief verschachtelt");
+        }
+    }
+    for restriction in &input.restrictions {
+        if let Condition::Attribute { attribute, value } = &restriction.condition
+            && !is_storable(value)
+        {
+            let offer = &restriction.offer_id;
+            bail!("Angebot {offer}: Attribut {attribute:?} ist zu tief verschachtelt");
+        }
+    }
+    Ok(())
 }
 
 /// `rejected_wishes` and `adjustments` result from merging an import.
@@ -696,6 +743,7 @@ pub(super) fn prepare(
         .retain(|r| !removed_periods.contains(&r.period_id));
     let wishes = std::mem::take(&mut input.wishes);
     model::validate(ctx, &input)?;
+    check_depth(&input)?;
     let mut kept = vec![];
     let rules = WishRules::new(&input);
     let mut seen_priorities = HashSet::new();

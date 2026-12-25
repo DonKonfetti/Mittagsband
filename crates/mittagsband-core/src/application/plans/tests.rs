@@ -768,3 +768,96 @@ fn a_locked_plan_stays_as_it_is() {
     assert_eq!(f.stored(), before);
     f.apply(&plan).unwrap();
 }
+
+/// What looks the same in a sentence has to be told apart in another way.
+#[test]
+fn different_values_never_look_the_same() {
+    let f = Fixture::new();
+    let mut now = f.stored();
+    let long = "x".repeat(100);
+    now.input.courses[0].leader = format!("{long}a");
+    let nested = |end: &str| json_value!({"notiz": format!("{long}{end}")});
+    let attributes = &mut now.input.students[0].attributes;
+    attributes.insert("akte".into(), nested("a"));
+    let mut twin = now.input.offers[0].clone();
+    twin.id = "zwilling".into();
+    now.input.offers.push(twin);
+    let mut other = now.input.periods[0].clone();
+    other.id = "p0".into();
+    (other.start_year, other.start, other.end) = (2025, "2025-09-01".into(), "2025-12-01".into());
+    now.input.periods.push(other);
+
+    let mut next = now.clone();
+    next.input.courses[0].leader = format!("{long}b");
+    let attributes = &mut next.input.students[0].attributes;
+    attributes.insert("akte".into(), nested("b"));
+    next.input.wishes[0].offer_id = "zwilling".into();
+    next.input.periods[0].max_wishes += 1;
+    let change = PreparedChange::replacement(&now, &next).unwrap();
+    let list = consequences::list(&Review::new(&now, change), Origin::Backup);
+    let changed = list.iter().filter(|c| c.effect == Effect::Changed);
+    let changed: Vec<_> = changed.map(|c| c.text.as_str()).collect();
+    let x = "x".repeat(15);
+    for expected in [
+        format!("Leitung „…{x}a“ → „…{x}b“"),
+        format!("Merkmal akte …{x}a"),
+        "Basketball [Kennung zwilling]; bisher Basketball [Kennung o1]".into(),
+        format!("Periode „Herbst“ (ab {})", now.input.periods[0].start),
+    ] {
+        let found = changed.iter().any(|text| text.contains(&expected));
+        assert!(found, "{expected}: {changed:#?}");
+    }
+
+    let mut spaces = now.clone();
+    spaces.input.courses[0].leader = "A  B".into();
+    let mut single = now.clone();
+    single.input.courses[0].leader = "A B".into();
+    let change = PreparedChange::replacement(&spaces, &single).unwrap();
+    let list = consequences::list(&Review::new(&spaces, change), Origin::Backup);
+    assert_eq!(list[0].text, "Kurs „Basketball“: Leitung „A  B“ → „A B“");
+}
+
+#[test]
+fn a_new_period_names_who_is_missing() {
+    let f = Fixture::new();
+    let now = f.stored();
+    let mut next = now.clone();
+    let mut period = now.input.periods[0].clone();
+    (period.id, period.name) = ("p2".into(), "Winter".into());
+    next.input.periods.push(period);
+    let [mut away, mut idle] = [0, 0].map(|i| now.input.students[i].clone());
+    (away.id, away.first_name) = ("away".into(), "Ada".into());
+    (idle.id, idle.first_name) = ("idle".into(), "Ida".into());
+    for (student, status) in [
+        (&away, model::StudentStatus::Active),
+        (&idle, model::StudentStatus::Inactive),
+    ] {
+        let mut year = now.input.student_years[0].clone();
+        year.student_id.clone_from(&student.id);
+        year.status = status;
+        next.input.student_years.push(year);
+    }
+    next.input.students.extend([away, idle]);
+    let notices = |next: &Snapshot| {
+        let change = PreparedChange::replacement(&now, next).unwrap();
+        let list = consequences::list(&Review::new(&now, change), Origin::Backup);
+        let list = list.into_iter().filter(|c| c.effect == Effect::Notice);
+        list.map(|c| c.text)
+            .filter(|text| text.starts_with("„Winter“"))
+            .collect::<Vec<_>>()
+    };
+    // The number alone says enough.
+    assert_eq!(notices(&next), Vec::<String>::new());
+    let mut participation = now.input.participations[0].clone();
+    participation.period_id = "p2".into();
+    next.input.participations.push(participation.clone());
+    participation.student_id = "idle".into();
+    next.input.participations.push(participation);
+    assert_eq!(
+        notices(&next),
+        [
+            "„Winter“: Ada Beispiel nimmt nicht teil",
+            "„Winter“: Ida Beispiel nimmt teil, Status inaktiv"
+        ]
+    );
+}

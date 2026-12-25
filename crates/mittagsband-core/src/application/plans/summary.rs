@@ -1,8 +1,12 @@
 //! The text a user reads before agreeing. It names no students, because it also appears in the
 //! questions and logs of other programs.
-use super::{Consequence, Effect, Replacement, consequences::quoted};
+use super::{
+    Consequence, Effect, Replacement,
+    consequences::{period_name, quoted},
+};
 use crate::{
     application::{Current, Extent, Review, reports::year_name},
+    model::Period,
     store::Losses,
 };
 
@@ -20,6 +24,7 @@ pub(super) fn of_change(review: &Review, losses: Losses, consequences: &[Consequ
         }
     };
     let effects = review.effects();
+    let period = |p: &Period| period_name(p, [&old.input, &next.input]);
     let years = |years: Vec<i16>| years.into_iter().map(year_name).collect::<Vec<_>>();
     let lost_periods = old.input.periods.iter();
     let lost_periods = lost_periods.filter(|p| effects.deleted_periods.contains(&p.id));
@@ -31,7 +36,7 @@ pub(super) fn of_change(review: &Review, losses: Losses, consequences: &[Consequ
         lost(
             losses,
             &years(effects.deleted_school_years.clone()),
-            &lost_periods.map(|p| quoted(&p.name)).collect::<Vec<_>>(),
+            &lost_periods.map(period).collect::<Vec<_>>(),
             &lost_courses.map(|c| quoted(&c.name)).collect::<Vec<_>>(),
         ),
     );
@@ -40,7 +45,7 @@ pub(super) fn of_change(review: &Review, losses: Losses, consequences: &[Consequ
     let new_periods = next.input.periods.iter();
     let new_periods = new_periods.filter(|p| !old.input.periods.iter().any(|o| o.id == p.id));
     let new_years = years(new_years.map(|y| y.start_year).collect());
-    let new_periods: Vec<_> = new_periods.map(|p| quoted(&p.name)).collect();
+    let new_periods: Vec<_> = new_periods.map(period).collect();
     for (effect, start) in [
         (Effect::Created, "Neu"),
         (Effect::TakenOver, "Übernommen"),
@@ -62,7 +67,7 @@ pub(super) fn of_change(review: &Review, losses: Losses, consequences: &[Consequ
     }
     let stale = next.input.periods.iter();
     let stale = stale.filter(|p| effects.stale_periods.contains(&p.id));
-    let stale: Vec<_> = stale.map(|p| quoted(&p.name)).collect();
+    let stale: Vec<_> = stale.map(period).collect();
     let stale = count(stale.len(), "Verteilung", "Verteilungen", &stale);
     sentence("Veraltet", stale.into_iter().collect());
     sentences.join(" ")

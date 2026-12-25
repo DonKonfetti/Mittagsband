@@ -47,7 +47,7 @@ Sie wirken nacheinander und gelten **ganz oder gar nicht**. Höchstens 500 je Pl
 | `rejected` | Unzulässiger Wunsch aus einem Import |
 | `left_out` | Aus Vorjahr oder Vorperiode nicht übernommen, mit Grund |
 | `stale` | Eine Verteilung passt nicht mehr und muss neu berechnet werden |
-| `notice` | Zu klären, etwa eine Teilnahme trotz Status „inaktiv“ |
+| `notice` | Zu klären, etwa eine Teilnahme trotz Status „inaktiv“ oder aktive Schüler, die in einer neuen Periode fehlen |
 | `changed`, `taken_over`, `created` | Geändert, übernommen, neu |
 
 Eine geänderte Wunschliste ist kein Verlust, eine geleerte schon. Auch eine neue Bedingung kann Wünsche kosten: Wer sie nicht erfüllt, verliert den Wunsch.

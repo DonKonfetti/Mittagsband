@@ -72,6 +72,33 @@ pub(super) fn quoted(name: &str) -> String {
     format!("„{start}…“")
 }
 
+/// A period in words. Many have the same name every year; their beginning tells them apart.
+pub(super) fn period_name(period: &Period, known: [&Dataset; 2]) -> String {
+    let mut periods = known.iter().flat_map(|input| &input.periods);
+    if periods.any(|p| p.id != period.id && p.name == period.name) {
+        format!("{} (ab {})", quoted(&period.name), period.start)
+    } else {
+        quoted(&period.name)
+    }
+}
+
+/// Both texts from shortly before their first difference, because everything else looks the same.
+fn excerpts(before: &str, after: &str) -> [String; 2] {
+    const LEAD: usize = 15;
+    const LONGEST: usize = 60;
+    let same = before.chars().zip(after.chars());
+    let start = same.take_while(|(a, b)| a == b).count();
+    let start = start.saturating_sub(LEAD);
+    [before, after].map(|text| {
+        let mut rest = text.chars().skip(start);
+        let part: String = rest.by_ref().take(LONGEST).collect();
+        let lead = if start > 0 { "…" } else { "" };
+        let tail = if rest.next().is_some() { "…" } else { "" };
+        // Line breaks and unusual spaces can be the only difference.
+        format!("{lead}{}{tail}", part.escape_debug())
+    })
+}
+
 /// Where a change comes from. The reasons depend on it.
 #[derive(Clone, Copy)]
 pub(super) enum Origin<'a> {
@@ -120,6 +147,8 @@ struct Index<'a> {
     days: HashMap<&'a str, &'a Day>,
     courses: HashMap<&'a str, &'a Course>,
     offers: HashMap<&'a str, &'a Offer>,
+    /// Offers of the same course on the same day.
+    alike: HashMap<(&'a str, &'a str), Vec<&'a Offer>>,
     participations: HashSet<(&'a str, &'a str)>,
     conditions: HashMap<&'a str, Conditions>,
 }
@@ -130,6 +159,11 @@ impl<'a> Index<'a> {
         for restriction in &input.restrictions {
             let offer = conditions.entry(restriction.offer_id.as_str());
             offer.or_default().add(&restriction.condition);
+        }
+        let mut alike = HashMap::<_, Vec<_>>::new();
+        for offer in &input.offers {
+            let key = (offer.day_id.as_str(), offer.course_id.as_str());
+            alike.entry(key).or_default().push(offer);
         }
         let years = input.student_years.iter();
         let participations = input.participations.iter();
@@ -143,6 +177,7 @@ impl<'a> Index<'a> {
             days: input.days.iter().map(|d| (d.id.as_str(), d)).collect(),
             courses: input.courses.iter().map(|c| (c.id.as_str(), c)).collect(),
             offers: input.offers.iter().map(|o| (o.id.as_str(), o)).collect(),
+            alike,
             participations: participations
                 .map(|p| (p.period_id.as_str(), p.student_id.as_str()))
                 .collect(),
@@ -228,7 +263,11 @@ impl<'a> List<'a> {
 
     fn period(&self, id: &str) -> String {
         let period = self.next.periods.get(id).or(self.old.periods.get(id));
-        quoted(period.map_or(id, |p| &p.name))
+        period.map_or_else(|| quoted(id), |p| self.period_name(p))
+    }
+
+    fn period_name(&self, period: &Period) -> String {
+        period_name(period, [self.old.input, self.next.input])
     }
 
     fn course(&self, id: &str) -> String {
@@ -242,11 +281,25 @@ impl<'a> List<'a> {
     }
 
     fn offer_name(&self, offer: &Offer) -> String {
-        let name = self.course(&offer.course_id);
-        match offer.variant.as_str() {
-            "" => name,
-            variant => format!("{name} ({variant})"),
+        let mut name = self.course(&offer.course_id);
+        if !offer.variant.is_empty() {
+            name += &format!(" ({})", offer.variant);
         }
+        // Nothing forbids two offers that look the same.
+        if self.is_ambiguous(offer) {
+            let id = self.reference(&offer.id);
+            name += &format!(" [Kennung {}]", id.as_ref().unwrap_or(&offer.id));
+        }
+        name
+    }
+
+    fn is_ambiguous(&self, offer: &Offer) -> bool {
+        let key = (offer.day_id.as_str(), offer.course_id.as_str());
+        [&self.old, &self.next].into_iter().any(|index| {
+            let alike = index.alike.get(&key).into_iter().flatten();
+            let mut alike = alike.filter(|o| o.id != offer.id);
+            alike.any(|o| o.variant == offer.variant)
+        })
     }
 
     /// Period, weekday and student of a wish list, as the beginning of a sentence.
@@ -345,7 +398,7 @@ impl<'a> List<'a> {
                 let weekday = self.old.days[offer.day_id.as_str()].weekday;
                 let text = format!(
                     "{}, {}: Angebot {} entfällt",
-                    quoted(&period.name),
+                    self.period_name(period),
                     weekday_name(weekday),
                     self.offer_name(offer)
                 );
@@ -683,7 +736,7 @@ impl<'a> List<'a> {
             if now == Snapshot::default() || was.same_records(&now) {
                 continue;
             }
-            let name = quoted(&period.name);
+            let name = self.period_name(period);
             let (effect, text) = if was == Snapshot::default() {
                 let text = format!("{name}: Die Verteilung kommt aus der Sicherung");
                 (Effect::Created, text)
@@ -810,8 +863,11 @@ impl<'a> List<'a> {
                 changes.value("Wünsche je Tag", &before.max_wishes, &after.max_wishes);
                 changes.value("Punkte", &scores(before), &scores(after));
                 if !changes.0.is_empty() {
-                    let text =
-                        format!("Periode {}: {}", quoted(&before.name), changes.0.join("; "));
+                    let text = format!(
+                        "Periode {}: {}",
+                        self.period_name(before),
+                        changes.0.join("; ")
+                    );
                     let period_id = Some(before.id.clone());
                     let ids = Ids {
                         period_id,
@@ -921,7 +977,7 @@ impl<'a> List<'a> {
                 let participants = participants.filter(|p| p.period_id == period.id).count();
                 let text = format!(
                     "Periode {} im Schuljahr {}, {} bis {} (Tage: {}; Wünsche je Tag: {}; Punkte: {}; Teilnehmer: {participants})",
-                    quoted(&period.name),
+                    self.period_name(period),
                     year_name(period.start_year),
                     period.start,
                     period.end,
@@ -935,6 +991,9 @@ impl<'a> List<'a> {
                     ..Ids::default()
                 };
                 self.add(Effect::Created, "period", text, ids);
+                if participants > 0 {
+                    self.unusual_participants(period);
+                }
             }
         }
         for day in &next.days {
@@ -956,6 +1015,29 @@ impl<'a> List<'a> {
         }
         self.new_students();
         self.new_courses();
+    }
+
+    /// A new period normally has the active students. Its text only tells their number.
+    fn unusual_participants(&mut self, period: &Period) {
+        for year in &self.next.input.student_years {
+            if year.start_year != period.start_year {
+                continue;
+            }
+            let key = (period.id.as_str(), year.student_id.as_str());
+            let text = match (year.status, self.next.participations.contains(&key)) {
+                (StudentStatus::Active, false) => "nimmt nicht teil".into(),
+                (StudentStatus::Active, true) | (_, false) => continue,
+                (other, true) => format!("nimmt teil, Status {}", status(other)),
+            };
+            let name = self.student(&year.student_id);
+            let text = format!("{}: {name} {text}", self.period_name(period));
+            let ids = Ids {
+                reference: self.reference(&period.id),
+                student_id: self.student_id(&year.student_id),
+                ..Ids::default()
+            };
+            self.add(Effect::Notice, "participation", text, ids);
+        }
     }
 
     fn new_students(&mut self) {
@@ -1179,8 +1261,11 @@ impl Changes {
             (_, "") => {}
             ("", after) => self.0.push(format!("{field} neu {}", quoted(after))),
             _ => {
-                let change = format!("{field} {} → {}", quoted(before), quoted(after));
-                self.0.push(change);
+                let mut texts = [before, after].map(quoted);
+                if texts[0] == texts[1] {
+                    texts = excerpts(before, after).map(|text| format!("„{text}“"));
+                }
+                self.0.push(format!("{field} {} → {}", texts[0], texts[1]));
             }
         }
     }
@@ -1201,7 +1286,11 @@ impl Changes {
             match before.get(name) {
                 Some(known) if known == value => {}
                 Some(known) => {
-                    let change = format!("Merkmal {name} {} → {}", shown(known), shown(value));
+                    let mut texts = [known, value].map(shown);
+                    if texts[0] == texts[1] {
+                        texts = excerpts(&known.to_string(), &value.to_string());
+                    }
+                    let change = format!("Merkmal {name} {} → {}", texts[0], texts[1]);
                     self.0.push(change);
                 }
                 None => self.0.push(format!("Merkmal {name} neu {}", shown(value))),

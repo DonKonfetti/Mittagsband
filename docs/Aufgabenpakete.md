@@ -58,9 +58,11 @@ Das Programm führt ein lokales Protokoll ohne personenbezogene Daten und übert
 
 ## Offen – MCP-Server über stdio
 
-Benutzerwunsch vom 05.12.2026: Ein Coding-Agent soll den vollständigen Funktionsumfang des Kerns über einen lokalen MCP-Server nutzen können. Werkzeuge, Datenmodell, Freigaben, Einrichtung und die Pakete M1 bis M6 beschreibt das [Konzept](MCP-Agentenanbindung.md); der Benutzer hat es am 25.12.2026 freigegeben. Der Server wird eine eigene Anwendung neben CLI und Oberfläche. Umgesetzt ist noch nichts.
+Benutzerwunsch vom 05.12.2026: Ein Coding-Agent soll den vollständigen Funktionsumfang des Kerns über einen lokalen MCP-Server nutzen können. Werkzeuge, Datenmodell, Freigaben, Einrichtung und die Pakete M1 bis M6 beschreibt das [Konzept](MCP-Agentenanbindung.md); der Benutzer hat es am 25.12.2026 freigegeben. Der Server wird eine eigene Anwendung neben CLI und Oberfläche.
 
-Seine bestätigten Punkte stehen dort unter [Entscheidungen](MCP-Agentenanbindung.md#entscheidungen). Der Gesamtreview ist abgeschlossen; die nächsten Schritte sind M1 und danach die manuelle Abnahme der Oberfläche (T4).
+Seine bestätigten Punkte stehen dort unter [Entscheidungen](MCP-Agentenanbindung.md#entscheidungen). Der Gesamtreview ist abgeschlossen. Nach M1 folgt die manuelle Abnahme der Oberfläche (T4).
+
+- [ ] **M1 – Operationen im Kern:** umgesetzt; Review und native Abnahme durch die Pipeline stehen aus. Die Oberfläche übersetzt ihre Formulare in die Operationen des Kerns.
 
 - [ ] Abbildung der Kernfunktionen festlegen: Datenpflege, Import/Export, Analyse, Verteilung, Ergebnisse und Einstellungen.
 - [ ] Lokaler Start über stdio. Fachregeln, atomare Änderungen, Revisionsprüfung und Fehlercodes bleiben erhalten; auf stdout steht nur das Protokoll.

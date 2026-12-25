@@ -14,7 +14,7 @@ Zum Benutzen genügt eine ausführbare Datei. Die Verteilung berechnet der Solve
 - [Datenformat](docs/Datenformat.md): JSON-Dateien und Datenbank
 - [Beispieldaten](examples/README.md) und [handgerechnete Bewertungsfälle](examples/evaluation/README.md)
 - [Aufgabenpakete](docs/Aufgabenpakete.md): Arbeitsstand und offene Punkte
-- [Steuerung durch KI-Agenten über MCP](docs/MCP-Agentenanbindung.md): Konzept, noch nicht umgesetzt
+- [Steuerung durch KI-Agenten über MCP](docs/MCP-Agentenanbindung.md): Konzept; bisher nur die Operationen im Kern umgesetzt
 - [Bereitstellung und Lizenzen von HiGHS](docs/Lizenzprüfung-HiGHS.md)
 
 ## Bauen und starten

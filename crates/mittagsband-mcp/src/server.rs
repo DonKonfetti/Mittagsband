@@ -53,7 +53,7 @@ impl Server {
         let inner = ctx.clone();
         let started = Instant::now();
         let task = tokio::task::spawn_blocking(move || {
-            let result = (tool.answer)(&service, &inner, &input);
+            let result = tool.run(&service, &inner, &input);
             journal::finished(tool.name, started, &result);
             result
         });

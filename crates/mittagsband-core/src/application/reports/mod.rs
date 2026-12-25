@@ -74,6 +74,24 @@ impl Reader {
         student.ok_or_else(|| missing("Schüler nicht gefunden.", "student_id"))
     }
 
+    /// Where the page begins and what its cursor is bound to. Queries check this first: once the
+    /// plan has changed, their other values may not exist any more.
+    fn start(&self, query: &impl Serialize, cursor: Option<&str>) -> Result<(usize, String)> {
+        let origin = fingerprint(&(&self.revision, query))?;
+        let Some(cursor) = cursor else {
+            return Ok((0, origin));
+        };
+        let (start, bound) = cursor
+            .split_once('-')
+            .and_then(|(start, bound)| Some((start.parse::<usize>().ok()?, bound)))
+            .ok_or_else(|| Error::new("invalid", "Der Cursor ist unbekannt.").at("cursor"))?;
+        if bound != origin {
+            let message = "Der Cursor gehört zu einer anderen Abfrage, oder die Planung wurde inzwischen geändert. Bitte ohne Cursor neu beginnen.";
+            return Err(Error::new("conflict", message).at("cursor").into());
+        }
+        Ok((start, origin))
+    }
+
     /// Cut one page out of `rows` and turn it into entries. The cursor is bound to the query and to
     /// the data, because otherwise a page could skip or repeat entries without notice.
     fn page<T, U: Serialize>(
@@ -89,23 +107,7 @@ impl Reader {
             let message = format!("Möglich sind 1 bis {MAX_PAGE} Einträge je Seite.");
             return Err(Error::new("invalid", &message).at("limit").into());
         }
-        let origin = fingerprint(&(&self.revision, query))?;
-        let start = match cursor {
-            None => 0,
-            Some(cursor) => {
-                let (start, bound) = cursor
-                    .split_once('-')
-                    .and_then(|(start, bound)| Some((start.parse::<usize>().ok()?, bound)))
-                    .ok_or_else(|| {
-                        Error::new("invalid", "Der Cursor ist unbekannt.").at("cursor")
-                    })?;
-                if bound != origin {
-                    let message = "Der Cursor gehört zu einer anderen Abfrage, oder die Planung wurde inzwischen geändert. Bitte ohne Cursor neu beginnen.";
-                    return Err(Error::new("conflict", message).at("cursor").into());
-                }
-                start
-            }
-        };
+        let (start, origin) = self.start(query, cursor)?;
         let total = rows.len();
         let mut items = vec![];
         let mut size = 0;

@@ -74,6 +74,7 @@ pub struct OfferEntry {
 
 impl Reader {
     pub fn list_courses(&self, query: &CourseQuery) -> Result<CourseOverview> {
+        self.start(query, query.cursor.as_deref())?;
         let input = self.input();
         let period = self.period(&query.period_id)?;
         let index = PeriodIndex::new(input, period);

@@ -141,8 +141,8 @@ pub(crate) fn unmet_condition(
             canonical(value)
         )),
         Condition::Genders { value } if !value.contains(&student.gender) => Some(format!(
-            "Geschlecht {:?} nicht zugelassen; erlaubt: {}",
-            student.gender,
+            // Der Grund kann an Dritte gehen; das gespeicherte Geschlecht nennt er deshalb nicht.
+            "Geschlecht nicht zugelassen; erlaubt: {}",
             canonical(value)
         )),
         Condition::Attribute {
@@ -632,7 +632,7 @@ pub(crate) mod tests {
                 Box::new(|d, _| d.student_years[0].grade = 3),
             ),
             (
-                "Geschlecht \"male\" nicht zugelassen; erlaubt: [\"female\"]",
+                "Geschlecht nicht zugelassen; erlaubt: [\"female\"]",
                 Box::new(|d, _| d.students[0].gender = "male".into()),
             ),
             (

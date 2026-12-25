@@ -198,6 +198,7 @@ const STALE: &str = "Dieses Ergebnis ist veraltet: Seit der Verteilung hat sich 
 
 impl Reader {
     pub fn results(&self, ctx: &Context, query: &ResultQuery) -> Result<Results> {
+        self.start(query, query.cursor.as_deref())?;
         let period = self.period(&query.period_id)?;
         let index = PeriodIndex::new(self.input(), period);
         check_filters(query)?;

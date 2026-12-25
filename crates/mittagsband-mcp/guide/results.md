@@ -40,7 +40,7 @@ Ein Zeitlimit beweist nichts. Es heißt weder, dass es keine Lösung gibt, noch 
 
 ## Engpässe
 
-Ein Engpass ist eine Gruppe von Schülern, der zusammen zu wenige zulässige Plätze offenstehen. `offers` nennt die einzigen Angebote für diese Gruppe, `missing_seats` die fehlenden Plätze. Es hilft, dort Plätze oder ein weiteres zulässiges Angebot zu schaffen oder eine Bedingung zu lockern, die diese Schüler ausschließt. Mehr Plätze in anderen Angeboten helfen nicht. Danach neu prüfen: Hinter einem behobenen Engpass kann ein weiterer liegen. Mit Engpass startet keine Verteilung.
+Ein Engpass ist eine Gruppe von Schülern, der zusammen zu wenige zulässige Plätze offenstehen. `offers` nennt die einzigen Angebote für diese Gruppe, `missing_seats` die fehlenden Plätze. Es sind höchstens zehn; ist `offers_total` größer, liefert `offers_on_weekday` alle. Es hilft, dort Plätze oder ein weiteres zulässiges Angebot zu schaffen oder eine Bedingung zu lockern, die diese Schüler ausschließt. Mehr Plätze in anderen Angeboten helfen nicht. Danach neu prüfen: Hinter einem behobenen Engpass kann ein weiterer liegen. Mit Engpass startet keine Verteilung.
 
 ## Beispiele
 
@@ -56,5 +56,5 @@ Drei Plätze für zwei Schüler, trotzdem ein Engpass: Nur Robotik steht beiden 
 
 ```text engpass
 analyze_period {"period_id": "current"}
-→ {"feasible": false, "days": [{"weekday": 2, "participants": 2, "assignable": 1}], "bottlenecks": [{"weekday": 2, "missing_seats": 1, "affected_students": 2, "available_seats": 1, "affected_by_grade": {"4": 2}, "offers": [{"course_name": "Robotik", "max_participants": 1}]}]}
+→ {"feasible": false, "days": [{"weekday": 2, "participants": 2, "assignable": 1}], "bottlenecks": [{"weekday": 2, "missing_seats": 1, "affected_students": 2, "available_seats": 1, "affected_by_grade": {"4": 2}, "offers_total": 1, "offers": [{"course_name": "Robotik", "max_participants": 1}]}]}
 ```

@@ -111,6 +111,7 @@ pub struct OfferOption {
 
 impl Reader {
     pub fn wishes(&self, query: &WishQuery) -> Result<WishLists> {
+        self.start(query, query.cursor.as_deref())?;
         let period = self.period(&query.period_id)?;
         let index = PeriodIndex::new(self.input(), period);
         index.check_weekday(query.weekday)?;
@@ -154,6 +155,7 @@ impl Reader {
     }
 
     pub fn wish_options(&self, query: &WishOptionQuery) -> Result<WishOptionList> {
+        self.start(query, query.cursor.as_deref())?;
         let input = self.input();
         let period = self.period(&query.period_id)?;
         let index = PeriodIndex::new(input, period);

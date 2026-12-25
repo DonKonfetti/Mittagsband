@@ -1195,6 +1195,12 @@ fn an_explicit_null_is_no_attribute_value() {
         )),
         pair("invalid", "attribute_value")
     );
+    for value in ["null", "[1]", r#"{"x": 1}"#] {
+        let query = format!(
+            r#"{{"period_id": "current", "attribute": "tanz", "attribute_value": {value}}}"#
+        );
+        assert_eq!(problem(find(&query)), pair("invalid", "attribute_value"));
+    }
     let sparse = r#"{"period_id": "current", "attribute": null, "attribute_value": null}"#;
     assert_eq!(find(sparse).unwrap().page.total, 2);
 }
@@ -1249,4 +1255,159 @@ fn reading_changes_nothing_and_does_not_wait_for_a_prepared_change() {
     #[allow(clippy::permissions_set_readonly_false)]
     permissions.set_readonly(false);
     fs::set_permissions(&path, permissions).unwrap();
+}
+
+#[test]
+fn a_reason_does_not_tell_the_stored_gender() {
+    let mut snapshot = example();
+    let input = &mut snapshot.input;
+    input.students[0].gender = "male".into();
+    input.restrictions.push(crate::model::Restriction {
+        offer_id: "new-tue-chess".into(),
+        condition: Condition::Genders {
+            value: vec!["female".into()],
+        },
+    });
+    input.wishes.retain(|w| w.offer_id != "new-tue-chess");
+    let query = WishOptionQuery {
+        student_id: "student-a".into(),
+        period_id: "current".into(),
+        ..Default::default()
+    };
+    let options = reader(&snapshot).wish_options(&query).unwrap();
+    let text = serde_json::to_string(&options).unwrap();
+    assert!(text.contains("Geschlecht nicht zugelassen"), "{text}");
+    assert!(!text.contains("\\\"male"), "{text}");
+}
+
+#[test]
+fn many_offers_of_a_bottleneck_come_in_pages() {
+    let mut snapshot = example();
+    add_offers(&mut snapshot, 100);
+    // Nobody finds a seat on Tuesday: every offer is full before it starts.
+    let input = &mut snapshot.input;
+    let tuesday: Vec<_> = (input.offers.iter())
+        .filter(|o| o.day_id == "old-tue")
+        .map(|o| o.id.clone())
+        .collect();
+    input.restrictions.retain(|r| {
+        !tuesday.contains(&r.offer_id) || !matches!(r.condition, Condition::MaxParticipants { .. })
+    });
+    for offer_id in &tuesday {
+        input.restrictions.push(crate::model::Restriction {
+            offer_id: offer_id.clone(),
+            condition: Condition::MaxParticipants { value: 0 },
+        });
+    }
+    edit_run(&mut snapshot, "stale");
+    let reader = reader(&snapshot);
+    let query = AnalysisQuery {
+        period_id: "previous".into(),
+        ..Default::default()
+    };
+    let analysis = reader.analyze(&context(), &query).unwrap();
+    let [bottleneck] = analysis.bottlenecks.as_slice() else {
+        panic!("Ein Engpass erwartet");
+    };
+    assert!(bottleneck.offers_total > 100 && bottleneck.offers.len() == 10);
+    assert!(analysis.bottleneck_offers.is_none());
+    let pages = all_pages(|cursor| {
+        let query = AnalysisQuery {
+            offers_on_weekday: Some(2),
+            limit: Some(MAX_PAGE),
+            cursor,
+            ..query.clone()
+        };
+        let analysis = reader.analyze(&context(), &query).unwrap();
+        analysis.bottleneck_offers.unwrap()
+    });
+    assert!(pages.len() > 1);
+    let found: BTreeSet<_> = (pages.iter().flat_map(|p| &p.items))
+        .map(|o| &o.offer_id)
+        .collect();
+    assert_eq!(found.len(), bottleneck.offers_total);
+    let both = AnalysisQuery {
+        students_on_weekday: Some(2),
+        offers_on_weekday: Some(2),
+        ..query
+    };
+    assert_eq!(
+        problem(reader.analyze(&context(), &both)),
+        pair("invalid", "offers_on_weekday")
+    );
+}
+
+/// The change may also have removed what the query asks for.
+#[test]
+fn a_cursor_reports_a_change_before_anything_else() {
+    let snapshot = example();
+    let query = StudentQuery {
+        limit: Some(1),
+        ..in_current()
+    };
+    let cursor = reader(&snapshot).find_students(&query).unwrap();
+    let cursor = cursor.page.next_cursor;
+    assert!(cursor.is_some());
+    let empty = reader(&Snapshot::default());
+    let period_id = "current".to_owned();
+    let answers = [
+        problem(empty.find_students(&StudentQuery {
+            cursor: cursor.clone(),
+            ..query
+        })),
+        problem(empty.list_courses(&CourseQuery {
+            period_id: period_id.clone(),
+            cursor: cursor.clone(),
+            ..Default::default()
+        })),
+        problem(empty.wishes(&WishQuery {
+            period_id: period_id.clone(),
+            cursor: cursor.clone(),
+            ..Default::default()
+        })),
+        problem(empty.wish_options(&WishOptionQuery {
+            period_id: period_id.clone(),
+            cursor: cursor.clone(),
+            ..Default::default()
+        })),
+        problem(empty.results(
+            &context(),
+            &ResultQuery {
+                cursor: cursor.clone(),
+                ..results_of("current", ResultView::StudentLists)
+            },
+        )),
+        problem(empty.analyze(
+            &context(),
+            &AnalysisQuery {
+                period_id,
+                students_on_weekday: Some(2),
+                cursor,
+                ..Default::default()
+            },
+        )),
+    ];
+    assert_eq!(answers, [(); 6].map(|()| pair("conflict", "cursor")));
+}
+
+/// Mittagsband keeps this mode but never sets it. SQLite needs its companion files even to read.
+#[cfg(unix)]
+#[test]
+fn a_database_in_wal_mode_is_readable_and_stays_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let (directory, app) = stored(&example());
+    let path = app.active_path().unwrap();
+    let writer = rusqlite::Connection::open(&path).unwrap();
+    writer.pragma_update(None, "journal_mode", "WAL").unwrap();
+    drop(writer);
+    let before = fs::read(&path).unwrap();
+    app.reader(&context()).unwrap();
+    assert!(fs::read(&path).unwrap() == before);
+    for entry in fs::read_dir(directory.path()).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_name().to_str().unwrap().contains(".sqlite-") {
+            let mode = entry.metadata().unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "{:?}", entry.file_name());
+        }
+    }
 }

@@ -26,7 +26,7 @@ pub struct Entry {
     description: &'static str,
     schema: fn() -> JsonObject,
     /// Beantwortet einen Aufruf; die Eingabe ist JSON-Text.
-    pub answer: fn(&Service, &Context, &str) -> Result<String>,
+    answer: fn(&Service, &Context, &str) -> Result<String>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -101,6 +101,13 @@ pub const TOOLS: [Entry; 8] = [
 ];
 
 impl Entry {
+    /// Wie `answer`, aber nie nach Abbruch oder Zeitlimit; nicht jeder Schritt prüft beides selbst.
+    pub fn run(&self, service: &Service, ctx: &Context, input: &str) -> Result<String> {
+        let text = (self.answer)(service, ctx, input)?;
+        ctx.check()?;
+        Ok(text)
+    }
+
     pub fn describe(&self) -> Tool {
         // Fehlende Hinweise gelten bei MCP als „zerstörend“ und „nach außen gerichtet“.
         let hints = ToolAnnotations::from_raw(

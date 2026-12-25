@@ -28,7 +28,7 @@ pub struct StudentQuery {
     pub status: Option<StudentStatus>,
     /// Name eines Merkmals. Es gilt der Wert des Schuljahres, sonst der dauerhafte.
     pub attribute: Option<String>,
-    /// Gesuchter Wert zu `attribute`; ohne Angabe true. „ja“, 1 und true sind verschieden.
+    /// Gesuchter Wert zu `attribute`: true, false, Zahl oder Text; ohne Angabe true. „ja“, 1 und true sind verschieden.
     #[serde(default, deserialize_with = "present")]
     #[cfg_attr(feature = "schema", schemars(with = "Option<AttributeValue>"))]
     pub attribute_value: Option<JsonValue>,
@@ -53,7 +53,8 @@ fn present<'de, D: Deserializer<'de>>(value: D) -> Result<Option<JsonValue>, D::
     JsonValue::deserialize(value).map(Some)
 }
 
-/// What an attribute can be compared with; nested values are only possible in import files.
+/// What an attribute can be compared with. Nested values are only possible in import files and
+/// cannot be searched for.
 #[cfg(feature = "schema")]
 #[derive(schemars::JsonSchema)]
 #[serde(untagged)]
@@ -109,6 +110,7 @@ type Record<'a> = (&'a Student, &'a StudentYear);
 
 impl Reader {
     pub fn find_students(&self, query: &StudentQuery) -> Result<StudentList> {
+        self.start(query, query.cursor.as_deref())?;
         let input = self.input();
         let period = query.period_id.as_deref().map(|id| self.period(id));
         let period = period.transpose()?;
@@ -182,6 +184,16 @@ impl Reader {
             records.retain(|(_, year)| year.home_group == group);
         }
         if let Some(name) = &query.attribute {
+            let wanted = match &query.attribute_value {
+                None => JsonValue::Bool(true),
+                Some(
+                    value @ (JsonValue::Bool(_) | JsonValue::Number(_) | JsonValue::String(_)),
+                ) => value.clone(),
+                Some(_) => {
+                    let message = "Suchen lässt sich nur nach true, false, einer Zahl oder einem Text. Ohne attribute_value gilt true.";
+                    return Err(Error::new("invalid", message).at("attribute_value").into());
+                }
+            };
             let own = |(student, year): &Record<'_>| {
                 student.attributes.contains_key(name) || year.attributes.contains_key(name)
             };
@@ -191,14 +203,6 @@ impl Reader {
                 let names = names.map(String::as_str).collect();
                 return Err(unknown("Merkmal", "attribute", &names));
             }
-            let wanted = match &query.attribute_value {
-                None => JsonValue::Bool(true),
-                Some(JsonValue::Null) => {
-                    let message = "Nach null lässt sich nicht suchen. Bitte den gesuchten Wert angeben oder attribute_value weglassen, das bedeutet true.";
-                    return Err(Error::new("invalid", message).at("attribute_value").into());
-                }
-                Some(value) => value.clone(),
-            };
             records.retain(|(student, year)| {
                 model::attribute(student, year, name)
                     .is_some_and(|value| crate::domain::equal(value, &wanted))

@@ -37,7 +37,7 @@ fn example(name: &str) -> (tempfile::TempDir, Service) {
 
 fn answer(service: &Service, tool: &str, input: &str) -> anyhow::Result<String> {
     let tool = TOOLS.iter().find(|t| t.name == tool).unwrap();
-    (tool.answer)(service, &Context::background(), input)
+    tool.run(service, &Context::background(), input)
 }
 
 /// `expected` ist ein Ausschnitt: Felder und Listeneinträge dürfen fehlen, nicht abweichen.
@@ -230,6 +230,16 @@ fn wrong_arguments_and_the_values_of_absent_fields() {
         answer(&service, "find_students", sparse).unwrap(),
         answer(&service, "find_students", r#"{"period_id": "current"}"#).unwrap()
     );
+}
+
+#[test]
+fn no_answer_after_the_time_is_up() {
+    let (_directory, service) = example("engpass");
+    let guide = TOOLS.iter().find(|t| t.name == "get_guide").unwrap();
+    let ctx = Context::background().with_timeout(std::time::Duration::ZERO);
+    let error = guide.run(&service, &ctx, r#"{"topic": "model"}"#);
+    let error = mittagsband_core::application::describe(&error.unwrap_err());
+    assert_eq!(error.code, "time_limit");
 }
 
 #[test]

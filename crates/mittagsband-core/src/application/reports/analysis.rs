@@ -11,6 +11,9 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// Offers of a bottleneck in the summary. Usually there are only a few.
+const SHOWN: usize = 10;
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -20,7 +23,10 @@ pub struct AnalysisQuery {
     /// Zusätzlich die Schüler des Engpasses an diesem Wochentag nennen (1 = Montag bis 7 = Sonntag). Nur anfordern, wenn nach Namen gefragt ist.
     #[cfg_attr(feature = "schema", schemars(range(min = 1, max = 7)))]
     pub students_on_weekday: Option<i64>,
-    /// Schüler je Seite, 1 bis 200; ohne Angabe 50.
+    /// Alle Angebote des Engpasses an diesem Wochentag seitenweise nennen. Nur nötig, wenn offers_total größer ist als die Liste offers. Nicht zusammen mit `students_on_weekday`.
+    #[cfg_attr(feature = "schema", schemars(range(min = 1, max = 7)))]
+    pub offers_on_weekday: Option<i64>,
+    /// Schüler oder Angebote je Seite, 1 bis 200; ohne Angabe 50.
     #[serde(skip_serializing)]
     #[cfg_attr(feature = "schema", schemars(range(min = 1, max = 200)))]
     pub limit: Option<usize>,
@@ -40,6 +46,8 @@ pub struct Analysis {
     pub bottlenecks: Vec<Bottleneck>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bottleneck_students: Option<Page<AffectedStudent>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bottleneck_offers: Option<Page<BottleneckOffer>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -58,7 +66,8 @@ pub struct Bottleneck {
     pub affected_students: usize,
     pub available_seats: usize,
     pub affected_by_grade: BTreeMap<i64, usize>,
-    /// The only offers open to these students.
+    /// How many offers are open to these students; `offers` names only the first [`SHOWN`].
+    pub offers_total: usize,
     pub offers: Vec<BottleneckOffer>,
 }
 
@@ -82,28 +91,39 @@ pub struct AffectedStudent {
 impl Reader {
     /// A proven bottleneck is an answer, not an error.
     pub fn analyze(&self, ctx: &Context, query: &AnalysisQuery) -> Result<Analysis> {
+        self.start(query, query.cursor.as_deref())?;
         let period = self.period(&query.period_id)?;
         let index = PeriodIndex::new(self.input(), period);
         index.check_weekday(query.students_on_weekday)?;
+        index.check_weekday(query.offers_on_weekday)?;
+        let day = match (query.students_on_weekday, query.offers_on_weekday) {
+            (Some(_), Some(_)) => {
+                let message = "Bitte Schüler und Angebote getrennt abfragen.";
+                return Err(Error::new("invalid", message)
+                    .at("offers_on_weekday")
+                    .into());
+            }
+            (None, None) if query.cursor.is_some() || query.limit.is_some() => {
+                let message = "limit und cursor gelten hier nur zusammen mit students_on_weekday oder offers_on_weekday.";
+                return Err(Error::new("invalid", message)
+                    .at("students_on_weekday")
+                    .into());
+            }
+            (students, offers) => students.or(offers),
+        };
         let report = analyze_snapshot(ctx, &self.snapshot, &period.id);
         let report = report.or_else(|error| match error.downcast::<InfeasibleError>() {
             Ok(infeasible) => Ok(infeasible.report),
             Err(error) => Err(error),
         })?;
-        let named = match query.students_on_weekday {
-            Some(day) => {
-                let mut found = report.diagnostics.iter();
-                let found = found.find(|d| index.weekdays.get(d.day_id.as_str()) == Some(&day));
-                Some(self.affected(&index, found, query)?)
-            }
-            None if query.cursor.is_some() || query.limit.is_some() => {
-                let message = "limit und cursor gelten hier nur zusammen mit students_on_weekday.";
-                return Err(Error::new("invalid", message)
-                    .at("students_on_weekday")
-                    .into());
-            }
-            None => None,
-        };
+        let mut found = report.diagnostics.iter();
+        let found = found.find(|d| index.weekdays.get(d.day_id.as_str()).copied() == day);
+        let students = query.students_on_weekday;
+        let students = students.map(|_| self.affected(&index, found, query));
+        let offers = query.offers_on_weekday.map(|_| {
+            let rows = found.map(|d| offers(&index, d)).unwrap_or_default();
+            self.page(rows, query, query.cursor.as_deref(), query.limit, |o| o)
+        });
         let days = report.days.iter().map(|day| DayAnalysis {
             weekday: day.weekday,
             participants: day.students,
@@ -120,7 +140,8 @@ impl Reader {
                 .iter()
                 .map(|d| bottleneck(&index, d))
                 .collect(),
-            bottleneck_students: named,
+            bottleneck_students: students.transpose()?,
+            bottleneck_offers: offers.transpose()?,
         })
     }
 
@@ -151,14 +172,9 @@ fn bottleneck(index: &PeriodIndex<'_>, diagnostic: &Diagnostic) -> Bottleneck {
     {
         *grades.entry(grade).or_default() += 1;
     }
-    let offers = diagnostic.offer_ids.iter();
-    let offers = offers.filter_map(|id| index.offers.get(id.as_str()));
-    let offers = offers.map(|offer| BottleneckOffer {
-        offer_id: offer.id.clone(),
-        course_name: index.course_name(offer),
-        variant: offer.variant.clone(),
-        max_participants: index.conditions(&offer.id).max_participants,
-    });
+    let mut offers = offers(index, diagnostic);
+    let offers_total = offers.len();
+    offers.truncate(SHOWN);
     Bottleneck {
         weekday: index
             .weekdays
@@ -169,6 +185,20 @@ fn bottleneck(index: &PeriodIndex<'_>, diagnostic: &Diagnostic) -> Bottleneck {
         affected_students: diagnostic.required_seats,
         available_seats: diagnostic.available_seats,
         affected_by_grade: grades,
-        offers: offers.collect(),
+        offers_total,
+        offers,
     }
+}
+
+/// The only offers open to the students of a bottleneck.
+fn offers(index: &PeriodIndex<'_>, diagnostic: &Diagnostic) -> Vec<BottleneckOffer> {
+    let offers = diagnostic.offer_ids.iter();
+    let offers = offers.filter_map(|id| index.offers.get(id.as_str()));
+    let offers = offers.map(|offer| BottleneckOffer {
+        offer_id: offer.id.clone(),
+        course_name: index.course_name(offer),
+        variant: offer.variant.clone(),
+        max_participants: index.conditions(&offer.id).max_participants,
+    });
+    offers.collect()
 }

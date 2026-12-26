@@ -245,7 +245,7 @@ fn losses_need_a_backup_first() {
         only(&plan),
         [(
             Effect::Lost,
-            "Periode „Herbst“ entfällt mit allem, was dazugehört (Teilnehmer: 1, Veranstaltungstage: 1, Angebote: 1, Wünsche: 1, Zuteilungen: 1, Periodenmittel: 1, Laufnachweise: 1)"
+            "Periode „Herbst“ entfällt; es entfallen auch Teilnehmer: 1, Veranstaltungstage: 1, Angebote: 1, Wünsche: 1, Zuteilungen: 1, Periodenmittel: 1, Laufnachweise: 1"
         )]
     );
     // Something else is in the place of the directory.
@@ -279,8 +279,8 @@ fn every_loss_is_named() {
         (
             json_value!([{"op": "delete_school_year", "start_year": 2026}]),
             vec![
-                "Schuljahr 2026/27 entfällt mit allem, was dazugehört (Schüler: 1, Perioden: 1)",
-                "Periode „Herbst“ entfällt mit allem, was dazugehört (Teilnehmer: 1, Veranstaltungstage: 1, Angebote: 1, Wünsche: 1, Zuteilungen: 1, Periodenmittel: 1, Laufnachweise: 1)",
+                "Schuljahr 2026/27 entfällt; es entfallen auch Schülerangaben: 1, Perioden: 1",
+                "Periode „Herbst“ entfällt; es entfallen auch Teilnehmer: 1, Veranstaltungstage: 1, Angebote: 1, Wünsche: 1, Zuteilungen: 1, Periodenmittel: 1, Laufnachweise: 1",
                 "Mira Beispiel wird mit allen Angaben gelöscht, weil kein Schuljahr und keine Verteilung den Schüler mehr nennt",
             ],
         ),
@@ -1669,7 +1669,7 @@ fn a_day_that_comes_back_does_not_disappear() {
     let all = format!("{:#?}", plan.consequences);
     assert_eq!(
         lost[0],
-        "„Herbst“: Dienstag bleibt Veranstaltungstag, wird aber neu angelegt"
+        "„Herbst“: Dienstag bleibt Veranstaltungstag, der bisherige Eintrag wird aber ersetzt"
     );
     assert!(
         lost[1].contains("Angebot Basketball [Kennung o1] entfällt"),
@@ -1741,7 +1741,7 @@ fn only_wishes_that_disappear_are_counted_with_a_participation_or_period() {
     assert!(text.ends_with("(entfallende Wünsche: 0)"), "{text}");
     next.input.periods.remove(0);
     let text = find(list(&next), "period");
-    let counts = "(Teilnehmer: 1, Veranstaltungstage: 0, Angebote: 0, Wünsche: 0,";
+    let counts = " Teilnehmer: 1, Veranstaltungstage: 0, Angebote: 0, Wünsche: 0,";
     assert!(text.contains(counts), "{text}");
 }
 
@@ -1759,4 +1759,73 @@ fn unknown_ids_stay_short_and_different() {
     let [first, second] = ["a", "b"].map(|end| import(&format!("{long}{end}")));
     assert!(first.chars().count() < 300, "{first}");
     assert_ne!(first, second);
+    let wish = json_value!({"student_id": "s1", "day_id": long, "offer_id": "o1", "priority": 1});
+    let file = json_value!({"schema_version": 1, "wishes": [wish]});
+    let error = f.import(&file, true).err().unwrap().to_string();
+    assert!(error.chars().count() < 400, "{error}");
+}
+
+#[test]
+fn a_backup_can_put_another_day_in_the_place_of_a_lost_one() {
+    let [now, mut next] = exchanged_periods();
+    next.input.periods = now.input.periods.clone();
+    next.input.days.remove(0);
+    next.input.days[0].period_id = "p1".into();
+    next.input.offers.clear();
+    next.input.wishes.clear();
+    next.input.restrictions.clear();
+    let change = PreparedChange::replacement(&now, &next).unwrap();
+    let list = consequences::list(&Review::new(&now, change), Origin::Backup);
+    let days: Vec<_> = list.iter().filter(|c| c.record == "day").collect();
+    let texts: Vec<_> = days.iter().map(|c| c.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        [
+            "„Herbst“ (ab 2026-09-01): Dienstag bleibt Veranstaltungstag, der bisherige Eintrag wird aber ersetzt",
+            "Veranstaltungstag „Herbst“ (ab 2027-02-01), Dienstag → „Herbst“ (ab 2026-09-01), Dienstag",
+        ]
+    );
+}
+
+#[test]
+fn courses_that_look_the_same_carry_an_id() {
+    let now = varied(&Fixture::new());
+    let mut next = now.clone();
+    let [first, second] = &mut next.input.courses[..] else {
+        panic!()
+    };
+    std::mem::swap(&mut first.name, &mut second.name);
+    next.input.course_aliases[0].course_id = "c2".into();
+    let change = PreparedChange::replacement(&now, &next).unwrap();
+    let list = consequences::list(&Review::new(&now, change), Origin::Backup);
+    let alias = list.iter().find(|c| c.record == "course_alias").unwrap();
+    assert_eq!(
+        alias.text,
+        "Weitere Kennung alt: Kurs „Basketball“ [Kennung c1] → „Basketball“ [Kennung c2]"
+    );
+}
+
+/// A repeated wish is no promise that one of them stays.
+#[test]
+fn the_reason_for_a_repeated_wish_promises_nothing() {
+    let now = varied(&Fixture::new());
+    let ctx = Context::background();
+    let mut file = now.input.clone();
+    let wish = |offer: &str, priority| {
+        let mut wish = now.input.wishes[0].clone();
+        (wish.offer_id, wish.priority) = (offer.into(), priority);
+        wish
+    };
+    file.wishes = vec![wish("o1", 1), wish("o1", 2), wish("o2", 1)];
+    let file = serde_json::to_vec(&file).unwrap();
+    let file = model::decode_import(&ctx, file.as_slice()).unwrap();
+    let change = store::prepare_import(&ctx, &now, &file, false).unwrap();
+    let list = consequences::list(&Review::new(&now, change), Origin::Import);
+    let rejected = list.iter().filter(|c| c.effect == Effect::Rejected);
+    let rejected: Vec<_> = rejected.map(|c| c.text.as_str()).collect();
+    assert_eq!(rejected.len(), 3);
+    assert!(
+        rejected.iter().all(|t| !t.contains("erhalten")),
+        "{rejected:?}"
+    );
 }

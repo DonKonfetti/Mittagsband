@@ -11,6 +11,7 @@ use crate::{
     },
     model::{Condition, Dataset, Period, Student, StudentStatus, StudentYear, Wish},
     store::{RejectedWish, RemovedValue, Snapshot},
+    validation::short_id,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -75,22 +76,6 @@ pub(super) fn quoted(name: &str) -> String {
     format!("„{start}…“")
 }
 
-/// An ID that names nothing. It can contain anything, and only a part of it may differ.
-fn unknown(id: &str) -> String {
-    const PART: usize = 30;
-    let length = id.chars().count();
-    if length <= 2 * PART {
-        return id.escape_debug().to_string();
-    }
-    let part = |skip: usize| -> String { id.chars().skip(skip).take(PART).collect() };
-    let (start, end) = (part(0), part(length - PART));
-    format!(
-        "{}…{} ({length} Zeichen)",
-        start.escape_debug(),
-        end.escape_debug()
-    )
-}
-
 /// A period in words. Many have the same name every year; their beginning tells them apart.
 pub(super) fn period_name(period: &Period, known: [&Dataset; 2]) -> String {
     let name = quoted(&period.name);
@@ -145,6 +130,7 @@ pub(super) fn list(review: &Review, origin: Origin<'_>) -> Vec<Consequence> {
                 .collect()
         }),
         students: HashMap::new(),
+        courses: HashMap::new(),
         offers: HashMap::new(),
         out: vec![],
     };
@@ -270,8 +256,9 @@ struct List<'a> {
     restoring: bool,
     /// Provisional ID by final ID.
     references: HashMap<&'a str, &'a str>,
-    /// Who has a name, and which offers of a day look the same.
+    /// Who or what has a name, and which offers of a day look the same.
     students: HashMap<String, HashSet<&'a str>>,
+    courses: HashMap<String, HashSet<&'a str>>,
     offers: HashMap<(&'a str, i64, String), HashSet<&'a str>>,
     out: Vec<Consequence>,
 }
@@ -282,6 +269,10 @@ impl<'a> List<'a> {
             for student in &index.input.students {
                 let same = self.students.entry(student.display_name());
                 same.or_default().insert(&student.id);
+            }
+            for course in &index.input.courses {
+                let same = self.courses.entry(quoted(&course.name));
+                same.or_default().insert(&course.id);
             }
             for offer in &index.input.offers {
                 let key = index.offer_key(offer);
@@ -317,7 +308,7 @@ impl<'a> List<'a> {
 
     fn student(&self, id: &str) -> String {
         let student = self.next.students.get(id).or(self.old.students.get(id));
-        let mut name = student.map_or_else(|| unknown(id), |s| s.display_name());
+        let mut name = student.map_or_else(|| short_id(id), |s| s.display_name());
         if self.students.get(&name).is_some_and(|same| same.len() > 1) {
             name += &self.mark(id);
         }
@@ -350,7 +341,8 @@ impl<'a> List<'a> {
         }
     }
 
-    /// A day can only disappear and come back with another ID.
+    /// The day goes, but another one takes its place: a new one, or in a backup also one from
+    /// another period or weekday.
     fn is_replaced_day(&self, before: &str, after: &str) -> bool {
         let days = (self.old.days.get(before), self.next.days.get(after));
         matches!(days, (Some(b), Some(a)) if before != after
@@ -359,8 +351,22 @@ impl<'a> List<'a> {
     }
 
     fn course(&self, id: &str) -> String {
-        let course = self.next.courses.get(id).or(self.old.courses.get(id));
-        course.map_or_else(|| id.into(), |c| c.name.clone())
+        let index = if self.next.courses.contains_key(id) {
+            &self.next
+        } else {
+            &self.old
+        };
+        self.course_in(index, id)
+    }
+
+    /// The same words always mean the same course, before and after the change.
+    fn course_in(&self, index: &Index<'_>, id: &str) -> String {
+        let name = quoted(index.course(id));
+        if self.courses.get(&name).is_some_and(|same| same.len() > 1) {
+            name + &self.mark(id)
+        } else {
+            name
+        }
     }
 
     /// As it is called after the change, or before if it disappears.
@@ -387,7 +393,7 @@ impl<'a> List<'a> {
 
     fn offer_parts(&self, index: &Index<'_>, id: &str) -> (String, String) {
         let Some(offer) = index.offers.get(id) else {
-            return (unknown(id), String::new());
+            return (short_id(id), String::new());
         };
         let key = index.offer_key(offer);
         // Nothing forbids two offers that look the same.
@@ -411,7 +417,7 @@ impl<'a> List<'a> {
             // Only an import can name one that does not exist.
             let text = format!(
                 "Unbekannter Tag „{}“, {}",
-                unknown(day),
+                short_id(day),
                 self.student(student)
             );
             let ids = Ids {
@@ -455,7 +461,7 @@ impl<'a> List<'a> {
             let periods = periods.filter(|p| effects.deleted_periods.contains(&p.id));
             let periods = periods.count();
             let text = format!(
-                "Schuljahr {} entfällt mit allem, was dazugehört (Schüler: {students}, Perioden: {periods})",
+                "Schuljahr {} entfällt; es entfallen auch Schülerangaben: {students}, Perioden: {periods}",
                 year_name(*year)
             );
             let start_year = Some(*year);
@@ -480,7 +486,7 @@ impl<'a> List<'a> {
             let means = effects.removed_period_results.iter();
             let runs = effects.deleted_allocation_runs.iter();
             let text = format!(
-                "Periode {} entfällt mit allem, was dazugehört (Teilnehmer: {}, Veranstaltungstage: {}, Angebote: {}, Wünsche: {}, Zuteilungen: {}, Periodenmittel: {}, Laufnachweise: {})",
+                "Periode {} entfällt; es entfallen auch Teilnehmer: {}, Veranstaltungstage: {}, Angebote: {}, Wünsche: {}, Zuteilungen: {}, Periodenmittel: {}, Laufnachweise: {}",
                 self.period(id),
                 participants.filter(|p| p.period_id == *id).count(),
                 gone_days,
@@ -504,7 +510,7 @@ impl<'a> List<'a> {
             if self.next.periods.contains_key(day.period_id.as_str()) {
                 let mut next = self.next.input.days.iter();
                 let what = if next.any(|d| self.is_replaced_day(id, &d.id)) {
-                    "bleibt Veranstaltungstag, wird aber neu angelegt"
+                    "bleibt Veranstaltungstag, der bisherige Eintrag wird aber ersetzt"
                 } else {
                     "ist kein Veranstaltungstag mehr"
                 };
@@ -544,7 +550,7 @@ impl<'a> List<'a> {
             }
         }
         for id in &effects.deleted_courses {
-            let text = format!("Kurs {} entfällt ganz", quoted(&self.course(id)));
+            let text = format!("Kurs {} entfällt ganz", self.course(id));
             let course_id = Some(id.clone());
             let ids = Ids {
                 course_id,
@@ -556,7 +562,7 @@ impl<'a> List<'a> {
             if effects.deleted_course_aliases.contains(&alias.id)
                 && self.next.courses.contains_key(alias.course_id.as_str())
             {
-                let course = quoted(&self.course(&alias.course_id));
+                let course = self.course(&alias.course_id);
                 let text = format!("Kurs {course}: Die weitere Kennung {} entfällt", alias.id);
                 let course_id = Some(alias.course_id.clone());
                 let ids = Ids {
@@ -656,7 +662,7 @@ impl<'a> List<'a> {
         match collection {
             "courses" => {
                 ids.course_id = own;
-                (format!("Kurs {}", quoted(&self.course(id))), "course", ids)
+                (format!("Kurs {}", self.course(id)), "course", ids)
             }
             "offers" => {
                 ids.offer_id = own;
@@ -787,7 +793,7 @@ impl<'a> List<'a> {
         match self.next.offers.get(wish.offer_id.as_str()) {
             None => "weil das Angebot entfällt".into(),
             Some(offer) if self.is_replaced_day(&wish.day_id, &offer.day_id) => {
-                "weil der Tag neu angelegt wird".into()
+                "weil der Eintrag des Tages ersetzt wird".into()
             }
             Some(offer) if offer.day_id != wish.day_id => {
                 "weil das Angebot jetzt an einem anderen Tag stattfindet".into()
@@ -1173,15 +1179,9 @@ impl<'a> List<'a> {
                     days.map(|day| day.map_or(String::new(), |d| weekday_name(d.weekday)));
                 changes.value("Tag", &was, &now);
                 if before.course_id != after.course_id {
-                    let was = self.old.course(&before.course_id);
-                    let now = self.next.course(&after.course_id);
-                    if was == now {
-                        let ids = [&before.course_id, &after.course_id];
-                        let [was, now] = ids.map(|id| format!("{} [Kennung {id}]", quoted(was)));
-                        changes.value("Kurs", &was, &now);
-                    } else {
-                        changes.text("Kurs", was, now);
-                    }
+                    let was = self.course_in(&self.old, &before.course_id);
+                    let now = self.course_in(&self.next, &after.course_id);
+                    changes.value("Kurs", &was, &now);
                 }
                 changes.text("Variante", &before.variant, &after.variant);
                 let conditions = [&self.old, &self.next].map(|i| i.conditions(&before.id));
@@ -1420,7 +1420,7 @@ impl<'a> List<'a> {
                     "" => String::new(),
                     leader => format!(", Leitung {leader}"),
                 };
-                let text = format!("Kurs {}{leader}", quoted(&course.name));
+                let text = format!("Kurs {}{leader}", self.course(&course.id));
                 let ids = Ids {
                     reference: self.reference(&course.id),
                     ..Ids::default()
@@ -1433,7 +1433,7 @@ impl<'a> List<'a> {
             if let Some(before) = known.iter().find(|a| a.id == alias.id) {
                 if before.course_id != alias.course_id {
                     let sides = [(&self.old, before), (&self.next, alias)];
-                    let courses = sides.map(|(i, a)| quoted(i.course(&a.course_id)));
+                    let courses = sides.map(|(i, a)| self.course_in(i, &a.course_id));
                     let text = format!(
                         "Weitere Kennung {}: Kurs {} → {}",
                         alias.id, courses[0], courses[1]
@@ -1441,7 +1441,7 @@ impl<'a> List<'a> {
                     self.add(Effect::Changed, "course_alias", text, Ids::default());
                 }
             } else {
-                let course = quoted(&self.course(&alias.course_id));
+                let course = self.course(&alias.course_id);
                 let text = format!(
                     "Kurs {course} ist auch unter der Kennung {} bekannt",
                     alias.id

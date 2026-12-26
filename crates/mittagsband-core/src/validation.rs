@@ -214,6 +214,31 @@ impl<'a> Eligibility<'a> {
     }
 }
 
+const ID_PART: usize = 30;
+
+/// An ID from outside. It can contain anything, and only a part of it may differ.
+pub(crate) fn short_id(id: &str) -> String {
+    let length = id.chars().count();
+    if length <= 2 * ID_PART {
+        return id.escape_debug().to_string();
+    }
+    let part = |skip: usize| -> String { id.chars().skip(skip).take(ID_PART).collect() };
+    let (start, end) = (part(0), part(length - ID_PART));
+    format!(
+        "{}…{} ({length} Zeichen)",
+        start.escape_debug(),
+        end.escape_debug()
+    )
+}
+
+fn quoted_id(id: &str) -> String {
+    if id.chars().count() <= 2 * ID_PART {
+        format!("{id:?}")
+    } else {
+        format!("\"{}\"", short_id(id))
+    }
+}
+
 /// A wish that is not used, and why.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct RejectedWish {
@@ -230,8 +255,12 @@ impl std::fmt::Display for RejectedWish {
         let w = &self.wish;
         write!(
             f,
-            "Schüler {:?}, Tag {:?}, Wunsch {} ({:?}): {}",
-            w.student_id, w.day_id, w.priority, w.offer_id, self.reason
+            "Schüler {}, Tag {}, Wunsch {} ({}): {}",
+            quoted_id(&w.student_id),
+            quoted_id(&w.day_id),
+            w.priority,
+            quoted_id(&w.offer_id),
+            self.reason
         )
     }
 }
@@ -307,7 +336,7 @@ pub(crate) fn clean_wishes(
             };
             reject(
                 removed,
-                "mehrfach genanntes Angebot; höchste Priorität bleibt erhalten".into(),
+                "mehrfach genanntes Angebot; geprüft wird nur der Eintrag mit der höchsten Priorität".into(),
             );
         } else {
             best.insert(k, w.clone());

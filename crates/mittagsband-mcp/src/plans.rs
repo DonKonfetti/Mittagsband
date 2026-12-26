@@ -63,12 +63,27 @@ impl Plans {
         self.lifetime
     }
 
-    /// Kurz genug, um sie abzuschreiben, und zufällig, damit keine Kennung eines früheren
-    /// Programmlaufs zu einem anderen Plan passt.
+    /// Die Kennung ist kurz genug, um sie abzuschreiben, und zufällig, damit keine eines früheren
+    /// Programmlaufs zu einem anderen Plan passt. Bekannte vergibt der Server nicht noch einmal.
     pub fn add(&self, plan: Plan) -> Result<(String, Arc<Plan>)> {
-        let id = format!("plan_{}", &new_id()?[..8]);
+        self.add_as(plan, || Ok(format!("plan_{}", &new_id()?[..12])))
+    }
+
+    fn add_as(
+        &self,
+        plan: Plan,
+        mut next: impl FnMut() -> Result<String>,
+    ) -> Result<(String, Arc<Plan>)> {
         let plan = Arc::new(plan);
         let mut open = self.open();
+        let id = loop {
+            let id = next()?;
+            let saved = lock(&self.saved);
+            let known = open.iter().map(|o| &o.id).chain(saved.iter().map(|s| &s.0));
+            if known.into_iter().all(|known| *known != id) {
+                break id;
+            }
+        };
         while open.len() >= LIMIT {
             open.pop_front();
         }
@@ -220,6 +235,9 @@ mod tests {
             overview.unwrap().revision.unwrap()
         }
         fn plan(&self, year: i16, delete: bool) -> (String, Arc<Plan>) {
+            self.plans.add(self.prepare(year, delete)).unwrap()
+        }
+        fn prepare(&self, year: i16, delete: bool) -> Plan {
             use mittagsband_core::application::{CreateSchoolYear, DeleteSchoolYear};
             let operation: Operation = if delete {
                 DeleteSchoolYear { start_year: year }.into()
@@ -235,7 +253,7 @@ mod tests {
             let plan = self
                 .service
                 .plan_changes(&ctx, &self.revision(), &[operation]);
-            self.plans.add(plan.unwrap()).unwrap()
+            plan.unwrap()
         }
         fn apply(&self, id: &str, summary: &str, losses: Option<Losses>) -> Result<Applied> {
             let ctx = Context::background();
@@ -303,6 +321,19 @@ mod tests {
         assert_eq!(f.revision(), start);
         let applied = f.apply(&id, plan.summary(), Some(losses)).unwrap();
         assert!(applied.backup.is_some());
+    }
+
+    #[test]
+    fn no_plan_gets_a_known_id() {
+        let f = Fixture::new(LIFETIME);
+        let (saved, plan) = f.plan(2026, false);
+        f.apply(&saved, plan.summary(), None).unwrap();
+        let (open, _) = f.plan(2027, false);
+        let mut ids = [saved, open.clone(), "plan_neu".into()].into_iter();
+        let next = || Ok(ids.next().unwrap());
+        let (id, _) = f.plans.add_as(f.prepare(2028, false), next).unwrap();
+        assert_eq!(id, "plan_neu");
+        assert!(f.plans.get(&open).is_ok());
     }
 
     #[test]

@@ -5,7 +5,10 @@ use crate::{
         Conditions, LeftOut, OperationReview, Review, Takeover,
         reports::{weekday_name, year_name},
     },
-    domain::{Attributes, Course, Day, JsonValue, Offer, from_json_value},
+    domain::{
+        Allocation, AllocationHistory, AllocationRun, Attributes, Course, Day, JsonValue, Offer,
+        Score, from_json_value,
+    },
     model::{Condition, Dataset, Period, Student, StudentStatus, StudentYear, Wish},
     store::{RemovedValue, Snapshot},
 };
@@ -74,11 +77,12 @@ pub(super) fn quoted(name: &str) -> String {
 
 /// A period in words. Many have the same name every year; their beginning tells them apart.
 pub(super) fn period_name(period: &Period, known: [&Dataset; 2]) -> String {
+    let name = quoted(&period.name);
     let mut periods = known.iter().flat_map(|input| &input.periods);
-    if periods.any(|p| p.id != period.id && p.name == period.name) {
-        format!("{} (ab {})", quoted(&period.name), period.start)
+    if periods.any(|p| p.id != period.id && quoted(&p.name) == name) {
+        format!("{name} (ab {})", period.start)
     } else {
-        quoted(&period.name)
+        name
     }
 }
 
@@ -124,8 +128,11 @@ pub(super) fn list(review: &Review, origin: Origin<'_>) -> Vec<Consequence> {
                 .map(|(name, id)| (id.as_str(), name.as_str()))
                 .collect()
         }),
+        students: HashMap::new(),
+        offers: HashMap::new(),
         out: vec![],
     };
+    list.collect_names();
     list.lost_records();
     list.lost_values();
     list.wishes();
@@ -147,8 +154,6 @@ struct Index<'a> {
     days: HashMap<&'a str, &'a Day>,
     courses: HashMap<&'a str, &'a Course>,
     offers: HashMap<&'a str, &'a Offer>,
-    /// Offers of the same course on the same day.
-    alike: HashMap<(&'a str, &'a str), Vec<&'a Offer>>,
     participations: HashSet<(&'a str, &'a str)>,
     conditions: HashMap<&'a str, Conditions>,
 }
@@ -159,11 +164,6 @@ impl<'a> Index<'a> {
         for restriction in &input.restrictions {
             let offer = conditions.entry(restriction.offer_id.as_str());
             offer.or_default().add(&restriction.condition);
-        }
-        let mut alike = HashMap::<_, Vec<_>>::new();
-        for offer in &input.offers {
-            let key = (offer.day_id.as_str(), offer.course_id.as_str());
-            alike.entry(key).or_default().push(offer);
         }
         let years = input.student_years.iter();
         let participations = input.participations.iter();
@@ -177,7 +177,6 @@ impl<'a> Index<'a> {
             days: input.days.iter().map(|d| (d.id.as_str(), d)).collect(),
             courses: input.courses.iter().map(|c| (c.id.as_str(), c)).collect(),
             offers: input.offers.iter().map(|o| (o.id.as_str(), o)).collect(),
-            alike,
             participations: participations
                 .map(|p| (p.period_id.as_str(), p.student_id.as_str()))
                 .collect(),
@@ -229,10 +228,32 @@ struct List<'a> {
     restoring: bool,
     /// Provisional ID by final ID.
     references: HashMap<&'a str, &'a str>,
+    /// Who has a name, and which offers of a day look the same.
+    students: HashMap<String, HashSet<&'a str>>,
+    offers: HashMap<(&'a str, String), HashSet<&'a str>>,
     out: Vec<Consequence>,
 }
 
 impl<'a> List<'a> {
+    fn collect_names(&mut self) {
+        for input in [self.old.input, self.next.input] {
+            for student in &input.students {
+                let same = self.students.entry(student.display_name());
+                same.or_default().insert(&student.id);
+            }
+            for offer in &input.offers {
+                let key = (offer.day_id.as_str(), self.offer_label(offer));
+                self.offers.entry(key).or_default().insert(&offer.id);
+            }
+        }
+    }
+
+    /// What tells a record apart from another one with the same name.
+    fn mark(&self, id: &str) -> String {
+        let id = self.references.get(id).copied().unwrap_or(id);
+        format!(" [Kennung {id}]")
+    }
+
     fn add(&mut self, effect: Effect, record: &'static str, text: String, ids: Ids) {
         self.out.push(Consequence {
             effect,
@@ -254,7 +275,11 @@ impl<'a> List<'a> {
 
     fn student(&self, id: &str) -> String {
         let student = self.next.students.get(id).or(self.old.students.get(id));
-        student.map_or_else(|| id.into(), |s| s.display_name())
+        let mut name = student.map_or_else(|| id.into(), |s| s.display_name());
+        if self.students.get(&name).is_some_and(|same| same.len() > 1) {
+            name += &self.mark(id);
+        }
+        name
     }
 
     fn student_id(&self, id: &str) -> Option<String> {
@@ -281,25 +306,25 @@ impl<'a> List<'a> {
     }
 
     fn offer_name(&self, offer: &Offer) -> String {
-        let mut name = self.course(&offer.course_id);
-        if !offer.variant.is_empty() {
-            name += &format!(" ({})", offer.variant);
-        }
+        let label = self.offer_label(offer);
+        let key = (offer.day_id.as_str(), label);
         // Nothing forbids two offers that look the same.
-        if self.is_ambiguous(offer) {
-            let id = self.reference(&offer.id);
-            name += &format!(" [Kennung {}]", id.as_ref().unwrap_or(&offer.id));
-        }
-        name
+        let alike = self.offers.get(&key).is_some_and(|same| same.len() > 1);
+        let mark = if alike {
+            self.mark(&offer.id)
+        } else {
+            String::new()
+        };
+        key.1 + &mark
     }
 
-    fn is_ambiguous(&self, offer: &Offer) -> bool {
-        let key = (offer.day_id.as_str(), offer.course_id.as_str());
-        [&self.old, &self.next].into_iter().any(|index| {
-            let alike = index.alike.get(&key).into_iter().flatten();
-            let mut alike = alike.filter(|o| o.id != offer.id);
-            alike.any(|o| o.variant == offer.variant)
-        })
+    fn offer_label(&self, offer: &Offer) -> String {
+        let course = self.course(&offer.course_id);
+        let label = match offer.variant.as_str() {
+            "" => course,
+            variant => format!("{course} ({variant})"),
+        };
+        crate::model::normalize_home_group(&label)
     }
 
     /// Period, weekday and student of a wish list, as the beginning of a sentence.
@@ -714,42 +739,107 @@ impl<'a> List<'a> {
         let (old, next) = (self.review.change.expected(), self.review.snapshot());
         for period in &self.next.input.periods {
             let id = period.id.as_str();
-            let results = |snapshot: &Snapshot, index: &Index<'_>| {
-                let here = |day: &str| index.days.get(day).is_some_and(|d| d.period_id == id);
-                Snapshot {
-                    allocations: (snapshot.allocations.iter())
-                        .filter(|a| here(&a.day_id))
-                        .cloned()
-                        .collect(),
-                    period_results: (snapshot.period_results.iter())
-                        .filter(|r| r.period_id == id)
-                        .cloned()
-                        .collect(),
-                    allocation_runs: (snapshot.allocation_runs.iter())
-                        .filter(|r| r.period_id == id)
-                        .cloned()
-                        .collect(),
-                    ..Snapshot::default()
-                }
-            };
-            let [was, now] = [results(old, &self.old), results(next, &self.next)];
-            if now == Snapshot::default() || was.same_records(&now) {
+            let [was, now] = [
+                Results::of(old, &self.old, id),
+                Results::of(next, &self.next, id),
+            ];
+            if was == now {
                 continue;
             }
             let name = self.period_name(period);
-            let (effect, text) = if was == Snapshot::default() {
-                let text = format!("{name}: Die Verteilung kommt aus der Sicherung");
-                (Effect::Created, text)
-            } else {
-                let text = format!("{name}: Die Verteilung der Sicherung ersetzt die jetzige");
-                (Effect::Changed, text)
-            };
             let ids = Ids {
                 period_id: self.period_id(id),
                 ..Ids::default()
             };
-            self.add(effect, "result", text, ids);
+            // That a result disappears is already among the losses.
+            if let Some(run) = now.run {
+                let facts = evidence(run);
+                let (effect, text) = if let Some(before) = was.run {
+                    let changes = evidence(before).into_iter().zip(facts);
+                    let changes = changes.filter(|(was, now)| was != now);
+                    let changes =
+                        changes.map(|((field, was), (_, now))| format!("; {field} {was} → {now}"));
+                    let start = "Die Verteilung der Sicherung ersetzt die jetzige";
+                    (
+                        Effect::Changed,
+                        format!("{name}: {start}{}", changes.collect::<String>()),
+                    )
+                } else {
+                    let facts = facts.map(|(field, value)| format!("; {field} {value}"));
+                    let start = "Die Verteilung kommt aus der Sicherung";
+                    (
+                        Effect::Created,
+                        format!("{name}: {start}{}", facts.concat()),
+                    )
+                };
+                self.add(effect, "result", text, ids.clone());
+            }
+            let students: BTreeSet<_> = was.students.keys().chain(now.students.keys()).collect();
+            for student in students {
+                let results = [&was, &now].map(|r| r.students.get(*student));
+                self.replaced_result(&name, student, results, ids.clone());
+            }
         }
+    }
+
+    /// Seats, mean and history of one student in a period.
+    fn replaced_result(
+        &mut self,
+        period: &str,
+        student: &str,
+        [was, now]: [Option<&Personal<'_>>; 2],
+        ids: Ids,
+    ) {
+        let mut parts = vec![];
+        let mut lost = false;
+        let mut compare = |field: &str, was: Option<String>, now: Option<String>, counts: bool| {
+            parts.push(match (was, now) {
+                (Some(was), Some(now)) if was != now => format!("{field} {was} → {now}"),
+                (Some(was), None) => {
+                    lost |= counts;
+                    format!("{field} {was} entfällt")
+                }
+                (None, Some(now)) => format!("{field} {now}"),
+                _ => return,
+            });
+        };
+        let sides = [was, now];
+        let days = sides.iter().flatten().flat_map(|r| r.seats.keys());
+        for key in days.collect::<BTreeSet<_>>() {
+            let [was, now] = sides.map(|r| {
+                let seat = r?.seats.get(key)?;
+                let wish = match seat.priority {
+                    Some(priority) => format!("Wunsch {priority}"),
+                    None => "kein Wunsch".into(),
+                };
+                let offer = self.offer(&seat.offer_id);
+                Some(format!("{offer} ({wish}, Punkte {})", seat.score))
+            });
+            compare(&weekday_name(key.0), was, now, true);
+        }
+        let [before, after] = sides.map(|r| Some(r?.mean?.to_string()));
+        compare("Periodenmittel", before, after, true);
+        let [before, after] = sides.map(|r| {
+            let history = r?.history?;
+            let mean = history.mean.as_ref();
+            let mean = mean.map_or_else(|| "keine".into(), ToString::to_string);
+            Some(format!("{mean} mit Gewicht {}", history.weight))
+        });
+        compare("Historie", before, after, false);
+        if parts.is_empty() {
+            return;
+        }
+        let effect = match was {
+            _ if lost => Effect::Lost,
+            None => Effect::Created,
+            Some(_) => Effect::Changed,
+        };
+        let text = format!("{period}, {}: {}", self.student(student), parts.join("; "));
+        let ids = Ids {
+            student_id: self.student_id(student),
+            ..ids
+        };
+        self.add(effect, "allocation", text, ids);
     }
 
     /// Only what was not taken over; the rest appears among the new records.
@@ -760,7 +850,7 @@ impl<'a> List<'a> {
                 Takeover::Student {
                     start_year,
                     student_id,
-                    previous_grade,
+                    source,
                     selected: false,
                     reason,
                     ..
@@ -777,8 +867,9 @@ impl<'a> List<'a> {
                         LeftOut::Deselected => "abgewählt",
                     };
                     let text = format!(
-                        "{} (bisher Klasse {previous_grade}) kommt nicht in das Schuljahr {}: {reason}",
+                        "{} (bisher Klasse {}) kommt nicht in das Schuljahr {}: {reason}",
                         self.student(student_id),
+                        source.grade,
                         year_name(*start_year)
                     );
                     let ids = Ids {
@@ -991,9 +1082,7 @@ impl<'a> List<'a> {
                     ..Ids::default()
                 };
                 self.add(Effect::Created, "period", text, ids);
-                if participants > 0 {
-                    self.unusual_participants(period);
-                }
+                self.unusual_participants(period, participants);
             }
         }
         for day in &next.days {
@@ -1018,7 +1107,25 @@ impl<'a> List<'a> {
     }
 
     /// A new period normally has the active students. Its text only tells their number.
-    fn unusual_participants(&mut self, period: &Period) {
+    fn unusual_participants(&mut self, period: &Period, participants: usize) {
+        if participants == 0 {
+            let years = self.next.input.student_years.iter();
+            let active = years
+                .filter(|y| y.start_year == period.start_year && y.status == StudentStatus::Active);
+            let active = active.count();
+            if active > 0 {
+                let text = format!(
+                    "{}: Niemand nimmt teil, auch keiner der aktiven Schüler des Schuljahres ({active})",
+                    self.period_name(period)
+                );
+                let ids = Ids {
+                    reference: self.reference(&period.id),
+                    ..Ids::default()
+                };
+                self.add(Effect::Notice, "participation", text, ids);
+            }
+            return;
+        }
         for year in &self.next.input.student_years {
             if year.start_year != period.start_year {
                 continue;
@@ -1052,7 +1159,8 @@ impl<'a> List<'a> {
             }
             let years = years.get(&student.id).into_iter().flatten();
             let years = years.map(|y| format!("; {}: {}", year_name(y.start_year), details(y)));
-            let mut text = format!("{}, Geschlecht {}", student.display_name(), student.gender);
+            let name = self.student(&student.id);
+            let mut text = format!("{name}, Geschlecht {}", student.gender);
             for (name, value) in &student.attributes {
                 text += &format!(", Merkmal {name} {}", shown(value));
             }
@@ -1069,10 +1177,10 @@ impl<'a> List<'a> {
                 Takeover::Student {
                     start_year,
                     student_id,
-                    source_year,
+                    source,
                     selected: true,
                     ..
-                } => Some(((*start_year, student_id.as_str()), *source_year)),
+                } => Some(((*start_year, student_id.as_str()), &**source)),
                 _ => None,
             })
             .collect();
@@ -1091,10 +1199,7 @@ impl<'a> List<'a> {
                 student_id: Some(student_id),
                 ..Ids::default()
             };
-            let source = taken.get(&key).map(|source| (*source, key.1));
-            let source =
-                source.and_then(|key| self.next.years.get(&key).or(self.old.years.get(&key)));
-            if let Some(source) = source {
+            if let Some(source) = taken.get(&key) {
                 let mut text = format!(
                     "{name} in das Schuljahr {school_year}: Klasse {} → {}, {}",
                     source.grade,
@@ -1206,6 +1311,88 @@ impl<'a> List<'a> {
             });
         }
     }
+}
+
+/// Stored result of a period.
+#[derive(PartialEq)]
+struct Results<'a> {
+    run: Option<&'a AllocationRun>,
+    students: BTreeMap<&'a str, Personal<'a>>,
+}
+
+#[derive(Default, PartialEq)]
+struct Personal<'a> {
+    /// By weekday and ID of the day.
+    seats: BTreeMap<(i64, &'a str), &'a Allocation>,
+    mean: Option<&'a Score>,
+    history: Option<&'a AllocationHistory>,
+}
+
+impl<'a> Results<'a> {
+    fn of(snapshot: &'a Snapshot, index: &Index<'a>, period: &str) -> Self {
+        let mut students = BTreeMap::<&str, Personal<'_>>::new();
+        for seat in &snapshot.allocations {
+            let day = index.days.get(seat.day_id.as_str());
+            if let Some(day) = day.filter(|d| d.period_id == period) {
+                let own = students.entry(&seat.student_id).or_default();
+                own.seats.insert((day.weekday, &day.id), seat);
+            }
+        }
+        let means = snapshot.period_results.iter();
+        for result in means.filter(|r| r.period_id == period) {
+            students.entry(&result.student_id).or_default().mean = Some(&result.score);
+        }
+        let mut runs = snapshot.allocation_runs.iter();
+        let run = runs.find(|r| r.period_id == period);
+        for history in run.into_iter().flat_map(|run| &run.history) {
+            students.entry(&history.student_id).or_default().history = Some(history);
+        }
+        Self { run, students }
+    }
+}
+
+/// Everything a run proves, except for single students.
+fn evidence(run: &AllocationRun) -> [(&'static str, String); 11] {
+    fn list<T: ToString>(values: &[T]) -> String {
+        let values: Vec<_> = values.iter().map(ToString::to_string).collect();
+        if values.is_empty() {
+            "keine".into()
+        } else {
+            values.join(", ")
+        }
+    }
+    let word =
+        |known: &str, word: &str, other: &str| if known == word { other } else { known }.to_owned();
+    let state = word(&run.result_state, "valid", "gültig");
+    let status = word(&run.status, "optimal", "nachweislich bestmöglich");
+    let value = &run.value;
+    [
+        ("Zustand", word(&state, "stale", "veraltet")),
+        ("Ergebnis", word(&status, "feasible", "zulässig")),
+        (
+            "Zeitlimit",
+            if run.timed_out {
+                "erreicht"
+            } else {
+                "eingehalten"
+            }
+            .into(),
+        ),
+        (
+            "Schüler ohne erfüllten Wunsch",
+            value.students_without_fulfilled_wish.to_string(),
+        ),
+        ("Gesamtpunktzahl", value.total_score.to_string()),
+        (
+            "gewichtete Wunschabdeckung",
+            list(&[&value.weighted_fairness]),
+        ),
+        ("Wünsche je Tag", run.max_wishes.to_string()),
+        ("Punkte", list(&run.scores)),
+        ("bewiesene Stufen", list(&run.proven_stages)),
+        ("Status der Stufen", list(&run.stage_statuses)),
+        ("Zielregel", run.objective_policy.clone()),
+    ]
 }
 
 fn scores(period: &Period) -> String {

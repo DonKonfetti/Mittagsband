@@ -218,7 +218,7 @@ impl Effects {
             allocations: self.removed_allocations.len(),
             period_results: self.removed_period_results.len(),
             allocation_runs: self.deleted_allocation_runs.len(),
-            values: self.removed_values.len(),
+            values: self.removed_values.iter().map(RemovedValue::count).sum(),
         }
     }
 }
@@ -255,6 +255,16 @@ pub struct ChangedValue {
     /// For attributes and conditions only those that change.
     pub before: JsonValue,
     pub after: JsonValue,
+}
+impl RemovedValue {
+    /// Attributes and conditions are listed together, but each of them is a value of its own.
+    fn count(&self) -> usize {
+        match (self.field, &self.value) {
+            ("attributes", JsonValue::Object(values)) => values.len(),
+            ("conditions", JsonValue::Array(values)) => values.len(),
+            _ => 1,
+        }
+    }
 }
 impl std::fmt::Display for RemovedValue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

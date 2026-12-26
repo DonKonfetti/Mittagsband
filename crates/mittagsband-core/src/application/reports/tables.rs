@@ -78,7 +78,18 @@ impl Reader {
             rows: vec![],
             warning: (report.result_state == "stale").then_some(STALE),
         };
+        // Offers of a day can have the same course and variant. Only their IDs differ then.
+        let mut alike = HashMap::<_, usize>::new();
+        for list in &report.course_lists {
+            let label = course(&list.course_name, &list.variant);
+            *alike.entry((list.weekday, label)).or_default() += 1;
+        }
+        let is_ambiguous = |weekday: i64, name: &str, variant: &str| {
+            alike.get(&(weekday, course(name, variant))) > Some(&1)
+        };
         if query.by_course {
+            let mut lists = report.course_lists.iter();
+            let marked = lists.any(|l| is_ambiguous(l.weekday, &l.course_name, &l.variant));
             let headings = [
                 "Wochentag",
                 "Kurs",
@@ -91,6 +102,9 @@ impl Reader {
                 "Erfüllter Wunsch",
             ];
             table.headings = headings.map(Into::into).into();
+            if marked {
+                table.headings.push("Angebotskennung".into());
+            }
             let mut lists: Vec<_> = report.course_lists.iter().collect();
             lists.sort_by_key(|l| (l.weekday, &l.course_name, &l.variant, &l.offer_id));
             for list in lists {
@@ -100,6 +114,7 @@ impl Reader {
                     list.variant.clone(),
                     list.leader.clone(),
                 ];
+                let id = marked.then(|| list.offer_id.clone());
                 let students = list.students.iter().filter(|s| wants(&s.student_id));
                 let mut students: Vec<_> = students
                     .filter_map(|p| Some((*index.students.get(p.student_id.as_str())?, p)))
@@ -108,9 +123,14 @@ impl Reader {
                 if list.students.is_empty() && wanted.is_none() {
                     // An offer without students must not look forgotten.
                     let empty = std::iter::repeat_n(String::new(), 5);
-                    table
-                        .rows
-                        .push(offer.iter().cloned().chain(empty).collect());
+                    table.rows.push(
+                        offer
+                            .iter()
+                            .cloned()
+                            .chain(empty)
+                            .chain(id.clone())
+                            .collect(),
+                    );
                 }
                 for (student, place) in students {
                     let student = [
@@ -120,9 +140,14 @@ impl Reader {
                         group(&student.id).into(),
                         place.priority.map_or(String::new(), |p| p.to_string()),
                     ];
-                    table
-                        .rows
-                        .push(offer.iter().cloned().chain(student).collect());
+                    table.rows.push(
+                        offer
+                            .iter()
+                            .cloned()
+                            .chain(student)
+                            .chain(id.clone())
+                            .collect(),
+                    );
                 }
             }
         } else {
@@ -143,7 +168,14 @@ impl Reader {
                 let seats = weekdays.iter().map(|day| {
                     let mut seats = list.allocations.iter();
                     let seat = seats.find(|seat| seat.weekday == *day);
-                    seat.map_or(String::new(), |s| course(&s.course_name, &s.variant))
+                    seat.map_or(String::new(), |s| {
+                        let label = course(&s.course_name, &s.variant);
+                        if is_ambiguous(*day, &s.course_name, &s.variant) {
+                            format!("{label} [Kennung {}]", s.allocation.offer_id)
+                        } else {
+                            label
+                        }
+                    })
                 });
                 let fields = [
                     student.last_name.clone(),

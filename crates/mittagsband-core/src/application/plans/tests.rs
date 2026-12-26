@@ -698,11 +698,15 @@ fn a_backup_names_everything_it_replaces() {
     let empty = Snapshot::default();
     let review = Review::new(&empty, PreparedChange::replacement(&empty, &now).unwrap());
     let list = consequences::list(&review, Origin::Backup);
-    let text = "„Herbst“: Die Verteilung kommt aus der Sicherung";
-    assert!(
-        list.iter()
-            .any(|c| c.effect == Effect::Created && c.text == text)
-    );
+    let created = list.iter().filter(|c| c.effect == Effect::Created);
+    let created: Vec<_> = created.map(|c| c.text.as_str()).collect();
+    for start in [
+        "„Herbst“: Die Verteilung kommt aus der Sicherung; Zustand gültig; Ergebnis nachweislich bestmöglich; ",
+        "„Herbst“, Mira Beispiel: Dienstag Basketball (Wunsch 1, Punkte 1); Periodenmittel 1; Historie keine mit Gewicht 0",
+    ] {
+        let found = created.iter().any(|text| text.starts_with(start));
+        assert!(found, "{start}: {created:#?}");
+    }
 }
 
 #[test]
@@ -718,6 +722,13 @@ fn a_backup_fills_an_empty_or_missing_plan_and_saves_a_damaged_one() {
     };
     let missing = f.restore(&backup);
     assert!(f.files().is_empty());
+    let names = |plan: &Plan| {
+        let students = plan.consequences.iter().filter(|c| c.record == "student");
+        students
+            .map(|c| (c.effect, c.text.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(names(&missing).len(), backup.input.students.len());
     assert!(!missing.is_destructive() && missing.replacement().unwrap().before.is_none());
     let (created, empty) = f.app.create_plan(&ctx).unwrap();
     assert!(created && empty == Some(f.base()));
@@ -738,6 +749,7 @@ fn a_backup_fills_an_empty_or_missing_plan_and_saves_a_damaged_one() {
     assert_eq!(code(f.app.create_plan(&ctx)), "database_damaged");
     let plan = f.restore(&backup);
     assert!(plan.is_destructive() && plan.losses().is_empty());
+    assert_eq!(names(&plan), names(&missing));
     let applied = f.apply(&plan).unwrap();
     assert_eq!(applied.damaged_file, Some(database.display().to_string()));
     assert!(database.exists());
@@ -846,8 +858,10 @@ fn a_new_period_names_who_is_missing() {
             .filter(|text| text.starts_with("„Winter“"))
             .collect::<Vec<_>>()
     };
-    // The number alone says enough.
-    assert_eq!(notices(&next), Vec::<String>::new());
+    assert_eq!(
+        notices(&next),
+        ["„Winter“: Niemand nimmt teil, auch keiner der aktiven Schüler des Schuljahres (2)"]
+    );
     let mut participation = now.input.participations[0].clone();
     participation.period_id = "p2".into();
     next.input.participations.push(participation.clone());
@@ -860,4 +874,162 @@ fn a_new_period_names_who_is_missing() {
             "„Winter“: Ida Beispiel nimmt teil, Status inaktiv"
         ]
     );
+}
+
+#[test]
+fn a_backup_names_every_changed_seat() {
+    let f = Fixture::new();
+    let now = f.stored();
+    let score = |text: &str| crate::domain::Score::new(text).unwrap();
+    let list = |alter: &dyn Fn(&mut Snapshot)| {
+        let mut other = now.clone();
+        let mut chess = other.input.courses[0].clone();
+        (chess.id, chess.name) = ("c2".into(), "Schach".into());
+        other.input.courses.push(chess);
+        let mut offer = other.input.offers[0].clone();
+        (offer.id, offer.course_id) = ("o2".into(), "c2".into());
+        other.input.offers.push(offer);
+        let before = other.clone();
+        alter(&mut other);
+        let change = PreparedChange::replacement(&before, &other).unwrap();
+        let list = consequences::list(&Review::new(&before, change), Origin::Backup);
+        let list = list.into_iter().filter(|c| c.effect != Effect::Notice);
+        list.map(|c| (c.effect, c.record, c.text))
+            .collect::<Vec<_>>()
+    };
+    let mean = score("1/2");
+    let changed = list(&|s| {
+        let seat = &mut s.allocations[0];
+        (seat.offer_id, seat.priority, seat.score) = ("o2".into(), None, score("0"));
+        s.period_results[0].score = mean.clone();
+        s.allocation_runs[0].value.total_score = score("0");
+    });
+    assert_eq!(
+        changed,
+        [
+            (
+                Effect::Changed,
+                "result",
+                "„Herbst“: Die Verteilung der Sicherung ersetzt die jetzige; Gesamtpunktzahl 1 → 0".into()
+            ),
+            (
+                Effect::Changed,
+                "allocation",
+                "„Herbst“, Mira Beispiel: Dienstag Basketball (Wunsch 1, Punkte 1) → Schach (kein Wunsch, Punkte 0); Periodenmittel 1 → 1/2".into()
+            ),
+        ]
+    );
+    let lost = list(&|s| {
+        s.allocations.clear();
+        s.period_results.clear();
+        s.allocation_runs.clear();
+    });
+    let lost: Vec<_> = lost
+        .iter()
+        .map(|(e, _, text)| (*e, text.as_str()))
+        .collect();
+    assert_eq!(lost.len(), 2);
+    assert_eq!(lost[0].0, Effect::Lost);
+    assert!(
+        lost[0]
+            .1
+            .contains("(Zuteilungen: 1, Periodenmittel: 1, Laufnachweise: 1)")
+    );
+    assert_eq!(lost[1].0, Effect::Lost);
+    assert!(lost[1].1.starts_with(
+        "„Herbst“, Mira Beispiel: Dienstag Basketball (Wunsch 1, Punkte 1) entfällt; Periodenmittel 1 entfällt"
+    ));
+}
+
+#[test]
+fn single_values_are_counted_even_if_listed_together() {
+    let f = Fixture::new();
+    f.apply(&f.plan(json_value!([
+        {"op": "update_student", "student_id": "s1", "set_attributes": {"a": 1, "b": 2}}
+    ])))
+    .unwrap();
+    let plan = f.plan(json_value!([
+        {"op": "update_student", "student_id": "s1", "remove_attributes": ["a", "b"]}
+    ]));
+    assert_eq!(plan.losses().values, 2);
+    assert!(
+        plan.summary().starts_with("Verloren: 2 Angaben."),
+        "{}",
+        plan.summary()
+    );
+    assert_eq!(texts(&plan, Effect::Lost).len(), 1);
+}
+
+#[test]
+fn names_that_only_look_alike_carry_an_id() {
+    let f = Fixture::new();
+    let mut now = f.stored();
+    for (id, name, variant) in [("k1", "Kunst", "AG"), ("k2", "Kunst (AG)", "")] {
+        let mut course = now.input.courses[0].clone();
+        (course.id, course.name) = (id.into(), name.into());
+        now.input.courses.push(course);
+        let mut offer = now.input.offers[0].clone();
+        (offer.id, offer.course_id) = (format!("o-{id}"), id.into());
+        offer.variant = variant.into();
+        now.input.offers.push(offer);
+    }
+    now.input.wishes[0].offer_id = "o-k1".into();
+    let mut next = now.clone();
+    next.input.wishes[0].offer_id = "o-k2".into();
+    let mut twin = now.input.students[0].clone();
+    twin.id = "s2".into();
+    next.input.students.push(twin);
+    let change = PreparedChange::replacement(&now, &next).unwrap();
+    let list = consequences::list(&Review::new(&now, change), Origin::Backup);
+    let text = "„Herbst“, Dienstag, Mira Beispiel [Kennung s1]: Kunst (AG) [Kennung o-k2]; bisher Kunst (AG) [Kennung o-k1]";
+    assert!(list.iter().any(|c| c.text == text), "{list:#?}");
+}
+
+#[test]
+fn a_takeover_keeps_the_source_it_was_made_from() {
+    let f = Fixture::new();
+    let plan = f.plan(json_value!([
+        {"op": "create_school_year", "start_year": 2027, "source_year": 2026},
+        {"op": "set_student_year", "student_id": "s1", "start_year": 2026, "grade": 7,
+         "home_group": "Eulen"},
+    ]));
+    assert_eq!(
+        texts(&plan, Effect::TakenOver),
+        ["Mira Beispiel in das Schuljahr 2027/28: Klasse 3 → 4, aktiv"]
+    );
+    assert_eq!(
+        texts(&plan, Effect::Changed),
+        ["Mira Beispiel, Schuljahr 2026/27: Klasse 3 → 7; Stammgruppe „Koalas“ → „Eulen“"]
+    );
+}
+
+/// A busy lock leaves the plan usable, and a state that is already there is no conflict.
+#[test]
+fn a_restore_tells_a_lock_from_a_conflict() {
+    let ctx = Context::background();
+    let f = Fixture::new();
+    let mut backup = f.stored();
+    backup.input.students[0].first_name = "Mara".into();
+    let plan = f.restore(&backup);
+    let lock = crate::application::acquire_allocation_lock(&f.app.db_path).unwrap();
+    assert_eq!(code(f.apply(&plan)), "database_in_use");
+    drop(lock);
+    assert_eq!(f.apply(&plan).unwrap().status, "saved");
+
+    let dir = tempfile::tempdir().unwrap();
+    let app = Service::new(dir.path(), None);
+    let f = Fixture {
+        dir,
+        app,
+        now: Snapshot::default(),
+    };
+    let plans = [f.restore(&backup), f.restore(&backup)];
+    let lock = crate::application::acquire_creation_lock(&f.app.db_path).unwrap();
+    assert_eq!(code(f.apply(&plans[0])), "database_in_use");
+    drop(lock);
+    assert_eq!(f.apply(&plans[0]).unwrap().status, "saved");
+    let again = f.apply(&plans[1]).unwrap();
+    assert_eq!((again.status, again.backup), ("already_stored", None));
+    assert_eq!(again.revision, Some(f.base()));
+    assert!(f.app.read_only(&ctx).unwrap().same_records(&backup));
 }

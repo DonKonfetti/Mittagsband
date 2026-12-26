@@ -349,29 +349,30 @@ impl Step<'_> {
         let Some(source_year) = o.source_year else {
             return;
         };
-        let rows = draft.rows().iter().map(|row| Takeover::Student {
-            start_year,
-            student_id: row.student_id().into(),
-            source_year,
-            previous_grade: row.previous_grade(),
-            selected: row.selected,
-            reason: if row.leaves() {
-                LeftOut::BeyondLastGrade
-            } else if row.status == StudentStatus::Active {
-                LeftOut::Deselected
-            } else {
-                LeftOut::Inactive
-            },
+        let years = self.state.input.student_years.iter();
+        let years: Vec<_> = years.filter(|y| y.start_year == source_year).collect();
+        let sources: HashMap<_, _> = years.iter().map(|y| (y.student_id.as_str(), *y)).collect();
+        let rows = draft.rows().iter().filter_map(|row| {
+            Some(Takeover::Student {
+                start_year,
+                student_id: row.student_id().into(),
+                source: Box::new((*sources.get(row.student_id())?).clone()),
+                selected: row.selected,
+                reason: if row.leaves() {
+                    LeftOut::BeyondLastGrade
+                } else if row.status == StudentStatus::Active {
+                    LeftOut::Deselected
+                } else {
+                    LeftOut::Inactive
+                },
+            })
         });
         // The draft leaves them out without a word.
-        let years = self.state.input.student_years.iter();
-        let departed = years
-            .filter(|y| Some(y.start_year) == o.source_year && y.status == StudentStatus::Departed);
+        let departed = years.iter().filter(|y| y.status == StudentStatus::Departed);
         let departed = departed.map(|year| Takeover::Student {
             start_year,
             student_id: year.student_id.clone(),
-            source_year,
-            previous_grade: year.grade,
+            source: Box::new((*year).clone()),
             selected: false,
             reason: LeftOut::Departed,
         });

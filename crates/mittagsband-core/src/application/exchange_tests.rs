@@ -246,6 +246,27 @@ fn lists_open_in_a_spreadsheet() {
 }
 
 #[test]
+fn lists_tell_offers_apart_that_look_the_same() {
+    let mut f = Fixture::new();
+    let mut input = f.now.input.clone();
+    let mut twin = input.offers[0].clone();
+    twin.id = "zwilling".into();
+    input.offers.push(twin);
+    let ctx = Context::background();
+    let review = f.app.prepare_change(&ctx, &f.now, input).unwrap();
+    f.now = f.app.commit(&ctx, &review).unwrap();
+    f.allocate();
+    f.export(ExportKind::CourseLists, "k.csv").unwrap();
+    f.export(ExportKind::StudentLists, "s.csv").unwrap();
+    let read = |name: &str| fs::read_to_string(f.own().join(name)).unwrap();
+    let courses = read("k.csv");
+    let lines: Vec<_> = courses.lines().collect();
+    assert!(lines[0].ends_with(";Angebotskennung"));
+    assert!(lines[1].ends_with(";o1") && lines[2].ends_with(";zwilling"));
+    assert!(read("s.csv").contains(";Basketball [Kennung o1];"));
+}
+
+#[test]
 fn a_stale_list_says_so_in_every_row() {
     let mut f = Fixture::new();
     f.allocate();

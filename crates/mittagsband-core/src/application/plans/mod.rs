@@ -215,9 +215,16 @@ impl Service {
             Current::Unreadable(_) | Current::Missing => (None, None, false),
         };
         let losses = change.as_ref().map(Review::losses).unwrap_or_default();
-        let consequences = change.as_ref().filter(|_| !unchanged);
-        let consequences =
-            consequences.map_or(vec![], |change| consequences::list(change, Origin::Backup));
+        let consequences = match &change {
+            _ if unchanged => vec![],
+            Some(change) => consequences::list(change, Origin::Backup),
+            // Nothing readable to compare with, so everything in the backup is new.
+            None => {
+                let empty = Snapshot::default();
+                let change = PreparedChange::replacement(&empty, &backup)?;
+                consequences::list(&Review::new(&empty, change), Origin::Backup)
+            }
+        };
         let destructive = match &seen {
             Current::Readable(old) => **old != Snapshot::default() && !unchanged,
             Current::Unreadable(_) => true,
@@ -268,8 +275,10 @@ impl Service {
             Action::Restore { backup, seen } => match seen {
                 Current::Readable(old) => (&**old, &**backup),
                 seen => {
-                    self.restore_beside(ctx, seen, backup)
-                        .map_err(|cause| not_saved(cause, RESTORE_FAILED))?;
+                    if let Err(cause) = self.restore_beside(ctx, seen, backup) {
+                        let same = |now: &Current| now == seen;
+                        return self.refused(cause, same, backup, applied);
+                    }
                     if let Current::Unreadable(path) = seen {
                         applied.damaged_file = Some(path.display().to_string());
                     }
@@ -301,6 +310,10 @@ impl Service {
             Action::Restore { backup, .. } => self.restore(ctx, expected, backup),
         };
         if let Err(cause) = saved {
+            if describe(&cause).code == "conflict" {
+                let same = |now: &Current| matches!(now, Current::Readable(s) if **s == *expected);
+                return self.refused(cause, same, next, applied);
+            }
             self.settle(cause, expected, next, applied.backup.as_deref())?;
         }
         applied.revision = self.stored_revision(next);
@@ -336,6 +349,39 @@ impl Service {
             Ok(snapshot) => Ok(Current::Readable(Box::new(snapshot))),
             Err(cause) if is_damaged(&cause) => Ok(Current::Unreadable(path)),
             Err(cause) => Err(explain(cause)),
+        }
+    }
+
+    /// Nothing was saved. A conflict can have three reasons: another program holds the lock and
+    /// the plan still fits, it has stored just this state, or a different one.
+    fn refused(
+        &self,
+        cause: anyhow::Error,
+        same: impl Fn(&Current) -> bool,
+        next: &Snapshot,
+        mut applied: Applied,
+    ) -> Result<Applied> {
+        let error = describe(&cause);
+        if error.code != "conflict" {
+            return Err(not_saved(cause, RESTORE_FAILED));
+        }
+        let ctx = Context::background().with_timeout(READ_BACK);
+        match self.inspect_read_only(&ctx) {
+            Ok(now) if same(&now) => {
+                Err(cause.context(Error::new("database_in_use", &error.message)))
+            }
+            Ok(Current::Readable(now)) if now.same_records(next) => {
+                applied.status = "already_stored";
+                // A copy made before this attempt is still a good backup.
+                applied.message = Some(if applied.backup.is_some() {
+                    STORED_MEANWHILE
+                } else {
+                    ALREADY_STORED
+                });
+                applied.revision = revision(&now).ok();
+                Ok(applied)
+            }
+            _ => Err(cause),
         }
     }
 
@@ -376,6 +422,7 @@ impl Service {
 }
 
 const ALREADY_STORED: &str = "Die Planung enthielt genau diesen Stand schon, durch einen früheren Aufruf oder ein anderes Programm. Dieser Aufruf hat nichts gespeichert und keine Sicherung angelegt.";
+const STORED_MEANWHILE: &str = "Ein anderes Programm hat genau diesen Stand inzwischen gespeichert. Dieser Aufruf hat nichts gespeichert, aber vorher eine Sicherung angelegt.";
 const COPY_FAILED: &str = "Von der jetzigen Planung ließ sich keine Sicherung anlegen. Es wurde nichts geändert. Prüfen Sie, ob auf dem Datenträger noch Platz ist und ob Sie im Datenordner schreiben dürfen.";
 const SAVE_FAILED: &str = "Die Änderung ließ sich nicht speichern, die Planung ist unverändert. Prüfen Sie, ob auf dem Datenträger noch Platz ist und ob Sie im Datenordner schreiben dürfen.";
 const RESTORE_FAILED: &str = "Die Sicherung ließ sich nicht einspielen, es wurde nichts geändert. Prüfen Sie, ob auf dem Datenträger noch Platz ist und ob Sie im Datenordner schreiben dürfen.";

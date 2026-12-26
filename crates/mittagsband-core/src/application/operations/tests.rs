@@ -1038,7 +1038,7 @@ fn offer_keeps_unmentioned_conditions_and_same_meaning_keeps_results() {
     )]));
     assert_eq!(plan.conditions("o1"), [cap(7)]);
     assert_eq!(result.review().effects().stale_periods, ["p1"]);
-    assert_eq!(result.losses().values, 1);
+    assert_eq!(result.losses().values, 3);
     assert_eq!(
         result.review().effects().removed_values[0].field,
         "conditions"

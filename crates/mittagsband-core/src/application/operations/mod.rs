@@ -751,9 +751,8 @@ pub enum Takeover {
     Student {
         start_year: i16,
         student_id: String,
-        source_year: i16,
-        /// Grade in the source year.
-        previous_grade: i64,
+        /// The source year at that moment; a later operation may change it.
+        source: Box<crate::model::StudentYear>,
         selected: bool,
         reason: LeftOut,
     },

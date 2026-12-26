@@ -1379,6 +1379,49 @@ fn varied(f: &Fixture) -> Snapshot {
     now
 }
 
+/// Everything that is counted as lost has to be named, on its own or in the number of a period.
+fn named_losses(list: &[consequences::Consequence]) -> Losses {
+    let mut named = Losses::default();
+    for line in list.iter().filter(|c| c.effect == Effect::Lost) {
+        let number = |label: &str| {
+            let rest = line.text.split_once(&format!("{label}: "));
+            let digits = rest.map(|(_, rest)| rest.split(|c: char| !c.is_ascii_digit()));
+            let first = digits.and_then(|mut digits| digits.next());
+            first.map_or(0, |n| n.parse::<usize>().unwrap())
+        };
+        named.wishes += number("Wünsche");
+        named.allocations += number("Zuteilungen");
+        named.period_results += number("Periodenmittel");
+        named.allocation_runs += number("Laufnachweise");
+        match line.record {
+            "school_year" => {
+                named.school_years += 1;
+                named.student_years += number("Schülerangaben");
+            }
+            "period" => {
+                named.periods += 1;
+                named.participations += number("Teilnehmer");
+                named.days += number("Veranstaltungstage");
+                named.offers += number("Angebote");
+            }
+            "student" if line.text.contains("wird mit allen Angaben gelöscht") => {
+                named.students += 1;
+            }
+            "student_year" if line.text.ends_with(" entfallen") => named.student_years += 1,
+            "participation" => named.participations += 1,
+            "day" => named.days += 1,
+            "course" if line.text.ends_with(" entfällt ganz") => named.courses += 1,
+            "course_alias" => named.course_aliases += 1,
+            "offer" if line.text.ends_with(" entfällt") && line.text.contains(": Angebot ") => {
+                named.offers += 1;
+            }
+            "wish" => named.wishes += 1,
+            _ => {}
+        }
+    }
+    named
+}
+
 /// The same for files that are merged. They can contain what is not allowed.
 #[test]
 fn an_import_hides_no_value() {
@@ -1415,6 +1458,18 @@ fn an_import_hides_no_value() {
                 "{name}: Verlust {lost}, gezählt {:?}",
                 review.losses()
             ));
+        }
+        // Values have a sentence for each record, and the years of a student go with it.
+        let counted = Losses {
+            values: 0,
+            ..review.losses()
+        };
+        let mut named = named_losses(&list);
+        if counted.students > 0 {
+            named.student_years = counted.student_years;
+        }
+        if named != counted {
+            problems.push(format!("{name}: genannt {named:?}, gezählt {counted:?}"));
         }
         let mut rejected: Vec<_> = rejected.iter().map(|r| format!("{r:?}")).collect();
         rejected.sort();
@@ -1469,6 +1524,18 @@ fn a_backup_hides_no_value() {
                 "{name}: Verlust {lost}, gezählt {:?}",
                 review.losses()
             ));
+        }
+        // Values have a sentence for each record, and the years of a student go with it.
+        let counted = Losses {
+            values: 0,
+            ..review.losses()
+        };
+        let mut named = named_losses(&list);
+        if counted.students > 0 {
+            named.student_years = counted.student_years;
+        }
+        if named != counted {
+            problems.push(format!("{name}: genannt {named:?}, gezählt {counted:?}"));
         }
         let shown = serde_json::to_string(&list).unwrap();
         if let Some((other, same)) = seen.get(&shown) {
@@ -1828,4 +1895,166 @@ fn the_reason_for_a_repeated_wish_promises_nothing() {
         rejected.iter().all(|t| !t.contains("erhalten")),
         "{rejected:?}"
     );
+}
+
+#[test]
+fn a_lost_course_does_not_hide_its_other_ids() {
+    let now = varied(&Fixture::new());
+    let mut next = now.clone();
+    next.input.course_aliases.clear();
+    next.input.courses.remove(0);
+    next.input.offers.remove(0);
+    next.input.wishes.remove(0);
+    next.input.restrictions.clear();
+    let change = PreparedChange::replacement(&now, &next).unwrap();
+    let list = consequences::list(&Review::new(&now, change), Origin::Backup);
+    let text = "Kurs „Basketball“: Die weitere Kennung alt entfällt";
+    assert!(list.iter().any(|c| c.text == text), "{list:#?}");
+}
+
+#[test]
+fn an_offer_left_out_is_not_mistaken_for_one_of_a_new_course() {
+    let f = Fixture::new();
+    let plan = f.plan(json_value!([
+        {"op": "create_period", "ref": "new:p", "source_period_id": "p1", "start_year": 2026,
+            "name": "Frühjahr", "start": "2027-02-01", "end": "2027-06-30",
+            "offers": [{"source_offer_id": "o1", "selected": false}]},
+        {"op": "update_course", "course_id": "c1", "name": "Brettspiele"},
+        {"op": "create_course", "ref": "new:c", "name": "Basketball"},
+        {"op": "set_offer", "ref": "new:o", "course_id": "new:c", "period_id": "new:p", "weekday": 2},
+    ]));
+    let left_out = texts(&plan, Effect::LeftOut);
+    assert!(
+        left_out[0].contains("Basketball“ [Kurskennung c1]"),
+        "{left_out:?}"
+    );
+    let created = texts(&plan, Effect::Created);
+    let marked = |t: &&&str| t.contains("Basketball [Kurskennung new:c]");
+    assert_eq!(created.iter().filter(marked).count(), 1, "{created:?}");
+}
+
+/// Removes up to three records together with everything that needs them.
+#[test]
+fn every_counted_loss_is_named() {
+    fn prune(s: &mut Snapshot) {
+        let i = &mut s.input;
+        let year = |year| i.school_years.iter().any(|y| y.start_year == year);
+        i.student_years.retain(|y| year(y.start_year));
+        i.periods.retain(|p| year(p.start_year));
+        let student = |id: &String| i.students.iter().any(|s| s.id == *id);
+        i.student_years.retain(|y| student(&y.student_id));
+        let years = &i.student_years;
+        let periods = &i.periods;
+        let enrolled = |period: &String, student: &String| {
+            let period = periods.iter().find(|p| p.id == *period);
+            period.is_some_and(|p| {
+                let mut years = years.iter();
+                years.any(|y| y.student_id == *student && y.start_year == p.start_year)
+            })
+        };
+        (i.participations).retain(|p| enrolled(&p.period_id, &p.student_id));
+        i.days
+            .retain(|d| periods.iter().any(|p| p.id == d.period_id));
+        let (days, courses) = (&i.days, &i.courses);
+        i.offers.retain(|o| {
+            days.iter().any(|d| d.id == o.day_id) && courses.iter().any(|c| c.id == o.course_id)
+        });
+        let offers = &i.offers;
+        (i.restrictions).retain(|r| offers.iter().any(|o| o.id == r.offer_id));
+        (i.course_aliases).retain(|a| courses.iter().any(|c| c.id == a.course_id));
+        let participations = &i.participations;
+        let part = |day: &String, student: &String| {
+            let day = days.iter().find(|d| d.id == *day);
+            day.is_some_and(|d| {
+                let mut all = participations.iter();
+                all.any(|p| p.period_id == d.period_id && p.student_id == *student)
+            })
+        };
+        let offered = |id: &String| offers.iter().any(|o| o.id == *id);
+        (i.wishes).retain(|w| offered(&w.offer_id) && part(&w.day_id, &w.student_id));
+        (s.allocations).retain(|a| offered(&a.offer_id) && part(&a.day_id, &a.student_id));
+        (s.period_results).retain(|r| {
+            let mut all = participations.iter();
+            all.any(|p| p.period_id == r.period_id && p.student_id == r.student_id)
+        });
+        (s.allocation_runs).retain(|r| periods.iter().any(|p| p.id == r.period_id));
+    }
+    fn removals(from: &Snapshot) -> Vec<Snapshot> {
+        let mut out = vec![];
+        macro_rules! each {
+            ($($list:ident).+) => {
+                for index in 0..from.$($list).+.len() {
+                    let mut next = from.clone();
+                    next.$($list).+.remove(index);
+                    prune(&mut next);
+                    out.push(next);
+                }
+            };
+        }
+        each!(input.school_years);
+        each!(input.students);
+        each!(input.student_years);
+        each!(input.periods);
+        each!(input.participations);
+        each!(input.days);
+        each!(input.courses);
+        each!(input.course_aliases);
+        each!(input.offers);
+        each!(input.wishes);
+        each!(allocations);
+        each!(period_results);
+        each!(allocation_runs);
+        out
+    }
+    let mut now = varied(&Fixture::new());
+    let mut spring = now.input.periods[0].clone();
+    (spring.id, spring.name) = ("p2".into(), "Winter".into());
+    now.input.periods.push(spring);
+    let mut day = now.input.days[0].clone();
+    (day.id, day.period_id) = ("d9".into(), "p2".into());
+    now.input.days.push(day);
+    let mut offer = now.input.offers[0].clone();
+    (offer.id, offer.day_id) = ("o9".into(), "d9".into());
+    now.input.offers.push(offer);
+    let mut participation = now.input.participations[0].clone();
+    participation.period_id = "p2".into();
+    now.input.participations.push(participation);
+    let ctx = Context::background();
+    let one = removals(&now);
+    let two: Vec<_> = one.iter().flat_map(removals).collect();
+    let three: Vec<_> = two.iter().flat_map(removals).collect();
+    let mut seen = std::collections::HashSet::new();
+    let mut kinds = Losses::default();
+    for next in one.into_iter().chain(two).chain(three) {
+        let change = PreparedChange::replacement(&now, &next).unwrap();
+        let review = Review::new(&now, change);
+        if !seen.insert(revision(&next).unwrap()) || next.validate(&ctx).is_err() {
+            continue;
+        }
+        let list = consequences::list(&review, Origin::Backup);
+        let counted = Losses {
+            values: 0,
+            ..review.losses()
+        };
+        let mut named = named_losses(&list);
+        if counted.students > 0 {
+            named.student_years = counted.student_years;
+        }
+        assert_eq!(named, counted, "{list:#?}");
+        kinds.periods += counted.periods;
+        kinds.course_aliases += counted.course_aliases;
+        kinds.allocation_runs += counted.allocation_runs;
+        kinds.students += counted.students;
+        kinds.school_years += counted.school_years;
+    }
+    assert!(seen.len() > 200, "{}", seen.len());
+    for number in [
+        kinds.periods,
+        kinds.course_aliases,
+        kinds.allocation_runs,
+        kinds.students,
+        kinds.school_years,
+    ] {
+        assert!(number > 0, "{kinds:?}");
+    }
 }

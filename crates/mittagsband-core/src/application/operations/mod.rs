@@ -761,6 +761,7 @@ pub enum Takeover {
         source_offer_id: String,
         /// Weekday, course and variant of the source at that moment.
         source_weekday: i64,
+        source_course_id: String,
         source_course: String,
         source_variant: String,
         /// Of the new offer, if it was taken over.

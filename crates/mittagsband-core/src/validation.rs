@@ -205,7 +205,7 @@ impl<'a> Eligibility<'a> {
         };
         let period = self.periods.get(offer.day_id.as_str()).unwrap_or(&"");
         let Some(year) = self.participants.get(&(*period, student_id)) else {
-            return format!("keine Schülerteilnahme an Periode {period:?}");
+            return format!("keine Schülerteilnahme an Periode {}", quoted_id(period));
         };
         let conditions = self.conditions.get(offer.id.as_str());
         (conditions.into_iter().flatten())
@@ -292,8 +292,8 @@ impl<'a> WishRules<'a> {
         };
         if offer.day_id != w.day_id {
             return format!(
-                "Angebot findet an Tag {:?} statt, nicht am angegebenen Veranstaltungstag",
-                offer.day_id
+                "Angebot findet an Tag {} statt, nicht am angegebenen Veranstaltungstag",
+                quoted_id(&offer.day_id)
             );
         }
         if w.priority < 1 || w.priority > *max {

@@ -464,6 +464,7 @@ impl Step<'_> {
                 period_id: draft.period.id.clone(),
                 source_offer_id: source.id.clone(),
                 source_weekday: days.get(source.day_id.as_str())?.weekday,
+                source_course_id: source.course_id.clone(),
                 source_course: courses.get(source.course_id.as_str())?.name.clone(),
                 source_variant: source.variant.clone(),
                 offer_id: offer.id().into(),

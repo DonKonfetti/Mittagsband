@@ -284,7 +284,7 @@ impl<'a> List<'a> {
     /// What tells a record apart from another one with the same name.
     fn mark(&self, id: &str) -> String {
         let id = self.references.get(id).copied().unwrap_or(id);
-        format!(" [Kennung {id}]")
+        format!(" [Kennung {}]", short_id(id))
     }
 
     fn add(&mut self, effect: Effect, record: &'static str, text: String, ids: Ids) {
@@ -359,6 +359,17 @@ impl<'a> List<'a> {
         self.course_in(index, id)
     }
 
+    /// For offers, which are named after their course.
+    fn course_mark(&self, name: &str, id: &str) -> String {
+        let same = self.courses.get(&quoted(name));
+        if same.is_some_and(|same| same.iter().any(|other| *other != id)) {
+            let id = self.references.get(id).copied().unwrap_or(id);
+            format!(" [Kurskennung {}]", short_id(id))
+        } else {
+            String::new()
+        }
+    }
+
     /// The same words always mean the same course, before and after the change.
     fn course_in(&self, index: &Index<'_>, id: &str) -> String {
         let name = quoted(index.course(id));
@@ -399,14 +410,8 @@ impl<'a> List<'a> {
         // Nothing forbids two offers that look the same.
         let alike = self.offers.get(&key).is_some_and(|same| same.len() > 1);
         let mut mark = if alike { self.mark(id) } else { String::new() };
-        // Two courses can exchange their names. Then the same words mean another course.
-        let sides = [&self.old, &self.next].map(|i| i.offers.get(id).map(|o| (i, *o)));
-        if let [Some((i, before)), Some((k, after))] = sides
-            && before.course_id != after.course_id
-            && i.offer_label(before) == k.offer_label(after)
-        {
-            mark += &format!(" [Kurskennung {}]", offer.course_id);
-        }
+        // The same words can mean another course before or after the change.
+        mark += &self.course_mark(index.course(&offer.course_id), &offer.course_id);
         (key.2, mark)
     }
 
@@ -559,11 +564,12 @@ impl<'a> List<'a> {
             self.add(Effect::Lost, "course", text, ids);
         }
         for alias in &old.input.course_aliases {
-            if effects.deleted_course_aliases.contains(&alias.id)
-                && self.next.courses.contains_key(alias.course_id.as_str())
-            {
+            if effects.deleted_course_aliases.contains(&alias.id) {
                 let course = self.course(&alias.course_id);
-                let text = format!("Kurs {course}: Die weitere Kennung {} entfällt", alias.id);
+                let text = format!(
+                    "Kurs {course}: Die weitere Kennung {} entfällt",
+                    short_id(&alias.id)
+                );
                 let course_id = Some(alias.course_id.clone());
                 let ids = Ids {
                     course_id,
@@ -1026,6 +1032,7 @@ impl<'a> List<'a> {
                     period_id,
                     source_offer_id,
                     source_weekday,
+                    source_course_id,
                     source_course,
                     source_variant,
                     offer_id,
@@ -1046,11 +1053,12 @@ impl<'a> List<'a> {
                         } if (period, weekday, course, variant)
                             == (period_id, source_weekday, source_course, source_variant))
                     });
-                    let mark = if same.count() > 1 {
+                    let mut mark = if same.count() > 1 {
                         self.mark(source_offer_id)
                     } else {
                         String::new()
                     };
+                    mark += &self.course_mark(source_course, source_course_id);
                     let text = format!(
                         "{}: Angebot „{source_course}“{variant}{mark} vom {} wird nicht übernommen",
                         self.period(period_id),
@@ -1436,7 +1444,9 @@ impl<'a> List<'a> {
                     let courses = sides.map(|(i, a)| self.course_in(i, &a.course_id));
                     let text = format!(
                         "Weitere Kennung {}: Kurs {} → {}",
-                        alias.id, courses[0], courses[1]
+                        short_id(&alias.id),
+                        courses[0],
+                        courses[1]
                     );
                     self.add(Effect::Changed, "course_alias", text, Ids::default());
                 }
@@ -1444,7 +1454,7 @@ impl<'a> List<'a> {
                 let course = self.course(&alias.course_id);
                 let text = format!(
                     "Kurs {course} ist auch unter der Kennung {} bekannt",
-                    alias.id
+                    short_id(&alias.id)
                 );
                 self.add(Effect::Created, "course_alias", text, Ids::default());
             }

@@ -8,7 +8,7 @@ use mittagsband_core::{
     store::Losses,
 };
 use std::{
-    collections::VecDeque,
+    collections::{HashSet, VecDeque},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, Ordering},
@@ -26,6 +26,8 @@ const SAVED: usize = 100;
 pub struct Plans {
     open: Mutex<VecDeque<Open>>,
     saved: Mutex<VecDeque<(String, Applied)>>,
+    /// Jede in diesem Programmlauf vergebene Kennung.
+    given: Mutex<HashSet<String>>,
     /// Hält, wer gerade schreibt.
     writing: Mutex<()>,
     closed: AtomicBool,
@@ -53,6 +55,7 @@ impl Plans {
         Self {
             open: Mutex::default(),
             saved: Mutex::default(),
+            given: Mutex::default(),
             writing: Mutex::default(),
             closed: AtomicBool::new(false),
             lifetime,
@@ -64,7 +67,7 @@ impl Plans {
     }
 
     /// Die Kennung ist kurz genug, um sie abzuschreiben, und zufällig, damit keine eines früheren
-    /// Programmlaufs zu einem anderen Plan passt. Bekannte vergibt der Server nicht noch einmal.
+    /// Programmlaufs zu einem anderen Plan passt. Keine wird zweimal vergeben.
     pub fn add(&self, plan: Plan) -> Result<(String, Arc<Plan>)> {
         self.add_as(plan, || Ok(format!("plan_{}", &new_id()?[..12])))
     }
@@ -78,9 +81,7 @@ impl Plans {
         let mut open = self.open();
         let id = loop {
             let id = next()?;
-            let saved = lock(&self.saved);
-            let known = open.iter().map(|o| &o.id).chain(saved.iter().map(|s| &s.0));
-            if known.into_iter().all(|known| *known != id) {
+            if lock(&self.given).insert(id.clone()) {
                 break id;
             }
         };

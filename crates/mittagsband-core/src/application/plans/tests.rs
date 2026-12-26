@@ -776,6 +776,9 @@ fn a_locked_plan_stays_as_it_is() {
         ["time_limit", "database_in_use"].contains(&code.as_str()),
         "{code}"
     );
+    // What was not lost needs no copy.
+    let copies = fs::read_dir(f.dir.path().join("sicherungen"));
+    assert_eq!(copies.map_or(0, Iterator::count), 0);
     drop(other);
     assert_eq!(f.stored(), before);
     f.apply(&plan).unwrap();
@@ -1150,4 +1153,232 @@ fn a_long_value_hides_no_other_lost_attribute() {
     let lost = texts(&plan, Effect::Lost);
     assert_eq!(lost.len(), 1);
     assert!(lost[0].contains("Merkmal ag \"xxx") && lost[0].ends_with("Merkmal z false entfällt"));
+}
+
+/// In a backup the same ID can stand for another course or weekday.
+#[test]
+fn a_backup_shows_what_known_ids_now_stand_for() {
+    let f = Fixture::new();
+    let mut now = f.stored();
+    let mut course = now.input.courses[0].clone();
+    (course.id, course.name) = ("c2".into(), "Schach".into());
+    now.input.courses.push(course);
+    let list = |next: &Snapshot| {
+        let change = PreparedChange::replacement(&now, next).unwrap();
+        let review = Review::new(&now, change);
+        let list = consequences::list(&review, Origin::Backup);
+        let list: Vec<_> = list.into_iter().map(|c| (c.effect, c.text)).collect();
+        (list, review.losses())
+    };
+    let has = |list: &[(Effect, String)], effect, text: &str| {
+        let found = list.iter().any(|(e, t)| *e == effect && t == text);
+        assert!(found, "{text}: {list:#?}");
+    };
+    let mut other = now.clone();
+    other.input.offers[0].course_id = "c2".into();
+    let (changes, _) = list(&other);
+    has(
+        &changes,
+        Effect::Changed,
+        "„Herbst“, Mira Beispiel: Dienstag „Basketball“ (Wunsch 1, Punkte 1) → „Schach“ (Wunsch 1, Punkte 1)",
+    );
+    has(
+        &changes,
+        Effect::Changed,
+        "„Herbst“, Dienstag, Mira Beispiel: 1. „Schach“; bisher 1. „Basketball“",
+    );
+
+    let mut moved = now.clone();
+    moved.input.days[0].weekday = 4;
+    moved.input.wishes.clear();
+    let (changes, losses) = list(&moved);
+    has(
+        &changes,
+        Effect::Lost,
+        "„Herbst“, Dienstag, Mira Beispiel: Wunsch 1 Basketball entfällt, weil er in der Sicherung fehlt",
+    );
+    let seat = "„Basketball“ (Wunsch 1, Punkte 1)";
+    has(
+        &changes,
+        Effect::Changed,
+        &format!("„Herbst“, Mira Beispiel: Platz Dienstag {seat} → Donnerstag {seat}"),
+    );
+    assert_eq!((losses.wishes, losses.allocations), (1, 0));
+
+    let score = crate::domain::Score::new("1").unwrap();
+    now.allocation_runs[0].history[0].mean = Some(score);
+    let mut before = now.clone();
+    before.allocation_runs[0].history[0].mean = None;
+    let change = PreparedChange::replacement(&now, &before).unwrap();
+    assert_eq!(change.effects().losses().values, 1);
+    let list = consequences::list(&Review::new(&now, change), Origin::Backup);
+    let history = list.iter().find(|c| c.record == "allocation").unwrap();
+    assert_eq!(history.effect, Effect::Lost);
+    assert!(history.text.contains("Historie 1 mit Gewicht 0 → keine"));
+}
+
+#[test]
+fn offers_left_out_say_where_they_come_from() {
+    let f = Fixture::new();
+    f.apply(&f.plan(json_value!([
+        {"op": "update_period", "period_id": "p1", "weekdays": [2, 4]},
+        {"op": "set_offer", "ref": "new:do", "course_id": "c1", "period_id": "p1", "weekday": 4}
+    ])))
+    .unwrap();
+    let input = f.stored().input;
+    let thursday = input.offers.iter().find(|o| o.id != "o1").unwrap();
+    let variant = |name: &str| json_value!({"op": "set_offer", "offer_id": "o1", "variant": name});
+    let copy = |offers: JsonValue| {
+        json_value!({"op": "create_period", "ref": "new:p", "name": "Winter",
+            "start": "2027-02-01", "end": "2027-06-30", "source_period_id": "p1",
+            "offers": offers})
+    };
+    let left_out = |operations: JsonValue| texts(&f.plan(operations), Effect::LeftOut).join("|");
+    let id = thursday.id.as_str();
+    assert_eq!(
+        left_out(json_value!([copy(
+            json_value!([{"source_offer_id": id, "selected": false}])
+        )])),
+        "„Winter“: Angebot „Basketball“ vom Donnerstag wird nicht übernommen"
+    );
+    assert_eq!(
+        left_out(json_value!([
+            variant("Profis"),
+            copy(json_value!([{"source_offer_id": "o1", "selected": false}])),
+            variant(""),
+        ])),
+        "„Winter“: Angebot „Basketball“ (Profis) vom Dienstag wird nicht übernommen"
+    );
+    assert_eq!(
+        left_out(json_value!([
+            copy(json_value!([{"source_offer_id": "o1", "ref": "new:o"}])),
+            {"op": "delete_offer", "offer_id": "new:o"},
+        ])),
+        "„Winter“: Angebot „Basketball“ vom Dienstag wird nicht übernommen"
+    );
+    assert_eq!(
+        left_out(json_value!([
+            {"op": "create_school_year", "start_year": 2027, "source_year": 2026},
+            {"op": "remove_student_from_year", "student_id": "s1", "start_year": 2027},
+        ])),
+        "Mira Beispiel (bisher Klasse 3) kommt nicht in das Schuljahr 2027/28: im selben Plan wieder entfernt"
+    );
+}
+
+/// Changes and removes every stored value on its own. Each change has to be visible, no two may
+/// look the same, and what is called lost has to be counted.
+#[test]
+fn a_backup_hides_no_single_value() {
+    use serde_json::{Value, json};
+    /// Paths of all values, and of everything that can be missing.
+    fn walk(value: &Value, path: &str, values: &mut Vec<String>, parts: &mut Vec<String>) {
+        let mut inner = |name: String, value: &Value| {
+            let path = format!("{path}/{name}");
+            parts.push(path.clone());
+            walk(value, &path, values, parts);
+        };
+        match value {
+            Value::Object(fields) => fields.iter().for_each(|(name, v)| inner(name.clone(), v)),
+            Value::Array(list) => {
+                let list = list.iter().enumerate();
+                list.for_each(|(i, v)| inner(i.to_string(), v));
+            }
+            _ => values.push(path.into()),
+        }
+    }
+    let f = Fixture::new();
+    let mut now = f.stored();
+    let mut course = now.input.courses[0].clone();
+    (course.id, course.name) = ("c2".into(), "Schach".into());
+    now.input.courses.push(course);
+    let mut offer = now.input.offers[0].clone();
+    (offer.id, offer.course_id, offer.variant) = ("o2".into(), "c2".into(), "Profis".into());
+    now.input.offers.push(offer);
+    let mut wish = now.input.wishes[0].clone();
+    (wish.offer_id, wish.priority) = ("o2".into(), 2);
+    now.input.wishes.push(wish);
+    let mean = now.period_results[0].score.clone();
+    now.allocation_runs[0].history[0].mean = Some(mean);
+    let (id, course_id) = ("alt".into(), "c1".into());
+    now.input.course_aliases = vec![crate::domain::CourseAlias { id, course_id }];
+    let stored = serde_json::to_value(&now).unwrap();
+    let (mut values, mut parts) = (vec![], vec![]);
+    walk(&stored, "", &mut values, &mut parts);
+
+    let mut variants = vec![];
+    for path in values
+        .iter()
+        .filter(|path| *path != "/input/schema_version")
+    {
+        let others = match stored.pointer(path).unwrap() {
+            Value::String(text) => vec![
+                json!(format!("{text}x")),
+                json!("1/3"),
+                json!("2027-01-01"),
+                json!("inactive"),
+                json!("stale"),
+            ],
+            Value::Number(number) => vec![json!(number.as_i64().unwrap() + 1)],
+            Value::Bool(value) => vec![json!(!value)],
+            _ => vec![],
+        };
+        let next = others.into_iter().find_map(|other| {
+            let mut changed = stored.clone();
+            *changed.pointer_mut(path).unwrap() = other;
+            serde_json::from_value::<Snapshot>(changed).ok()
+        });
+        variants.push((path.clone(), next.expect(path)));
+    }
+    for path in &parts {
+        let mut changed = stored.clone();
+        let (parent, name) = path.rsplit_once('/').unwrap();
+        match changed.pointer_mut(parent).unwrap() {
+            Value::Object(fields) => drop(fields.remove(name)),
+            Value::Array(list) => drop(list.remove(name.parse().unwrap())),
+            _ => unreachable!(),
+        }
+        // Most fields are required.
+        if let Ok(next) = serde_json::from_value::<Snapshot>(changed)
+            && next.input.schema_version == now.input.schema_version
+        {
+            variants.push((format!("ohne {path}"), next));
+        }
+    }
+    let removals = variants.iter().filter(|(path, _)| path.starts_with("ohne"));
+    assert!(removals.count() > 30);
+
+    let mut seen = BTreeMap::<String, (String, Snapshot)>::new();
+    let mut problems = vec![];
+    let mut valid = 0;
+    for (path, next) in variants {
+        if next == now {
+            continue;
+        }
+        let review = Review::new(&now, PreparedChange::replacement(&now, &next).unwrap());
+        let list = consequences::list(&review, Origin::Backup);
+        if list.is_empty() {
+            problems.push(format!("{path}: nicht sichtbar"));
+            continue;
+        }
+        // Others, such as unknown IDs, never get into a plan.
+        if next.validate(&Context::background()).is_err() {
+            continue;
+        }
+        valid += 1;
+        let lost = list.iter().any(|c| c.effect == Effect::Lost);
+        if lost == review.losses().is_empty() {
+            problems.push(format!(
+                "{path}: Verlust {lost}, gezählt {:?}",
+                review.losses()
+            ));
+        }
+        let shown = serde_json::to_string(&list).unwrap();
+        if let Some((other, same)) = seen.insert(shown, (path.clone(), next.clone()))
+            && same != next
+        {
+            problems.push(format!("{path}: sieht aus wie {other}"));
+        }
+    }
+    assert!(valid > 25, "{valid}");
+    assert!(problems.is_empty(), "{problems:#?}");
 }

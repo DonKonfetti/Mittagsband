@@ -262,7 +262,7 @@ fn lists_tell_offers_apart_that_look_the_same() {
     let courses = read("k.csv");
     let lines: Vec<_> = courses.lines().collect();
     assert!(lines[0].ends_with(";Angebotskennung"));
-    assert!(lines[1].ends_with(";o1") && lines[2].ends_with(";zwilling"));
+    assert!(lines[1].ends_with(";ID o1") && lines[2].ends_with(";ID zwilling"));
     assert!(read("s.csv").contains(";Basketball [Kennung o1];"));
 }
 
@@ -291,7 +291,7 @@ fn lists_tell_students_apart_that_look_the_same() {
         let text = fs::read_to_string(f.own().join(name)).unwrap();
         assert!(text.lines().next().unwrap().ends_with(";Schülerkennung"));
         let ends = |end: &str| text.lines().filter(|line| line.ends_with(end)).count();
-        assert_eq!((ends(";s1"), ends(";zwilling")), (1, 1), "{text}");
+        assert_eq!((ends(";ID s1"), ends(";ID zwilling")), (1, 1), "{text}");
     }
 }
 

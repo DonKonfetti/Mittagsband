@@ -422,13 +422,8 @@ impl Step<'_> {
         set_scores(period, o.max_wishes, o.scores.as_ref());
         check_period(self.ctx, &self.state.input, period)?;
         self.edit_offers(&mut draft, &o.offers)?;
+        let offers = self.note_offers(&draft);
         self.state.input = period_dataset(self.ctx, &draft)?;
-        let offers = draft.offers().iter().map(|offer| Takeover::Offer {
-            period_id: draft.period.id.clone(),
-            source_offer_id: offer.source_offer_id().into(),
-            offer_id: offer.id().into(),
-            selected: offer.selected,
-        });
         self.state.takeovers.extend(offers);
         self.assign(Kind::Period, &o.reference, draft.period.id.clone());
         for (i, change) in o.offers.iter().enumerate() {
@@ -450,6 +445,28 @@ impl Step<'_> {
             self.assign(Kind::Offer, reference, offer.id().into());
         }
         Ok(())
+    }
+
+    /// Before the copy, as later operations may change the source.
+    fn note_offers(&self, draft: &PeriodDraft) -> Vec<Takeover> {
+        let input = &self.state.input;
+        let offers: HashMap<_, _> = input.offers.iter().map(|o| (o.id.as_str(), o)).collect();
+        let days: HashMap<_, _> = input.days.iter().map(|d| (d.id.as_str(), d)).collect();
+        let courses: HashMap<_, _> = input.courses.iter().map(|c| (c.id.as_str(), c)).collect();
+        let drafts = draft.offers().iter();
+        let takeovers = drafts.filter_map(|offer| {
+            let source = offers.get(offer.source_offer_id())?;
+            Some(Takeover::Offer {
+                period_id: draft.period.id.clone(),
+                source_offer_id: source.id.clone(),
+                source_weekday: days.get(source.day_id.as_str())?.weekday,
+                source_course: courses.get(source.course_id.as_str())?.name.clone(),
+                source_variant: source.variant.clone(),
+                offer_id: offer.id().into(),
+                selected: offer.selected,
+            })
+        });
+        takeovers.collect()
     }
 
     fn edit_offers(&self, draft: &mut PeriodDraft, changes: &[OfferTakeover]) -> Outcome<()> {

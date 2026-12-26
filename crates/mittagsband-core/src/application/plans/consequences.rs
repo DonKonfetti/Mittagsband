@@ -189,6 +189,12 @@ impl<'a> Index<'a> {
         self.periods.get(day.period_id.as_str()).copied()
     }
 
+    /// An offer together with its course.
+    fn choice<'b>(&'b self, offer: &'b str) -> (&'b str, Option<&'b str>) {
+        let course = self.offers.get(offer).map(|o| o.course_id.as_str());
+        (offer, course)
+    }
+
     fn course<'b>(&'b self, id: &'b str) -> &'b str {
         self.courses.get(id).map_or(id, |course| &course.name)
     }
@@ -352,13 +358,14 @@ impl<'a> List<'a> {
     }
 
     /// Period, weekday and student of a wish list, as the beginning of a sentence.
-    fn place(&self, day: &str, student: &str) -> (String, Ids) {
-        let day = self.next.days.get(day).or(self.old.days.get(day));
+    /// `index` is the side the wishes belong to.
+    fn place(&self, index: &Index<'_>, day: &str, student: &str) -> (String, Ids) {
+        let day = index.days.get(day);
         let (period, weekday) =
             day.map_or((String::new(), 0), |d| (d.period_id.clone(), d.weekday));
         let text = format!(
             "{}, {}, {}",
-            self.period(&period),
+            self.period_in(index, &period),
             weekday_name(weekday),
             self.student(student)
         );
@@ -637,7 +644,7 @@ impl<'a> List<'a> {
                 continue;
             }
             let reason = self.reason(wish, reasons.get(&key(wish)).copied());
-            let (place, mut ids) = self.place(&wish.day_id, &wish.student_id);
+            let (place, mut ids) = self.place(&self.old, &wish.day_id, &wish.student_id);
             ids.offer_id = Some(wish.offer_id.clone());
             let text = format!(
                 "{place}: Wunsch {} {} entfällt, {reason}",
@@ -651,7 +658,7 @@ impl<'a> List<'a> {
             if removed.contains(&key(wish)) {
                 continue;
             }
-            let (place, mut ids) = self.place(&wish.day_id, &wish.student_id);
+            let (place, mut ids) = self.place(&self.next, &wish.day_id, &wish.student_id);
             let known = self.old.offers.contains_key(wish.offer_id.as_str());
             ids.offer_id = known.then(|| wish.offer_id.clone());
             let text = format!(
@@ -666,8 +673,9 @@ impl<'a> List<'a> {
         for ((day, student), list) in &next {
             let before = old.get(&(*day, *student)).map_or(&[][..], Vec::as_slice);
             let kept: Vec<_> = before.iter().filter(|w| !lost.contains(&key(w))).collect();
-            let same_offers =
-                (kept.iter().map(|w| &w.offer_id)).eq(list.iter().map(|w| &w.offer_id));
+            // In a backup the same offer can belong to another course.
+            let same_offers = (kept.iter().map(|w| self.old.choice(&w.offer_id)))
+                .eq(list.iter().map(|w| self.next.choice(&w.offer_id)));
             let same_priorities =
                 (kept.iter().map(|w| w.priority)).eq(list.iter().map(|w| w.priority));
             // The others move up when a wish is lost. Only a backup can contain it differently.
@@ -675,14 +683,20 @@ impl<'a> List<'a> {
             if same_offers && (same_priorities || moved_up) {
                 continue;
             }
-            let (place, ids) = self.place(day, student);
+            let (place, ids) = self.place(&self.next, day, student);
             let wishes = self.wish_list(&self.next, list);
             if before.is_empty() {
                 let text = format!("{place}: {wishes}");
                 self.add(Effect::Created, "wish_list", text, ids);
             } else {
                 let before = self.wish_list(&self.old, before);
-                let text = format!("{place}: {wishes}; bisher {before}");
+                let (was, _) = self.place(&self.old, day, student);
+                let was = if was == place {
+                    String::new()
+                } else {
+                    format!("{was}: ")
+                };
+                let text = format!("{place}: {wishes}; bisher {was}{before}");
                 self.add(Effect::Changed, "wish_list", text, ids);
             }
         }
@@ -819,23 +833,39 @@ impl<'a> List<'a> {
             });
         };
         let sides = [was, now];
-        let days = sides.iter().flatten().flat_map(|r| r.seats.keys());
-        for key in days.collect::<BTreeSet<_>>() {
-            let [was, now] = sides.map(|r| r.and_then(|r| r.seats.get(key)));
-            if was == now {
+        let days = sides.iter().flatten().flat_map(|r| &r.seats);
+        let days: BTreeSet<_> = days.map(|(day, seat)| (seat.weekday, *day)).collect();
+        let mut seen = HashSet::new();
+        for (_, day) in days {
+            let [was, now] = sides.map(|r| r.and_then(|r| r.seats.get(day)));
+            if was == now || !seen.insert(day) {
                 continue;
             }
-            let seat = |index: &Index<'_>, seat: &Allocation| {
-                let wish = match seat.priority {
+            let seat = |index: &Index<'_>, seat: &Seat<'_>| {
+                let allocation = seat.allocation;
+                let wish = match allocation.priority {
                     Some(priority) => format!("Wunsch {priority}"),
                     None => "kein Wunsch".into(),
                 };
-                let offer = self.quoted_offer(index, &seat.offer_id);
-                format!("{offer} ({wish}, Punkte {})", seat.score)
+                let offer = self.quoted_offer(index, &allocation.offer_id);
+                (
+                    weekday_name(seat.weekday),
+                    format!("{offer} ({wish}, Punkte {})", allocation.score),
+                )
             };
             let was = was.map(|s| seat(&self.old, s));
             let now = now.map(|s| seat(&self.next, s));
-            compare(&weekday_name(key.0), was, now, true);
+            match (was, now) {
+                (Some((before, was)), Some((after, now))) if before != after => {
+                    let [was, now] = [format!("{before} {was}"), format!("{after} {now}")];
+                    compare("Platz", Some(was), Some(now), true);
+                }
+                (was, now) => {
+                    let weekday = was.as_ref().or(now.as_ref()).map(|(day, _)| day.clone());
+                    let [was, now] = [was, now].map(|side| side.map(|(_, seat)| seat));
+                    compare(&weekday.unwrap_or_default(), was, now, true);
+                }
+            }
         }
         let [before, after] = sides.map(|r| Some(r?.mean?.to_string()));
         compare("Periodenmittel", before, after, true);
@@ -846,6 +876,8 @@ impl<'a> List<'a> {
             Some(format!("{mean} mit Gewicht {}", history.weight))
         });
         compare("Historie", before, after, run_stays);
+        let [before, after] = sides.map(|r| r.and_then(|r| r.history?.mean.as_ref()));
+        lost |= run_stays && before.is_some() && after.is_none();
         if parts.is_empty() {
             return;
         }
@@ -871,9 +903,8 @@ impl<'a> List<'a> {
                     start_year,
                     student_id,
                     source,
-                    selected: false,
+                    selected,
                     reason,
-                    ..
                 } => {
                     let key = (*start_year, student_id.as_str());
                     if self.next.years.contains_key(&key) || !self.next.has_school_year(*start_year)
@@ -881,6 +912,8 @@ impl<'a> List<'a> {
                         continue;
                     }
                     let reason = match reason {
+                        // Taken over at first, but a later operation of the plan revokes it.
+                        _ if *selected => "im selben Plan wieder entfernt",
                         LeftOut::Departed => "ausgeschieden",
                         LeftOut::BeyondLastGrade => "wäre über Klasse 10 hinaus",
                         LeftOut::Inactive => "inaktiv",
@@ -902,22 +935,45 @@ impl<'a> List<'a> {
                 Takeover::Offer {
                     period_id,
                     source_offer_id,
-                    selected: false,
-                    ..
-                } if self.next.periods.contains_key(period_id.as_str()) => {
+                    source_weekday,
+                    source_course,
+                    source_variant,
+                    offer_id,
+                    selected,
+                } => {
+                    let taken = *selected && self.next.offers.contains_key(offer_id.as_str());
+                    if taken || !self.next.periods.contains_key(period_id.as_str()) {
+                        continue;
+                    }
+                    let variant = match source_variant.as_str() {
+                        "" => String::new(),
+                        variant => format!(" ({variant})"),
+                    };
+                    let same = takeovers.iter().filter(|other| {
+                        matches!(other, Takeover::Offer {
+                            period_id: period, source_weekday: weekday, source_course: course,
+                            source_variant: variant, ..
+                        } if (period, weekday, course, variant)
+                            == (period_id, source_weekday, source_course, source_variant))
+                    });
+                    let mark = if same.count() > 1 {
+                        self.mark(source_offer_id)
+                    } else {
+                        String::new()
+                    };
                     let text = format!(
-                        "{}: Angebot {} wird nicht übernommen",
+                        "{}: Angebot „{source_course}“{variant}{mark} vom {} wird nicht übernommen",
                         self.period(period_id),
-                        self.offer(source_offer_id)
+                        weekday_name(*source_weekday)
                     );
                     let known = self.old.offers.contains_key(source_offer_id.as_str());
                     let ids = Ids {
+                        reference: self.reference(period_id),
                         offer_id: known.then(|| source_offer_id.clone()),
                         ..Ids::default()
                     };
                     self.add(Effect::LeftOut, "offer", text, ids);
                 }
-                _ => {}
             }
         }
     }
@@ -1347,10 +1403,18 @@ struct Results<'a> {
     students: BTreeMap<&'a str, Personal<'a>>,
 }
 
+/// With weekday and course, because in a backup the same IDs can belong to others.
+#[derive(Clone, Copy, PartialEq)]
+struct Seat<'a> {
+    weekday: i64,
+    course: Option<&'a str>,
+    allocation: &'a Allocation,
+}
+
 #[derive(Default, PartialEq)]
 struct Personal<'a> {
-    /// By weekday and ID of the day.
-    seats: BTreeMap<(i64, &'a str), &'a Allocation>,
+    /// By ID of the day.
+    seats: BTreeMap<&'a str, Seat<'a>>,
     mean: Option<&'a Score>,
     history: Option<&'a AllocationHistory>,
 }
@@ -1362,7 +1426,14 @@ impl<'a> Results<'a> {
             let day = index.days.get(seat.day_id.as_str());
             if let Some(day) = day.filter(|d| d.period_id == period) {
                 let own = students.entry(&seat.student_id).or_default();
-                own.seats.insert((day.weekday, &day.id), seat);
+                let offer = index.offers.get(seat.offer_id.as_str());
+                let course = offer.map(|o| o.course_id.as_str());
+                let seat = Seat {
+                    weekday: day.weekday,
+                    course,
+                    allocation: seat,
+                };
+                own.seats.insert(&day.id, seat);
             }
         }
         let means = snapshot.period_results.iter();

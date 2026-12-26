@@ -26,7 +26,8 @@ pub struct Effects {
     pub deleted_course_aliases: Vec<String>,
     /// Periods whose stored run disappears together with its evidence.
     pub deleted_allocation_runs: Vec<String>,
-    /// Students missing in the evidence of a run that stays. Only a backup can do that.
+    /// Students or their earlier means that are missing in the evidence of a run that stays. Only
+    /// a backup can do that.
     #[serde(skip)]
     pub removed_history: usize,
     pub removed_participations: Vec<model::Participation>,
@@ -270,9 +271,15 @@ fn removed_history(old: &Snapshot, next: &Snapshot) -> usize {
     let runs = old.allocation_runs.iter();
     let runs = runs.filter_map(|run| Some((run, after.get(&run.period_id)?)));
     runs.map(|(before, after)| {
-        let kept: HashSet<_> = after.history.iter().map(|h| &h.student_id).collect();
-        let gone = before.history.iter();
-        gone.filter(|h| !kept.contains(&h.student_id)).count()
+        let kept = index(&after.history, |h| &h.student_id);
+        let gone = before
+            .history
+            .iter()
+            .filter(|h| match kept.get(&h.student_id) {
+                Some(after) => h.mean.is_some() && after.mean.is_none(),
+                None => true,
+            });
+        gone.count()
     })
     .sum()
 }

@@ -319,11 +319,35 @@ impl Service {
             Action::Restore { backup, .. } => self.restore_locked(ctx, expected, backup),
         };
         if let Err(cause) = saved {
-            if describe(&cause).code == "conflict" {
-                return self.refused(cause, same, next, applied);
+            let copy = applied.backup.clone();
+            let result = self.after_failure(cause, expected, next, applied);
+            // Nothing got lost, so nobody needs the copy.
+            if let (Err(cause), Some(copy)) = (&result, copy)
+                && describe(cause).code != "unclear"
+            {
+                let ctx = Context::background().with_timeout(READ_BACK);
+                if self.read_only(&ctx).is_ok_and(|now| now == *expected) {
+                    let _ = std::fs::remove_file(copy);
+                }
             }
-            self.settle(cause, expected, next, applied.backup.as_deref())?;
+            return result;
         }
+        applied.revision = self.stored_revision(next);
+        Ok(applied)
+    }
+
+    fn after_failure(
+        &self,
+        cause: anyhow::Error,
+        expected: &Snapshot,
+        next: &Snapshot,
+        mut applied: Applied,
+    ) -> Result<Applied> {
+        if describe(&cause).code == "conflict" {
+            let same = |now: &Current| matches!(now, Current::Readable(s) if **s == *expected);
+            return self.refused(cause, same, next, applied);
+        }
+        self.settle(cause, expected, next, applied.backup.as_deref())?;
         applied.revision = self.stored_revision(next);
         Ok(applied)
     }

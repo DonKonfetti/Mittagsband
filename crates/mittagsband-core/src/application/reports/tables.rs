@@ -50,6 +50,14 @@ fn csv_cell(text: &str) -> String {
     }
 }
 
+/// Without a text in front, a spreadsheet would take `0001` and `1` for the same number.
+fn id_cell(id: &str) -> String {
+    match id {
+        "" => String::new(),
+        id => format!("ID {id}"),
+    }
+}
+
 fn course(name: &str, variant: &str) -> String {
     match variant {
         "" => name.into(),
@@ -132,8 +140,8 @@ impl Reader {
                 ];
                 let row = |student: [String; 5], id: &str| {
                     let ids = [
-                        marked.then(|| list.offer_id.clone()),
-                        with_ids.then(|| id.into()),
+                        marked.then(|| id_cell(&list.offer_id)),
+                        with_ids.then(|| id_cell(id)),
                     ];
                     let row = offer.iter().cloned().chain(student);
                     row.chain(ids.into_iter().flatten()).collect()
@@ -194,7 +202,7 @@ impl Reader {
                 ];
                 let fields = fields.into_iter().chain(seats);
                 let fulfilled = list.fulfilled_wishes.to_string();
-                let id = with_ids.then(|| student.id.clone());
+                let id = with_ids.then(|| id_cell(&student.id));
                 table
                     .rows
                     .push(fields.chain([fulfilled]).chain(id).collect());

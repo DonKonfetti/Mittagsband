@@ -275,6 +275,9 @@ fn lists_tell_students_apart_that_look_the_same() {
     input.students.push(twin);
     let mut year = input.student_years[0].clone();
     year.student_id = "zwilling".into();
+    // A spreadsheet shows both as 1.
+    input.student_years[0].home_group = "01".into();
+    year.home_group = "1".into();
     input.student_years.push(year);
     let mut participation = input.participations[0].clone();
     participation.student_id = "zwilling".into();

@@ -353,16 +353,31 @@ impl<'a> List<'a> {
         let key = (offer.day_id.as_str(), index.offer_label(offer));
         // Nothing forbids two offers that look the same.
         let alike = self.offers.get(&key).is_some_and(|same| same.len() > 1);
-        let mark = if alike { self.mark(id) } else { String::new() };
+        let mut mark = if alike { self.mark(id) } else { String::new() };
+        // Two courses can exchange their names. Then the same words mean another course.
+        let sides = [&self.old, &self.next].map(|i| i.offers.get(id).map(|o| (i, *o)));
+        if let [Some((i, before)), Some((k, after))] = sides
+            && before.course_id != after.course_id
+            && i.offer_label(before) == k.offer_label(after)
+        {
+            mark += &format!(" [Kurskennung {}]", offer.course_id);
+        }
         (key.1, mark)
     }
 
     /// Period, weekday and student of a wish list, as the beginning of a sentence.
     /// `index` is the side the wishes belong to.
     fn place(&self, index: &Index<'_>, day: &str, student: &str) -> (String, Ids) {
-        let day = index.days.get(day);
-        let (period, weekday) =
-            day.map_or((String::new(), 0), |d| (d.period_id.clone(), d.weekday));
+        let Some(known) = index.days.get(day) else {
+            // Only an import can name one that does not exist.
+            let text = format!("Unbekannter Tag {}, {}", quoted(day), self.student(student));
+            let ids = Ids {
+                student_id: self.student_id(student),
+                ..Ids::default()
+            };
+            return (text, ids);
+        };
+        let (period, weekday) = (known.period_id.clone(), known.weekday);
         let text = format!(
             "{}, {}, {}",
             self.period_in(index, &period),
@@ -625,10 +640,16 @@ impl<'a> List<'a> {
                 w.offer_id.as_str(),
             )
         };
-        let removed: HashSet<_> = effects.removed_wishes.iter().map(key).collect();
+        let removed = effects.removed_wishes.iter();
+        let removed: HashSet<_> = removed.map(|w| (key(w), w.priority)).collect();
         let rejected = effects.rejected_wishes.iter();
         let reasons: HashMap<_, _> = rejected
-            .map(|r| (key(&r.wish), r.reason.as_str()))
+            .map(|r| ((key(&r.wish), r.wish.priority), r.reason.as_str()))
+            .collect();
+        let refused: HashSet<_> = effects
+            .rejected_wishes
+            .iter()
+            .map(|r| key(&r.wish))
             .collect();
         let mut lost = HashSet::new();
         for wish in &effects.removed_wishes {
@@ -643,7 +664,13 @@ impl<'a> List<'a> {
             if !self.next.participations.contains(&participation) {
                 continue;
             }
-            let reason = self.reason(wish, reasons.get(&key(wish)).copied());
+            let known = reasons.get(&(key(wish), wish.priority)).copied();
+            // An import can name the same offer with another priority.
+            let known = known.or_else(|| {
+                let refused = refused.contains(&key(wish));
+                refused.then_some("weil der neue Eintrag dafür unzulässig ist")
+            });
+            let reason = self.reason(wish, known);
             let (place, mut ids) = self.place(&self.old, &wish.day_id, &wish.student_id);
             ids.offer_id = Some(wish.offer_id.clone());
             let text = format!(
@@ -655,7 +682,7 @@ impl<'a> List<'a> {
         }
         for rejected in &effects.rejected_wishes {
             let wish = &rejected.wish;
-            if removed.contains(&key(wish)) {
+            if removed.contains(&(key(wish), wish.priority)) {
                 continue;
             }
             let (place, mut ids) = self.place(&self.next, &wish.day_id, &wish.student_id);
@@ -680,7 +707,12 @@ impl<'a> List<'a> {
                 (kept.iter().map(|w| w.priority)).eq(list.iter().map(|w| w.priority));
             // The others move up when a wish is lost. Only a backup can contain it differently.
             let moved_up = !self.restoring && before.len() > list.len();
-            if same_offers && (same_priorities || moved_up) {
+            let day_of = |index: &Index<'a>| {
+                let day = index.days.get(day);
+                day.map(|d| (d.period_id.as_str(), d.weekday))
+            };
+            let same_day = before.is_empty() || day_of(&self.old) == day_of(&self.next);
+            if same_offers && same_day && (same_priorities || moved_up) {
                 continue;
             }
             let (place, ids) = self.place(&self.next, day, student);
@@ -1090,7 +1122,14 @@ impl<'a> List<'a> {
                 changes.value("Tag", &was, &now);
                 if before.course_id != after.course_id {
                     let was = self.old.course(&before.course_id);
-                    changes.text("Kurs", was, self.next.course(&after.course_id));
+                    let now = self.next.course(&after.course_id);
+                    if was == now {
+                        let ids = [&before.course_id, &after.course_id];
+                        let [was, now] = ids.map(|id| format!("{} [Kennung {id}]", quoted(was)));
+                        changes.value("Kurs", &was, &now);
+                    } else {
+                        changes.text("Kurs", was, now);
+                    }
                 }
                 changes.text("Variante", &before.variant, &after.variant);
                 let conditions = [&self.old, &self.next].map(|i| i.conditions(&before.id));

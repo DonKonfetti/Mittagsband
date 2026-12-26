@@ -319,18 +319,8 @@ impl Service {
             Action::Restore { backup, .. } => self.restore_locked(ctx, expected, backup),
         };
         if let Err(cause) = saved {
-            let copy = applied.backup.clone();
-            let result = self.after_failure(cause, expected, next, applied);
-            // Nothing got lost, so nobody needs the copy.
-            if let (Err(cause), Some(copy)) = (&result, copy)
-                && describe(cause).code != "unclear"
-            {
-                let ctx = Context::background().with_timeout(READ_BACK);
-                if self.read_only(&ctx).is_ok_and(|now| now == *expected) {
-                    let _ = std::fs::remove_file(copy);
-                }
-            }
-            return result;
+            // The copy stays, even if nothing got lost: a backup is never deleted.
+            return self.after_failure(cause, expected, next, applied);
         }
         applied.revision = self.stored_revision(next);
         Ok(applied)

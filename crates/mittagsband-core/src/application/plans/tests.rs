@@ -776,9 +776,9 @@ fn a_locked_plan_stays_as_it_is() {
         ["time_limit", "database_in_use"].contains(&code.as_str()),
         "{code}"
     );
-    // What was not lost needs no copy.
-    let copies = fs::read_dir(f.dir.path().join("sicherungen"));
-    assert_eq!(copies.map_or(0, Iterator::count), 0);
+    // Another program may have put its own file there, so no backup is ever deleted.
+    let copies = fs::read_dir(f.dir.path().join("sicherungen")).unwrap();
+    assert_eq!(copies.count(), 1);
     drop(other);
     assert_eq!(f.stored(), before);
     f.apply(&plan).unwrap();
@@ -1265,52 +1265,48 @@ fn offers_left_out_say_where_they_come_from() {
     );
 }
 
-/// Changes and removes every stored value on its own. Each change has to be visible, no two may
-/// look the same, and what is called lost has to be counted.
-#[test]
-fn a_backup_hides_no_single_value() {
-    use serde_json::{Value, json};
-    /// Paths of all values, and of everything that can be missing.
-    fn walk(value: &Value, path: &str, values: &mut Vec<String>, parts: &mut Vec<String>) {
-        let mut inner = |name: String, value: &Value| {
-            let path = format!("{path}/{name}");
-            parts.push(path.clone());
-            walk(value, &path, values, parts);
-        };
-        match value {
-            Value::Object(fields) => fields.iter().for_each(|(name, v)| inner(name.clone(), v)),
-            Value::Array(list) => {
-                let list = list.iter().enumerate();
-                list.for_each(|(i, v)| inner(i.to_string(), v));
-            }
-            _ => values.push(path.into()),
+/// Paths of all values, and of everything that can be missing.
+fn walk(value: &serde_json::Value, path: &str, values: &mut Vec<String>, parts: &mut Vec<String>) {
+    use serde_json::Value;
+    let mut inner = |name: String, value: &Value| {
+        let path = format!("{path}/{name}");
+        parts.push(path.clone());
+        walk(value, &path, values, parts);
+    };
+    match value {
+        Value::Object(fields) => fields.iter().for_each(|(name, v)| inner(name.clone(), v)),
+        Value::Array(list) => {
+            let list = list.iter().enumerate();
+            list.for_each(|(i, v)| inner(i.to_string(), v));
         }
+        _ => values.push(path.into()),
     }
-    let f = Fixture::new();
-    let mut now = f.stored();
-    let mut course = now.input.courses[0].clone();
-    (course.id, course.name) = ("c2".into(), "Schach".into());
-    now.input.courses.push(course);
-    let mut offer = now.input.offers[0].clone();
-    (offer.id, offer.course_id, offer.variant) = ("o2".into(), "c2".into(), "Profis".into());
-    now.input.offers.push(offer);
-    let mut wish = now.input.wishes[0].clone();
-    (wish.offer_id, wish.priority) = ("o2".into(), 2);
-    now.input.wishes.push(wish);
-    let mean = now.period_results[0].score.clone();
-    now.allocation_runs[0].history[0].mean = Some(mean);
-    let (id, course_id) = ("alt".into(), "c1".into());
-    now.input.course_aliases = vec![crate::domain::CourseAlias { id, course_id }];
-    let stored = serde_json::to_value(&now).unwrap();
+}
+
+/// Every snapshot that differs in one value: another one, one that is used elsewhere in the same
+/// place, exchanged with that one, or none.
+fn variants(snapshot: &Snapshot) -> Vec<(String, Snapshot)> {
+    use serde_json::{Value, json};
+    let stored = serde_json::to_value(snapshot).unwrap();
     let (mut values, mut parts) = (vec![], vec![]);
     walk(&stored, "", &mut values, &mut parts);
-
-    let mut variants = vec![];
+    let field = |path: &str| path.rsplit('/').next().unwrap().to_owned();
+    let list = |path: &str| path.split('/').take(3).collect::<Vec<_>>().join("/");
+    let mut out = vec![];
+    let mut add = |name: String, changed: Value| {
+        if let Ok(next) = serde_json::from_value::<Snapshot>(changed)
+            && next.input.schema_version == snapshot.input.schema_version
+            && next != *snapshot
+        {
+            out.push((name, next));
+        }
+    };
     for path in values
         .iter()
         .filter(|path| *path != "/input/schema_version")
     {
-        let others = match stored.pointer(path).unwrap() {
+        let before = stored.pointer(path).unwrap();
+        let mut others = match before {
             Value::String(text) => vec![
                 json!(format!("{text}x")),
                 json!("1/3"),
@@ -1322,12 +1318,27 @@ fn a_backup_hides_no_single_value() {
             Value::Bool(value) => vec![json!(!value)],
             _ => vec![],
         };
-        let next = others.into_iter().find_map(|other| {
+        if let Some(kind) = field(path).strip_suffix("_id") {
+            let ids = stored["input"][format!("{kind}s")].as_array();
+            others.extend(ids.into_iter().flatten().map(|record| record["id"].clone()));
+        }
+        if field(path) == "id" {
+            // Which one a new record gets is of no interest.
+            others.truncate(1);
+        }
+        for other in others {
             let mut changed = stored.clone();
-            *changed.pointer_mut(path).unwrap() = other;
-            serde_json::from_value::<Snapshot>(changed).ok()
-        });
-        variants.push((path.clone(), next.expect(path)));
+            *changed.pointer_mut(path).unwrap() = other.clone();
+            add(format!("{path} = {other}"), changed);
+        }
+        for second in &values {
+            if second > path && field(second) == field(path) && list(second) == list(path) {
+                let mut changed = stored.clone();
+                *changed.pointer_mut(path).unwrap() = stored.pointer(second).unwrap().clone();
+                *changed.pointer_mut(second).unwrap() = before.clone();
+                add(format!("{path} <-> {second}"), changed);
+            }
+        }
     }
     for path in &parts {
         let mut changed = stored.clone();
@@ -1337,48 +1348,175 @@ fn a_backup_hides_no_single_value() {
             Value::Array(list) => drop(list.remove(name.parse().unwrap())),
             _ => unreachable!(),
         }
-        // Most fields are required.
-        if let Ok(next) = serde_json::from_value::<Snapshot>(changed)
-            && next.input.schema_version == now.input.schema_version
-        {
-            variants.push((format!("ohne {path}"), next));
-        }
+        add(format!("ohne {path}"), changed);
     }
-    let removals = variants.iter().filter(|(path, _)| path.starts_with("ohne"));
-    assert!(removals.count() > 30);
+    out
+}
 
-    let mut seen = BTreeMap::<String, (String, Snapshot)>::new();
+/// Two courses, offers and wishes and an alias.
+fn varied(f: &Fixture) -> Snapshot {
+    let mut now = f.stored();
+    let mut course = now.input.courses[0].clone();
+    (course.id, course.name) = ("c2".into(), "Schach".into());
+    now.input.courses.push(course);
+    let mut offer = now.input.offers[0].clone();
+    (offer.id, offer.course_id) = ("o2".into(), "c2".into());
+    now.input.offers.push(offer);
+    let mut wish = now.input.wishes[0].clone();
+    (wish.offer_id, wish.priority) = ("o2".into(), 2);
+    now.input.wishes.push(wish);
+    let (id, course_id) = ("alt".into(), "c1".into());
+    now.input.course_aliases = vec![crate::domain::CourseAlias { id, course_id }];
+    now
+}
+
+/// The same for files that are merged. They can contain what is not allowed.
+#[test]
+fn an_import_hides_no_value() {
+    let now = varied(&Fixture::new());
+    let ctx = Context::background();
+    let single = variants(&now);
+    let mut all = single.clone();
+    for (first, next) in single.iter().filter(|(name, _)| name.contains("/wishes/")) {
+        let second = variants(next).into_iter();
+        let second = second.filter(|(name, _)| name.contains("/wishes/"));
+        all.extend(second.map(|(name, next)| (format!("{first} + {name}"), next)));
+    }
     let mut problems = vec![];
-    let mut valid = 0;
-    for (path, next) in variants {
-        if next == now {
+    let mut seen = std::collections::HashMap::new();
+    let mut tried = 0;
+    for (name, file) in all {
+        let bytes = serde_json::to_vec(&file.input).unwrap();
+        let Ok(input) = model::decode_import(&ctx, bytes.as_slice()) else {
             continue;
-        }
-        let review = Review::new(&now, PreparedChange::replacement(&now, &next).unwrap());
-        let list = consequences::list(&review, Origin::Backup);
-        if list.is_empty() {
-            problems.push(format!("{path}: nicht sichtbar"));
+        };
+        let Ok(change) = store::prepare_import(&ctx, &now, &input, false) else {
             continue;
+        };
+        tried += 1;
+        let review = Review::new(&now, change);
+        let rejected = review.effects().rejected_wishes.clone();
+        let list = consequences::list(&review, Origin::Import);
+        if list.is_empty() && !(review.snapshot().same_records(&now) && rejected.is_empty()) {
+            problems.push(format!("{name}: nicht sichtbar"));
         }
-        // Others, such as unknown IDs, never get into a plan.
-        if next.validate(&Context::background()).is_err() {
-            continue;
-        }
-        valid += 1;
         let lost = list.iter().any(|c| c.effect == Effect::Lost);
         if lost == review.losses().is_empty() {
             problems.push(format!(
-                "{path}: Verlust {lost}, gezählt {:?}",
+                "{name}: Verlust {lost}, gezählt {:?}",
+                review.losses()
+            ));
+        }
+        let mut rejected: Vec<_> = rejected.iter().map(|r| format!("{r:?}")).collect();
+        rejected.sort();
+        let shown = serde_json::to_string(&list).unwrap();
+        let state = (review.snapshot().clone(), rejected);
+        let (other, same) = seen
+            .entry(shown)
+            .or_insert_with(|| (name.clone(), state.clone()));
+        if !same.0.same_records(&state.0) || same.1 != state.1 {
+            problems.push(format!("{name}: sieht aus wie {other}"));
+        }
+    }
+    assert!(tried > 1000, "{tried}");
+    let first: Vec<_> = problems.iter().take(40).collect();
+    assert!(problems.is_empty(), "{} {first:#?}", problems.len());
+}
+
+/// Changes and removes every stored value, alone and together with a second one. Each change has
+/// to be visible, no two may look the same, and what is called lost has to be counted.
+#[test]
+fn a_backup_hides_no_value() {
+    let now = varied(&Fixture::new());
+    let ctx = Context::background();
+    let mut problems = vec![];
+    let mut single = vec![];
+    for (name, next) in variants(&now) {
+        let review = Review::new(&now, PreparedChange::replacement(&now, &next).unwrap());
+        if consequences::list(&review, Origin::Backup).is_empty() {
+            problems.push(format!("{name}: nicht sichtbar"));
+        }
+        // Others, such as unknown IDs, never get into a plan.
+        if next.validate(&ctx).is_ok() {
+            single.push((name, next));
+        }
+    }
+    let mut all = single.clone();
+    for (first, next) in &single {
+        for (second, next) in variants(next) {
+            if next.validate(&ctx).is_ok() && next != now {
+                all.push((format!("{first} + {second}"), next));
+            }
+        }
+    }
+    assert!(all.len() > 5000, "{}", all.len());
+    let mut seen = std::collections::HashMap::<String, (String, Snapshot)>::new();
+    for (name, next) in all {
+        let review = Review::new(&now, PreparedChange::replacement(&now, &next).unwrap());
+        let list = consequences::list(&review, Origin::Backup);
+        let lost = list.iter().any(|c| c.effect == Effect::Lost);
+        if lost == review.losses().is_empty() {
+            problems.push(format!(
+                "{name}: Verlust {lost}, gezählt {:?}",
                 review.losses()
             ));
         }
         let shown = serde_json::to_string(&list).unwrap();
-        if let Some((other, same)) = seen.insert(shown, (path.clone(), next.clone()))
-            && same != next
-        {
-            problems.push(format!("{path}: sieht aus wie {other}"));
+        if let Some((other, same)) = seen.get(&shown) {
+            if !same.same_records(&next) {
+                problems.push(format!("{name}: sieht aus wie {other}"));
+            }
+        } else {
+            seen.insert(shown, (name, next));
         }
     }
-    assert!(valid > 25, "{valid}");
-    assert!(problems.is_empty(), "{problems:#?}");
+    let first: Vec<_> = problems.iter().take(40).collect();
+    assert!(problems.is_empty(), "{} {first:#?}", problems.len());
+}
+
+#[test]
+fn a_replaced_wish_is_not_mistaken_for_a_rejected_one() {
+    let mut now = varied(&Fixture::new());
+    let other = now.input.wishes.pop().unwrap();
+    let ctx = Context::background();
+    let mut file = now.input.clone();
+    file.wishes[0].priority = 3;
+    file.wishes.push(other);
+    file.wishes[1].priority = 1;
+    let file = serde_json::to_vec(&file).unwrap();
+    let file = model::decode_import(&ctx, file.as_slice()).unwrap();
+    let change = store::prepare_import(&ctx, &now, &file, false).unwrap();
+    let list = consequences::list(&Review::new(&now, change), Origin::Import);
+    let find = |effect| {
+        list.iter()
+            .find(|c| c.effect == effect)
+            .unwrap()
+            .text
+            .as_str()
+    };
+    let start = "„Herbst“, Dienstag, Mira Beispiel: Wunsch";
+    assert_eq!(
+        find(Effect::Lost),
+        format!("{start} 1 Basketball entfällt, weil der neue Eintrag dafür unzulässig ist")
+    );
+    let rejected = format!("{start} 3 Basketball wird nicht übernommen, ");
+    assert!(find(Effect::Rejected).starts_with(&rejected));
+}
+
+#[test]
+fn a_school_year_made_twice_leaves_out_everybody_once() {
+    let f = Fixture::new();
+    let create = |selected: bool| {
+        json_value!({"op": "create_school_year", "start_year": 2027, "source_year": 2026,
+            "students": [{"student_id": "s1", "selected": selected}]})
+    };
+    let plan = f.plan(json_value!([
+        create(true),
+        {"op": "delete_school_year", "start_year": 2027},
+        create(false),
+    ]));
+    assert_eq!(
+        texts(&plan, Effect::LeftOut),
+        ["Mira Beispiel (bisher Klasse 3) kommt nicht in das Schuljahr 2027/28: abgewählt"]
+    );
 }

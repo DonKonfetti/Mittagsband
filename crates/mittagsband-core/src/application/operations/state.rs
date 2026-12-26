@@ -383,6 +383,10 @@ impl Step<'_> {
     fn delete_school_year(&mut self, o: &DeleteSchoolYear) -> Outcome<()> {
         self.check_school_year(o.start_year)?;
         self.withdraw_students();
+        // Nothing of what was taken over into this year is left.
+        self.state.takeovers.retain(|takeover| {
+            !matches!(takeover, Takeover::Student { start_year, .. } if *start_year == o.start_year)
+        });
         let input = &mut self.state.input;
         input.school_years.retain(|y| y.start_year != o.start_year);
         input.student_years.retain(|y| y.start_year != o.start_year);

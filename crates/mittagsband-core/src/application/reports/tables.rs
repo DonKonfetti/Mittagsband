@@ -97,11 +97,11 @@ impl Reader {
         let is_ambiguous = |weekday: i64, name: &str, variant: &str| {
             alike.get(&(weekday, course(name, variant))) > Some(&1)
         };
-        // The same goes for students.
+        // The same goes for students. Class and home group do not help: a spreadsheet can show
+        // `01` and `1` as the same.
         let person = |id: &str| {
             let student = index.students.get(id)?;
-            let name = [&student.last_name, &student.first_name];
-            Some((name, index.grade(id), group(id)))
+            Some((&student.last_name, &student.first_name))
         };
         let mut people = HashMap::<_, usize>::new();
         for list in &report.student_lists {

@@ -163,6 +163,6 @@ Bevor Datensätze entfallen, werden die Folgen angezeigt und bestätigt; gespeic
 | Periode löschen | Teilnehmerliste, Tage, Angebote, Wünsche und Ergebnisse entfallen; Schüler, Kurse und Schuljahr bleiben. |
 | Schuljahr löschen | Schuljahresdaten und alle Perioden entfallen; andere Schuljahre und Kurse bleiben. |
 
-Wer einen Tag entfernt, muss seine Angebote zugleich verschieben oder löschen; nur mit der ganzen Periode entfallen sie von selbst. Ein Tag gehört fest zu seiner Periode. Ein Angebot lässt sich nur innerhalb seiner Periode verschieben; für eine andere Periode braucht es ein neues Angebot mit eigener ID. Auch sein Kurs steht fest, sonst gälten die Wünsche ohne Hinweis für den neuen Kurs.
+Wer einen Tag entfernt, muss seine Angebote zugleich verschieben oder löschen; nur mit der ganzen Periode entfallen sie von selbst. Ein Tag gehört fest zu seiner Periode und behält seinen Wochentag, sonst wanderten Wünsche und Ergebnisse ohne Hinweis mit; für einen anderen Wochentag braucht es einen neuen Tag (Entscheidung vom 25.12.2026). Ein Angebot lässt sich nur innerhalb seiner Periode verschieben; für eine andere Periode braucht es ein neues Angebot mit eigener ID. Auch sein Kurs steht fest, sonst gälten die Wünsche ohne Hinweis für den neuen Kurs.
 
 Verbleibende Wünsche rücken auf. Schüler, auf die danach weder Schuljahresdaten noch ein Laufnachweis verweisen, löscht die Oberfläche mit und nennt ihre Zahl; das gilt auch, wenn eine neue Verteilung den letzten Laufnachweis ersetzt. Die CLI behält sie.

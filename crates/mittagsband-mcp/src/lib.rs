@@ -1,6 +1,7 @@
-//! MCP-Server über stdio: Ein lokal installierter KI-Agent liest die Planung. Hier liegen nur
-//! Protokoll, Beschreibungen und Handbuch; die Antworten entstehen im Kern.
+//! MCP-Server über stdio: Ein lokal installierter KI-Agent liest und ändert die Planung. Hier
+//! liegen nur Protokoll, Beschreibungen, offene Pläne und Handbuch; alles andere macht der Kern.
 mod guide;
+mod plans;
 mod schema;
 mod server;
 mod stdio;
@@ -9,27 +10,47 @@ mod tests;
 mod tools;
 
 use anyhow::{Context as _, Result};
-use mittagsband_core::{application::Service, config, journal, model};
+use mittagsband_core::{
+    application::{Exchange, Service},
+    config, journal, model,
+};
+use plans::Plans;
 use rmcp::ServiceExt;
 use std::{
-    ffi::OsString, fs::File, path::PathBuf, process::ExitCode, time::Duration, time::Instant,
+    ffi::OsString,
+    fs::File,
+    path::{Path, PathBuf},
+    process::ExitCode,
+    sync::Arc,
+    time::{Duration, Instant},
 };
+use tools::Desk;
 
 const HELP: &str = "Mittagsband – MCP-Server für KI-Agenten
 
 Der Agent startet dieses Programm selbst und spricht mit ihm über die Standardein- und -ausgabe.
 
   --data-dir ORDNER  Ordner mit der Planung (Vorgabe: .mittagsband im Benutzerverzeichnis)
+  --allow-dir ORDNER weiterer Ordner, in dem der Agent Dateien lesen und anlegen darf;
+                     mehrfach möglich (immer erlaubt: austausch im Ordner mit der Planung)
   --help             diese Hilfe anzeigen
 ";
 
 /// So lange darf ein abgebrochener Vorgang nach dem Ende der Verbindung noch aufräumen.
 const PATIENCE: Duration = Duration::from_secs(2);
+/// So lange darf ein begonnenes Speichern dann noch dauern.
+const SAVING: Duration = Duration::from_secs(10);
+
+#[derive(Debug, PartialEq)]
+struct Options {
+    directory: PathBuf,
+    allowed: Vec<PathBuf>,
+}
 
 /// Das ganze Programm; `args` ohne den Programmnamen.
 pub fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
-    let directory = match options(args) {
-        Ok(Some(directory)) => directory,
+    let options = match options(args) {
+        Ok(Some(options)) => options,
         Ok(None) => {
             print!("{HELP}");
             return ExitCode::SUCCESS;
@@ -44,8 +65,8 @@ pub fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
     let result = stdio::take_stdout()
         .context("Ausgabekanal sichern")
         .and_then(|output| {
-            start_journal(&directory);
-            serve(Service::new(directory, None), output)
+            start_journal(&options.directory);
+            serve(options, output)
         });
     if let Err(error) = &result {
         journal::failure("server", started, error);
@@ -62,8 +83,9 @@ pub fn run(args: impl Iterator<Item = OsString>) -> ExitCode {
 }
 
 /// `None` bedeutet: nur Hilfe anzeigen.
-fn options(mut args: impl Iterator<Item = OsString>) -> Result<Option<PathBuf>> {
+fn options(mut args: impl Iterator<Item = OsString>) -> Result<Option<Options>> {
     let mut data_dir = String::new();
+    let mut allowed = vec![];
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("help" | "--help" | "-h") => return Ok(None),
@@ -74,13 +96,26 @@ fn options(mut args: impl Iterator<Item = OsString>) -> Result<Option<PathBuf>> 
                     .into_string()
                     .map_err(|_| anyhow::anyhow!("Der Ordnername ist nicht lesbar."))?;
             }
+            Some("--allow-dir") => {
+                let value = args.next().filter(|v| !v.is_empty());
+                let value = PathBuf::from(value.context("Wert für --allow-dir fehlt.")?);
+                // Der Agent bestimmt, in welchem Ordner das Programm startet.
+                anyhow::ensure!(
+                    value.is_absolute(),
+                    "Für --allow-dir ist ein vollständiger Pfad nötig."
+                );
+                allowed.push(value);
+            }
             _ => anyhow::bail!("Unbekannte Option. Siehe --help."),
         }
     }
-    config::directory(&data_dir).map(Some)
+    Ok(Some(Options {
+        directory: config::directory(&data_dir)?,
+        allowed,
+    }))
 }
 
-fn start_journal(directory: &std::path::Path) {
+fn start_journal(directory: &Path) {
     // Der Text eines Absturzes kann Daten enthalten, und Agenten bewahren stderr auf. Die Stelle
     // hält das Betriebsprotokoll fest.
     std::panic::set_hook(Box::new(|_| {
@@ -100,14 +135,20 @@ fn start_journal(directory: &std::path::Path) {
 }
 
 /// Endet, sobald der Agent die Standardeingabe schließt.
-fn serve(service: Service, output: File) -> Result<()> {
+fn serve(options: Options, output: File) -> Result<()> {
+    let Options { directory, allowed } = options;
+    let desk = Arc::new(Desk {
+        exchange: Exchange::new(&directory, allowed),
+        service: Service::new(directory, None),
+        plans: Plans::new(plans::LIFETIME),
+    });
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_time()
         .build()
         .context("Laufzeitumgebung starten")?;
     let result = runtime.block_on(async {
         let channel = (tokio::io::stdin(), tokio::fs::File::from_std(output));
-        let running = match server::Server::new(service).serve(channel).await {
+        let running = match server::Server::new(desk.clone()).serve(channel).await {
             Ok(running) => running,
             // Der Agent hat nur geprüft, ob das Programm startet.
             Err(rmcp::service::ServerInitializeError::ConnectionClosed(_)) => return Ok(()),
@@ -117,6 +158,7 @@ fn serve(service: Service, output: File) -> Result<()> {
         running.waiting().await.context("Verbindung halten")?;
         Ok(())
     });
+    desk.plans.close(SAVING);
     runtime.shutdown_timeout(PATIENCE);
     result
 }

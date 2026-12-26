@@ -1,5 +1,5 @@
 //! Entry point: what there is and what is still missing. Names no students.
-use super::{PeriodIndex, Reader};
+use super::{PeriodIndex, Reader, WEEKDAYS, year_name};
 use crate::{
     application::Service,
     config::Config,
@@ -102,21 +102,6 @@ impl OpenStep {
         }
     }
 }
-
-/// Startjahr 2026 heißt „2026/27“.
-fn year_name(start_year: i16) -> String {
-    format!("{start_year}/{:02}", (start_year + 1) % 100)
-}
-
-const WEEKDAYS: [&str; 7] = [
-    "Montag",
-    "Dienstag",
-    "Mittwoch",
-    "Donnerstag",
-    "Freitag",
-    "Samstag",
-    "Sonntag",
-];
 
 impl Service {
     /// Also answers without a plan, because that is what the reader has to learn first.

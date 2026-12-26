@@ -1,8 +1,11 @@
 //! Protokoll: Werkzeuge und Handbuch anbieten, Aufrufe außerhalb des Verbindungsthreads
 //! beantworten, Abbrüche weiterreichen.
-use crate::{guide, tools};
+use crate::{
+    guide,
+    tools::{self, Desk},
+};
 use mittagsband_core::{
-    application::{Error, Service, describe},
+    application::{Error, describe},
     context::{Cancelled, Context, DeadlineExceeded},
     journal,
 };
@@ -24,22 +27,22 @@ use tokio::task::{JoinError, JoinHandle};
 
 /// Codex wartet von sich aus höchstens 60 Sekunden; so erfährt der Agent noch den Grund.
 const BUDGET: Duration = Duration::from_secs(45);
-/// So viel länger darf ein Aufruf dauern, der das Zeitlimit nicht selbst bemerkt, etwa weil das
-/// Betriebssystem beim Lesen einer Datei hängt.
-const GRACE: Duration = Duration::from_secs(5);
+/// Danach kann das Prüfen, ob gespeichert wurde, noch einmal so lange dauern wie das Lesen.
+const WRITE_BUDGET: Duration = Duration::from_secs(35);
+/// So lange wartet ein Aufruf höchstens, auch wenn der Vorgang das Zeitlimit nicht bemerkt, etwa
+/// weil das Betriebssystem beim Lesen einer Datei hängt.
+const PATIENCE: Duration = Duration::from_secs(50);
 /// Werkzeuge und Handbuch ändern sich nur mit dem Programm.
 const FRESH_MS: u64 = 3_600_000;
 const MARKDOWN: &str = "text/markdown";
 
 pub struct Server {
-    service: Arc<Service>,
+    desk: Arc<Desk>,
 }
 
 impl Server {
-    pub fn new(service: Service) -> Self {
-        Self {
-            service: Arc::new(service),
-        }
+    pub fn new(desk: Arc<Desk>) -> Self {
+        Self { desk }
     }
 
     async fn answer(
@@ -48,33 +51,44 @@ impl Server {
         input: String,
         context: &RequestContext<RoleServer>,
     ) -> CallToolResult {
-        let ctx = Context::background().with_timeout(BUDGET);
-        let service = self.service.clone();
+        let writes = tool.access.writes();
+        let budget = if writes { WRITE_BUDGET } else { BUDGET };
+        let ctx = Context::background().with_timeout(budget);
+        let desk = self.desk.clone();
         let inner = ctx.clone();
         let started = Instant::now();
         let task = tokio::task::spawn_blocking(move || {
-            let result = tool.run(&service, &inner, &input);
+            let result = tool.run(&desk, &inner, &input);
             journal::finished(tool.name, started, &result);
             result
         });
-        let error = match finish(task, &ctx, context.ct.cancelled(), BUDGET + GRACE).await {
+        let failure = match finish(task, &ctx, context.ct.cancelled(), PATIENCE).await {
             Outcome::Finished(Ok(Ok(text))) => {
                 return CallToolResult::success(vec![ContentBlock::text(text)]);
             }
-            Outcome::Finished(Ok(Err(error))) => describe(&error),
+            Outcome::Finished(Ok(Err(error))) => tools::Failure::of(&error),
             Outcome::Finished(Err(_)) => {
                 // Den Ort des Absturzes hält bereits der Panic-Hook fest.
                 tracing::error!(vorgang = tool.name, "Vorgang abgestürzt");
-                Error::new("internal", "Der Vorgang wurde unerwartet beendet.")
+                if writes {
+                    tools::Failure::unclear(tool)
+                } else {
+                    let message = "Der Vorgang wurde unerwartet beendet.";
+                    tools::Failure::new(Error::new("internal", message))
+                }
             }
-            Outcome::Cancelled => describe(&Cancelled.into()),
+            // Darauf wartet niemand mehr.
+            Outcome::Cancelled => tools::Failure::new(describe(&Cancelled.into())),
             Outcome::Overdue => {
                 tracing::warn!(vorgang = tool.name, "Vorgang reagiert nicht");
-                describe(&DeadlineExceeded.into())
+                if writes {
+                    tools::Failure::unclear(tool)
+                } else {
+                    tools::Failure::new(describe(&DeadlineExceeded.into()))
+                }
             }
         };
-        let text = tools::Failure::new(error).text();
-        CallToolResult::error(vec![ContentBlock::text(text)])
+        CallToolResult::error(vec![ContentBlock::text(failure.text())])
     }
 }
 
@@ -86,7 +100,7 @@ enum Outcome<T> {
 }
 
 /// Wartet auf einen Vorgang, aber nie länger als `patience`. Ein hängender Vorgang läuft im
-/// Hintergrund aus; er liest nur und hinterlässt nichts.
+/// Hintergrund aus. Speichert er dabei noch, liefert derselbe Aufruf später das Ergebnis.
 async fn finish<T>(
     task: JoinHandle<T>,
     ctx: &Context,

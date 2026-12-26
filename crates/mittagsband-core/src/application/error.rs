@@ -2,7 +2,7 @@
 use super::OperationErrors;
 use crate::{feasibility, store};
 use serde::{Deserialize, Serialize};
-use std::fmt;
+use std::{collections::BTreeMap, fmt};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Error {
@@ -11,6 +11,9 @@ pub struct Error {
     /// The form field to correct.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field: Option<String>,
+    /// IDs of the stored records concerned, by the name of the field that takes them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub references: BTreeMap<String, Vec<String>>,
 }
 impl Error {
     /// `code` steht im Betriebsprotokoll und ist deshalb immer ein fester Text.
@@ -19,7 +22,15 @@ impl Error {
             code: code.into(),
             message: message.into(),
             field: None,
+            references: BTreeMap::new(),
         }
+    }
+
+    /// Name a record that helps to correct the mistake.
+    pub fn about(mut self, field: &str, id: impl Into<String>) -> Self {
+        let ids = self.references.entry(field.into()).or_default();
+        ids.push(id.into());
+        self
     }
 
     /// Name the field to correct.
@@ -51,6 +62,7 @@ pub fn describe(err: &anyhow::Error) -> Error {
             code: change.code.clone(),
             message: change.message.clone(),
             field: None,
+            references: BTreeMap::new(),
         };
     }
     if err.is::<feasibility::InfeasibleError>() {

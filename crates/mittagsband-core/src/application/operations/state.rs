@@ -10,7 +10,7 @@ use crate::{
     },
     domain::{Course, Day, Offer, id_valid, is_storable},
     model::{
-        self, Condition, Dataset, Participation, Period, Restriction, Student, StudentYear,
+        self, Condition, Participation, Period, Restriction, Student, StudentYear,
         normalize_home_group,
     },
     store::delete_blocks,
@@ -87,9 +87,11 @@ struct State {
     withdrawn_students: HashSet<String>,
     /// Courses removed from a period; deleted at the end if nobody offers them.
     withdrawn_courses: HashSet<String>,
+    takeovers: Vec<Takeover>,
 }
 
 pub(super) struct Applied {
+    pub takeovers: Vec<Takeover>,
     pub input: Dataset,
     pub created: BTreeMap<String, String>,
     pub lists: Lists,
@@ -106,6 +108,7 @@ pub(super) fn apply(
         lists: BTreeMap::new(),
         withdrawn_students: HashSet::new(),
         withdrawn_courses: HashSet::new(),
+        takeovers: vec![],
     };
     let mut errors = vec![];
     let mut failed = HashMap::new();
@@ -126,7 +129,7 @@ pub(super) fn apply(
                 if let Problem::Here(problem) = problem {
                     errors.push(problem.located(index));
                 }
-                if let Some((kind, id)) = operation.reference() {
+                for (kind, id) in operation.references() {
                     failed.entry(id.to_owned()).or_insert(kind);
                 }
             }
@@ -155,17 +158,22 @@ pub(super) fn check_lists(lists: &Lists, review: &Review) -> Result<()> {
             continue;
         }
         let reasons = list.offers.iter().zip(1..).map(|(offer, priority)| {
-            rules.reason(&Wish {
+            let reason = rules.reason(&Wish {
                 student_id: student.clone(),
                 day_id: day.clone(),
                 priority,
                 offer_id: offer.clone(),
-            })
+            });
+            (offer, reason)
         });
-        let reason = reasons.into_iter().find(|reason| !reason.is_empty());
-        let reason = reason.unwrap_or_else(|| "Wünsche entfallen".into());
+        let first = reasons.into_iter().find(|(_, reason)| !reason.is_empty());
+        let reason = first.as_ref().map_or("Wünsche entfallen", |(_, r)| r);
         let hint = format!("Eine spätere Operation macht die Liste ungültig: {reason}.");
-        errors.push(unusable_wishes(&hint).located(list.operation));
+        let mut problem = unusable_wishes(&hint);
+        if let Some((offer, _)) = first {
+            problem = problem.about("offer_id", offer);
+        }
+        errors.push(problem.located(list.operation));
     }
     errors.sort_by_key(|e| e.operation_index);
     OperationErrors::unless_empty(errors)
@@ -330,13 +338,55 @@ impl Step<'_> {
             let (set, remove) = (&change.set_attributes, &change.remove_attributes);
             edit_attributes(&mut row.attributes, set, remove, &format!("students[{i}]."))?;
         }
+        self.note_students(o, &draft);
         self.state.input = draft.dataset();
         Ok(())
+    }
+
+    fn note_students(&mut self, o: &CreateSchoolYear, draft: &SchoolYearDraft) {
+        let start_year = o.start_year;
+        // Without a source there is nobody to take over.
+        let Some(source_year) = o.source_year else {
+            return;
+        };
+        let years = self.state.input.student_years.iter();
+        let years: Vec<_> = years.filter(|y| y.start_year == source_year).collect();
+        let sources: HashMap<_, _> = years.iter().map(|y| (y.student_id.as_str(), *y)).collect();
+        let rows = draft.rows().iter().filter_map(|row| {
+            Some(Takeover::Student {
+                start_year,
+                student_id: row.student_id().into(),
+                source: Box::new((*sources.get(row.student_id())?).clone()),
+                selected: row.selected,
+                reason: if row.leaves() {
+                    LeftOut::BeyondLastGrade
+                } else if row.status == StudentStatus::Active {
+                    LeftOut::Deselected
+                } else {
+                    LeftOut::Inactive
+                },
+            })
+        });
+        // The draft leaves them out without a word.
+        let departed = years.iter().filter(|y| y.status == StudentStatus::Departed);
+        let departed = departed.map(|year| Takeover::Student {
+            start_year,
+            student_id: year.student_id.clone(),
+            source: Box::new((*year).clone()),
+            selected: false,
+            reason: LeftOut::Departed,
+        });
+        let takeovers: Vec<_> = rows.chain(departed).collect();
+        self.state.takeovers.extend(takeovers);
     }
 
     fn delete_school_year(&mut self, o: &DeleteSchoolYear) -> Outcome<()> {
         self.check_school_year(o.start_year)?;
         self.withdraw_students();
+        // Nothing of what was taken over into this year is left.
+        self.state.takeovers.retain(|takeover| {
+            !matches!(takeover, Takeover::Student { start_year, .. } if *start_year == o.start_year)
+        });
         let input = &mut self.state.input;
         input.school_years.retain(|y| y.start_year != o.start_year);
         input.student_years.retain(|y| y.start_year != o.start_year);
@@ -376,9 +426,52 @@ impl Step<'_> {
         set_scores(period, o.max_wishes, o.scores.as_ref());
         check_period(self.ctx, &self.state.input, period)?;
         self.edit_offers(&mut draft, &o.offers)?;
+        let offers = self.note_offers(&draft);
         self.state.input = period_dataset(self.ctx, &draft)?;
-        self.assign(Kind::Period, &o.reference, draft.period.id);
+        self.state.takeovers.extend(offers);
+        self.assign(Kind::Period, &o.reference, draft.period.id.clone());
+        for (i, change) in o.offers.iter().enumerate() {
+            let Some(reference) = &change.reference else {
+                continue;
+            };
+            let field = format!("offers[{i}].ref");
+            self.check_reference(reference)
+                .map_err(|problem| match problem {
+                    Problem::Here(problem) => Problem::Here(problem.at(&field)),
+                    problem => problem,
+                })?;
+            let source = self.id(Kind::Offer, &change.source_offer_id)?;
+            let mut offers = draft.offers().iter();
+            let offer = offers.find(|o| o.source_offer_id() == source && o.selected);
+            let offer = offer.ok_or_else(|| {
+                invalid("Ein abgewähltes Angebot bekommt keine Kennung.").at(&field)
+            })?;
+            self.assign(Kind::Offer, reference, offer.id().into());
+        }
         Ok(())
+    }
+
+    /// Before the copy, as later operations may change the source.
+    fn note_offers(&self, draft: &PeriodDraft) -> Vec<Takeover> {
+        let input = &self.state.input;
+        let offers: HashMap<_, _> = input.offers.iter().map(|o| (o.id.as_str(), o)).collect();
+        let days: HashMap<_, _> = input.days.iter().map(|d| (d.id.as_str(), d)).collect();
+        let courses: HashMap<_, _> = input.courses.iter().map(|c| (c.id.as_str(), c)).collect();
+        let drafts = draft.offers().iter();
+        let takeovers = drafts.filter_map(|offer| {
+            let source = offers.get(offer.source_offer_id())?;
+            Some(Takeover::Offer {
+                period_id: draft.period.id.clone(),
+                source_offer_id: source.id.clone(),
+                source_weekday: days.get(source.day_id.as_str())?.weekday,
+                source_course_id: source.course_id.clone(),
+                source_course: courses.get(source.course_id.as_str())?.name.clone(),
+                source_variant: source.variant.clone(),
+                offer_id: offer.id().into(),
+                selected: offer.selected,
+            })
+        });
+        takeovers.collect()
     }
 
     fn edit_offers(&self, draft: &mut PeriodDraft, changes: &[OfferTakeover]) -> Outcome<()> {
@@ -418,7 +511,10 @@ impl Step<'_> {
                 Some(i) => format!("offers[{i}].weekday"),
                 None => "offers".into(),
             };
-            return Err(invalid(message).at(field).hint(hint).into());
+            let problem = invalid(message).at(field).hint(hint);
+            return Err(problem
+                .about("source_offer_id", offer.source_offer_id())
+                .into());
         }
         Ok(())
     }
@@ -657,7 +753,7 @@ impl Step<'_> {
             Some(position) => {
                 let id = &self.state.input.courses[position].id;
                 let hint = format!("Der vorhandene Kurs hat course_id {id:?}.");
-                return Err(course_exists().hint(hint).into());
+                return Err(course_exists().hint(hint).about("course_id", id).into());
             }
             None => {
                 let id = new_id()?;
@@ -707,8 +803,9 @@ impl Step<'_> {
         let id = self.id(Kind::Course, &o.course_id)?;
         let name = o.name.as_ref().map(|name| {
             let name = required(name, "name", "Bitte einen Namen eingeben.")?;
-            if self.course_named(&name, Some(&id)).is_some() {
-                return Err(Problem::Here(course_exists()));
+            if let Some(known) = self.course_named(&name, Some(&id)) {
+                let known = &self.state.input.courses[known].id;
+                return Err(Problem::Here(course_exists().about("course_id", known)));
             }
             Ok(name)
         });
@@ -859,7 +956,7 @@ impl Step<'_> {
             if !reason.is_empty() {
                 let named = &o.offer_ids[wishes.len()];
                 let problem = unusable_wishes(&format!("{named:?}: {reason}."));
-                return Err(problem.into());
+                return Err(problem.about("offer_id", named).into());
             }
             wishes.push(wish);
         }
@@ -989,6 +1086,7 @@ impl State {
             input,
             mut created,
             lists,
+            takeovers,
             ..
         } = self;
         created.retain(|_, (kind, id)| match kind {
@@ -1003,6 +1101,7 @@ impl State {
             input,
             created,
             lists,
+            takeovers,
         }
     }
 }

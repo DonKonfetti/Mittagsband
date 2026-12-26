@@ -1,6 +1,11 @@
-use crate::{guide, guide::Topic, tools::TOOLS};
+use crate::{
+    guide,
+    guide::Topic,
+    plans::{self, Plans},
+    tools::{Access, Desk, TOOLS},
+};
 use mittagsband_core::{
-    application::{Current, Service},
+    application::{Current, Exchange, Service, describe},
     context::Context,
     store,
 };
@@ -11,7 +16,7 @@ const PERIODS: &[u8] = include_bytes!("../../../examples/two-periods.json");
 const BOTTLENECK: &[u8] = include_bytes!("../../../examples/evaluation/06-engpass.json");
 
 /// Beispieldaten nach der Kennzeichnung des Codeblocks im Handbuch.
-fn example(name: &str) -> (tempfile::TempDir, Service) {
+fn example(name: &str) -> (tempfile::TempDir, Desk) {
     let ctx = Context::background();
     let directory = tempfile::tempdir().unwrap();
     let service = Service::new(directory.path(), None);
@@ -30,14 +35,24 @@ fn example(name: &str) -> (tempfile::TempDir, Service) {
                 .unwrap();
             service.commit(&ctx, &review).unwrap();
         }
+        "leer" => {}
         _ => panic!("Unbekannte Beispieldaten: {name}"),
     }
-    (directory, service)
+    let desk = Desk {
+        exchange: Exchange::new(directory.path(), vec![]),
+        service,
+        plans: Plans::new(plans::LIFETIME),
+    };
+    (directory, desk)
 }
 
-fn answer(service: &Service, tool: &str, input: &str) -> anyhow::Result<String> {
+fn answer(desk: &Desk, tool: &str, input: &str) -> anyhow::Result<String> {
     let tool = TOOLS.iter().find(|t| t.name == tool).unwrap();
-    tool.run(service, &Context::background(), input)
+    tool.run(desk, &Context::background(), input)
+}
+
+fn json(text: &str) -> Value {
+    serde_json::from_str(text).unwrap()
 }
 
 /// `expected` ist ein Ausschnitt: Felder und Listeneinträge dürfen fehlen, nicht abweichen.
@@ -66,7 +81,8 @@ fn every_example_of_the_guide_is_true() {
             let Some(name) = line.strip_prefix("```text ") else {
                 continue;
             };
-            let (_directory, service) = example(name);
+            let (_directory, desk) = example(name);
+            let mut known = vec![];
             let block: Vec<_> = lines.by_ref().take_while(|l| *l != "```").collect();
             for pair in block.split(|line| line.is_empty()) {
                 let [call, expected] = pair else {
@@ -75,8 +91,25 @@ fn every_example_of_the_guide_is_true() {
                 let (tool, input) = call.split_once(' ').unwrap();
                 let expected = expected.strip_prefix("→ ").unwrap();
                 let expected: Value = serde_json::from_str(expected).unwrap();
-                let actual = answer(&service, tool, input).unwrap();
-                let actual: Value = serde_json::from_str(&actual).unwrap();
+                let mut input = input.to_owned();
+                if input.contains("<revision>") {
+                    let overview = json(&answer(&desk, "get_overview", "{}").unwrap());
+                    known.push(("revision".into(), overview["revision"].clone()));
+                }
+                for (name, value) in &known {
+                    let value: &str = Value::as_str(value).unwrap();
+                    input = input.replace(&format!("<{name}>"), value);
+                }
+                let actual =
+                    answer(&desk, tool, &input).unwrap_or_else(|e| panic!("{call}\n{e:#}"));
+                let actual = json(&actual);
+                known.retain(|(name, _): &(String, Value)| name != "revision");
+                if actual["plan_id"].is_string() {
+                    known.retain(|(name, _)| name != "plan_id");
+                    known.push(("plan_id".into(), actual["plan_id"].clone()));
+                }
+                let created = actual["created"].as_object().into_iter().flatten();
+                known.extend(created.map(|(name, id)| (name.clone(), id.clone())));
                 assert!(contains(&actual, &expected), "{call}\n{actual:#}");
                 used.insert(tool);
             }
@@ -134,35 +167,49 @@ fn the_guide_stays_short_and_names_only_what_exists() {
         assert!(topic.text().starts_with("# "));
         assert!(!topic.title().is_empty());
         let input = format!(r#"{{"topic": "{}"}}"#, topic.name());
-        let (_directory, service) = example("engpass");
-        assert_eq!(answer(&service, "get_guide", &input).unwrap(), topic.text());
+        let (_directory, desk) = example("engpass");
+        assert_eq!(answer(&desk, "get_guide", &input).unwrap(), topic.text());
     }
 }
 
 #[test]
 fn schemas_are_flat_and_describe_every_field() {
     for tool in &TOOLS {
+        let (name, access) = (tool.name, tool.access);
         let tool = tool.describe();
-        assert!(
-            tool.description
-                .as_deref()
-                .is_some_and(|d| d.chars().count() < 1024)
-        );
+        // Claude Code kürzt nach 2.048 Zeichen.
+        let limit = if name == "prepare_changes" {
+            2048
+        } else {
+            1024
+        };
+        let description = tool.description.as_deref().unwrap();
+        assert!(description.chars().count() < limit, "{name}");
         let hints = serde_json::to_value(tool.annotations.as_ref().unwrap()).unwrap();
         for (hint, value) in [
-            ("readOnlyHint", true),
-            ("destructiveHint", false),
+            ("readOnlyHint", access == Access::Read),
+            (
+                "destructiveHint",
+                [Access::Change, Access::Destroy].contains(&access),
+            ),
             ("openWorldHint", false),
         ] {
             assert_eq!(hints[hint], value, "{} {hint}", tool.name);
         }
+        let meta = serde_json::to_value(&tool.meta).unwrap();
+        assert_eq!(
+            meta["anthropic/requiresUserInteraction"] == true,
+            name == "apply_destructive_plan"
+        );
         let schema = Value::Object(tool.input_schema.as_ref().clone());
+        // Darüber entfernt Codex zuerst alle Beschreibungen.
+        assert!(schema.to_string().len() < 5000, "{name}");
         assert_eq!(schema["type"], "object");
         assert_eq!(schema["additionalProperties"], false);
         for (name, field) in schema["properties"].as_object().unwrap() {
             let description = field["description"].as_str();
             assert!(
-                description.is_some_and(|d| !d.is_empty()),
+                description.is_some_and(|d| !d.is_empty()) || name == "plan_id",
                 "{} {name}",
                 tool.name
             );
@@ -207,14 +254,14 @@ fn schemas_are_flat_and_describe_every_field() {
 
 #[test]
 fn wrong_arguments_and_the_values_of_absent_fields() {
-    let (_directory, service) = example("zwei-perioden");
+    let (_directory, desk) = example("zwei-perioden");
     let code = |tool: &str, input: &str| {
-        let error = answer(&service, tool, input).unwrap_err();
-        mittagsband_core::application::describe(&error).code
+        let error = answer(&desk, tool, input).unwrap_err();
+        describe(&error).code
     };
     for (tool, input) in [
         ("get_overview", r#"{"period_id": "current"}"#),
-        ("get_guide", r#"{"topic": "operations"}"#),
+        ("get_guide", r#"{"topic": "solver"}"#),
         ("find_students", r#"{"period": "current"}"#),
         ("get_wishes", "{}"),
         ("get_results", r#"{"period_id": "current"}"#),
@@ -227,20 +274,20 @@ fn wrong_arguments_and_the_values_of_absent_fields() {
     // Manche Agenten senden jedes freiwillige Feld als `null`.
     let sparse = r#"{"period_id": "current", "name": null, "limit": null, "include": null, "attribute": null, "attribute_value": null}"#;
     assert_eq!(
-        answer(&service, "find_students", sparse).unwrap(),
-        answer(&service, "find_students", r#"{"period_id": "current"}"#).unwrap()
+        answer(&desk, "find_students", sparse).unwrap(),
+        answer(&desk, "find_students", r#"{"period_id": "current"}"#).unwrap()
     );
 }
 
 #[test]
 fn no_answer_after_the_time_is_up() {
-    let (_directory, service) = example("engpass");
+    let (_directory, desk) = example("engpass");
     let guide = TOOLS.iter().find(|t| t.name == "get_guide").unwrap();
     let ctx = Context::background().with_timeout(std::time::Duration::ZERO);
     // Auch kein verspäteter Fehler, der von der abgelaufenen Zeit ablenkt.
     for input in [r#"{"topic": "model"}"#, r#"{"topic": "x"}"#] {
-        let error = guide.run(&service, &ctx, input).unwrap_err();
-        let error = mittagsband_core::application::describe(&error);
+        let error = guide.run(&desk, &ctx, input).unwrap_err();
+        let error = describe(&error);
         assert_eq!(error.code, "time_limit");
     }
 }
@@ -250,12 +297,24 @@ fn options_select_the_directory() {
     let options = |args: &[&str]| crate::options(args.iter().map(Into::into));
     let own = std::env::temp_dir().join("Meine Planung");
     let found = options(&["--data-dir", own.to_str().unwrap()]).unwrap();
-    assert_eq!(found, Some(own));
-    assert!(options(&[]).unwrap().unwrap().ends_with(".mittagsband"));
+    assert_eq!(
+        found,
+        Some(crate::Options {
+            directory: own.clone(),
+            allowed: vec![]
+        })
+    );
+    let own = own.to_str().unwrap();
+    let more = options(&["--allow-dir", own, "--allow-dir", own]).unwrap();
+    let more = more.unwrap();
+    assert!(more.directory.ends_with(".mittagsband"));
+    assert_eq!(more.allowed.len(), 2);
     assert_eq!(options(&["--help"]).unwrap(), None);
     for wrong in [
         &["--data-dir"][..],
         &["--data-dir", ""],
+        &["--allow-dir"],
+        &["--allow-dir", "austausch"],
         &["--db", "x"],
         &["planung"],
     ] {

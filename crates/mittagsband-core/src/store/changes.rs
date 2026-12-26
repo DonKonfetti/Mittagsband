@@ -1,12 +1,14 @@
 use super::Snapshot;
 use crate::{
     context::Context,
-    domain::{Allocation, Attributes, JsonValue, PeriodResult, is_storable, to_json_value},
+    domain::{
+        Allocation, Attributes, JsonValue, PeriodResult, is_storable, null_default, to_json_value,
+    },
     model::{self, Condition, Dataset, Wish},
     validation::{RejectedWish, WishRules},
 };
 use anyhow::{Context as _, Result, bail};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     hash::Hash,
@@ -24,6 +26,10 @@ pub struct Effects {
     pub deleted_course_aliases: Vec<String>,
     /// Periods whose stored run disappears together with its evidence.
     pub deleted_allocation_runs: Vec<String>,
+    /// Students or their earlier means that are missing in the evidence of a run that stays. Only
+    /// a backup can do that.
+    #[serde(skip)]
+    pub removed_history: usize,
     pub removed_participations: Vec<model::Participation>,
     pub removed_student_years: Vec<model::StudentYear>,
     pub rejected_wishes: Vec<RejectedWish>,
@@ -40,35 +46,93 @@ pub struct Effects {
 
 /// How many stored records and values a change removes. Overwritten values are named in
 /// [`Effects::changed_values`], but they are no loss.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 pub struct Losses {
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub students: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub school_years: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub student_years: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub periods: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub participations: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub days: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub courses: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub course_aliases: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub offers: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub wishes: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub allocations: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub period_results: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub allocation_runs: usize,
-    #[serde(skip_serializing_if = "is_zero")]
+    #[serde(
+        default,
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_zero"
+    )]
     pub values: usize,
 }
 
@@ -83,6 +147,67 @@ impl Losses {
 }
 
 impl Effects {
+    /// What disappears or changes if `next` takes the place of `old`.
+    fn between(
+        old: &Snapshot,
+        next: &Snapshot,
+        rejected_wishes: Vec<RejectedWish>,
+        adjustments: Vec<String>,
+    ) -> Result<Self> {
+        fn ids<'a, T: Clone, K: Ord + Hash>(
+            old: &'a [T],
+            next: &'a [T],
+            key: impl Fn(&T) -> K,
+        ) -> Vec<K> {
+            let gone = missing(old, next, &key);
+            BTreeSet::from_iter(gone.iter().map(key))
+                .into_iter()
+                .collect()
+        }
+        let (a, b) = (&old.input, &next.input);
+        let values = Values::between(a, b)?;
+        let was_valid = |period: &str| {
+            let mut runs = old.allocation_runs.iter();
+            runs.any(|r| r.period_id == period && r.result_state == "valid")
+        };
+        Ok(Self {
+            deleted_students: ids(&a.students, &b.students, |s| s.id.clone()),
+            deleted_school_years: ids(&a.school_years, &b.school_years, |y| y.start_year),
+            deleted_periods: ids(&a.periods, &b.periods, |p| p.id.clone()),
+            deleted_days: ids(&a.days, &b.days, |d| d.id.clone()),
+            deleted_offers: ids(&a.offers, &b.offers, |o| o.id.clone()),
+            deleted_courses: ids(&a.courses, &b.courses, |c| c.id.clone()),
+            deleted_course_aliases: ids(&a.course_aliases, &b.course_aliases, |a| a.id.clone()),
+            deleted_allocation_runs: ids(&old.allocation_runs, &next.allocation_runs, |r| {
+                r.period_id.clone()
+            }),
+            removed_history: removed_history(old, next),
+            removed_participations: missing(&a.participations, &b.participations, |p| {
+                (&p.period_id, &p.student_id)
+            }),
+            removed_student_years: missing(&a.student_years, &b.student_years, |y| {
+                (y.start_year, &y.student_id)
+            }),
+            removed_wishes: missing(&a.wishes, &b.wishes, |w| {
+                (&w.student_id, &w.day_id, &w.offer_id)
+            }),
+            removed_allocations: missing(&old.allocations, &next.allocations, |a| {
+                (&a.student_id, &a.day_id)
+            }),
+            removed_period_results: missing(&old.period_results, &next.period_results, |r| {
+                (&r.student_id, &r.period_id)
+            }),
+            stale_periods: (next.allocation_runs.iter())
+                .filter(|r| r.result_state == "stale" && was_valid(&r.period_id))
+                .map(|r| r.period_id.clone())
+                .collect(),
+            rejected_wishes,
+            priority_adjustments: adjustments,
+            removed_values: values.removed,
+            changed_values: values.changed,
+        })
+    }
+
     pub fn losses(&self) -> Losses {
         Losses {
             students: self.deleted_students.len(),
@@ -98,7 +223,12 @@ impl Effects {
             allocations: self.removed_allocations.len(),
             period_results: self.removed_period_results.len(),
             allocation_runs: self.deleted_allocation_runs.len(),
-            values: self.removed_values.len(),
+            values: self
+                .removed_values
+                .iter()
+                .map(RemovedValue::count)
+                .sum::<usize>()
+                + self.removed_history,
         }
     }
 }
@@ -135,6 +265,34 @@ pub struct ChangedValue {
     /// For attributes and conditions only those that change.
     pub before: JsonValue,
     pub after: JsonValue,
+}
+fn removed_history(old: &Snapshot, next: &Snapshot) -> usize {
+    let after = index(&next.allocation_runs, |r| &r.period_id);
+    let runs = old.allocation_runs.iter();
+    let runs = runs.filter_map(|run| Some((run, after.get(&run.period_id)?)));
+    runs.map(|(before, after)| {
+        let kept = index(&after.history, |h| &h.student_id);
+        let gone = before
+            .history
+            .iter()
+            .filter(|h| match kept.get(&h.student_id) {
+                Some(after) => h.mean.is_some() && after.mean.is_none(),
+                None => true,
+            });
+        gone.count()
+    })
+    .sum()
+}
+
+impl RemovedValue {
+    /// Attributes and conditions are listed together, but each of them is a value of its own.
+    fn count(&self) -> usize {
+        match (self.field, &self.value) {
+            ("attributes", JsonValue::Object(values)) => values.len(),
+            ("conditions", JsonValue::Array(values)) => values.len(),
+            _ => 1,
+        }
+    }
 }
 impl std::fmt::Display for RemovedValue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -464,11 +622,24 @@ pub struct PreparedChange {
     effects: Effects,
 }
 impl PreparedChange {
+    /// What a backup changes that replaces the whole plan. Only to show it: a backup may contain
+    /// what a change must not alter, and is restored in a different way.
+    pub(crate) fn replacement(old: &Snapshot, next: &Snapshot) -> Result<Self> {
+        Ok(Self {
+            effects: Effects::between(old, next, vec![], vec![])?,
+            expected: old.clone(),
+            next: next.clone(),
+        })
+    }
     pub fn effects(&self) -> &Effects {
         &self.effects
     }
     pub fn snapshot(&self) -> &Snapshot {
         &self.next
+    }
+    /// The stored state the change starts from.
+    pub fn expected(&self) -> &Snapshot {
+        &self.expected
     }
 }
 
@@ -495,7 +666,7 @@ fn missing<'a, T: Clone, K: Eq + Hash>(
 }
 
 /// Files may be nested deeper than the database allows.
-fn check_depth(input: &Dataset) -> Result<()> {
+pub(crate) fn check_depth(input: &Dataset) -> Result<()> {
     let students = (input.students.iter()).map(|s| (&s.id, &s.attributes));
     let years = (input.student_years.iter()).map(|y| (&y.student_id, &y.attributes));
     for (id, attributes) in students.chain(years) {
@@ -592,6 +763,13 @@ pub(super) fn prepare(
             .any(|d| d.id == day.id && d.period_id != day.period_id)
         {
             bail!("Veranstaltungstag {} hat eine feste Periode", day.id)
+        }
+        // Otherwise wishes and results would silently move to another weekday.
+        if (previous.days.iter()).any(|d| d.id == day.id && d.weekday != day.weekday) {
+            bail!(
+                "Veranstaltungstag {} hat einen festen Wochentag; für einen anderen ist ein neuer Tag nötig",
+                day.id
+            )
         }
     }
     let removed_days: BTreeSet<_> = previous
@@ -719,6 +897,7 @@ pub(super) fn prepare(
                 wish: w.clone(),
                 reason: "Angebot, Tag oder Teilnahme wird mit derselben Änderung entfernt oder verschoben"
                     .into(),
+                stored: false,
             });
         }
         keep
@@ -778,7 +957,16 @@ pub(super) fn prepare(
         if reason.is_empty() {
             kept.push(wish);
         } else {
-            rejected_wishes.push(RejectedWish { wish, reason });
+            let key = (
+                wish.student_id.as_str(),
+                wish.day_id.as_str(),
+                wish.offer_id.as_str(),
+            );
+            rejected_wishes.push(RejectedWish {
+                stored: previous_wishes.contains(&key),
+                wish,
+                reason,
+            });
         }
     }
     let mut old_lists = HashMap::<_, Vec<_>>::new();
@@ -822,68 +1010,7 @@ pub(super) fn prepare(
     }
     invalidate(ctx, old, &mut next, &changed)?;
     next.validate(ctx)?;
-    let values = Values::between(previous, &next.input)?;
-    let effects = Effects {
-        deleted_students: missing(&previous.students, &next.input.students, |s| &s.id)
-            .into_iter()
-            .map(|s| s.id)
-            .collect(),
-        removed_participations: missing(
-            &previous.participations,
-            &next.input.participations,
-            |p| (&p.period_id, &p.student_id),
-        ),
-        removed_student_years: missing(&previous.student_years, &next.input.student_years, |y| {
-            (y.start_year, &y.student_id)
-        }),
-        rejected_wishes,
-        deleted_school_years: removed_years.into_iter().collect(),
-        deleted_periods: removed_periods.into_iter().collect(),
-        deleted_days: removed_days.into_iter().collect(),
-        deleted_offers: removed_offers.into_iter().collect(),
-        removed_wishes: missing(&previous.wishes, &next.input.wishes, |w| {
-            (&w.student_id, &w.day_id, &w.offer_id)
-        }),
-        removed_allocations: missing(&old.allocations, &next.allocations, |a| {
-            (&a.student_id, &a.day_id)
-        }),
-        removed_period_results: missing(&old.period_results, &next.period_results, |r| {
-            (&r.student_id, &r.period_id)
-        }),
-        stale_periods: next
-            .allocation_runs
-            .iter()
-            .filter(|r| {
-                r.result_state == "stale"
-                    && old
-                        .allocation_runs
-                        .iter()
-                        .any(|o| o.period_id == r.period_id && o.result_state == "valid")
-            })
-            .map(|r| r.period_id.clone())
-            .collect(),
-        priority_adjustments: adjustments,
-        removed_values: values.removed,
-        changed_values: values.changed,
-        deleted_courses: missing(&previous.courses, &next.input.courses, |c| &c.id)
-            .into_iter()
-            .map(|c| c.id)
-            .collect(),
-        deleted_course_aliases: missing(
-            &previous.course_aliases,
-            &next.input.course_aliases,
-            |a| &a.id,
-        )
-        .into_iter()
-        .map(|a| a.id)
-        .collect(),
-        deleted_allocation_runs: missing(&old.allocation_runs, &next.allocation_runs, |r| {
-            &r.period_id
-        })
-        .into_iter()
-        .map(|r| r.period_id)
-        .collect(),
-    };
+    let effects = Effects::between(old, &next, rejected_wishes, adjustments)?;
     Ok(PreparedChange {
         expected: old.clone(),
         next,

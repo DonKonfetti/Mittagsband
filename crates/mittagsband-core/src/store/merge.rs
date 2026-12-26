@@ -203,6 +203,7 @@ fn merge_wishes(
                 out.rejected.push(RejectedWish {
                     wish: wish.clone(),
                     reason: problem,
+                    stored: true,
                 });
                 continue;
             }
@@ -216,7 +217,11 @@ fn merge_wishes(
                 let reason = reason(wish);
                 if !reason.is_empty() {
                     let wish = wish.clone();
-                    out.rejected.push(RejectedWish { wish, reason });
+                    out.rejected.push(RejectedWish {
+                        wish,
+                        reason,
+                        stored: true,
+                    });
                 }
                 continue;
             }

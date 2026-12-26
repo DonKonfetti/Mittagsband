@@ -1917,7 +1917,7 @@ fn removed_courses_aliases_and_conditions_are_losses() {
     let prepared = store.prepare(&ctx, &old, data.clone()).unwrap();
     let losses = prepared.effects().losses();
     let expected = Losses {
-        values: 1,
+        values: 2,
         ..Losses::default()
     };
     assert_eq!(losses, expected);

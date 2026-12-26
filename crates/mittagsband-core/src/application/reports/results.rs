@@ -194,7 +194,7 @@ pub struct HistoryEntry {
     pub weight: String,
 }
 
-const STALE: &str = "Dieses Ergebnis ist veraltet: Seit der Verteilung hat sich etwas Wesentliches geändert. Nicht als aktuelle Liste ausgeben.";
+pub(super) const STALE: &str = "Dieses Ergebnis ist veraltet: Seit der Verteilung hat sich etwas Wesentliches geändert. Nicht als aktuelle Liste ausgeben.";
 
 impl Reader {
     pub fn results(&self, ctx: &Context, query: &ResultQuery) -> Result<Results> {

@@ -1,6 +1,6 @@
 # MCP-Server
 
-`mittagsband-mcp` lässt einen lokal installierten KI-Agenten Fragen zur Planung beantworten: Wer nimmt teil, was fehlt noch, wo liegt ein Engpass, warum hat ein Kind diesen Kurs bekommen? Der Server **liest nur**. Ändern und Verteilen folgen mit den Paketen M3 und M4, siehe [Konzept](../../docs/MCP-Agentenanbindung.md).
+`mittagsband-mcp` lässt einen lokal installierten KI-Agenten die Planung auswerten und pflegen: Wer nimmt teil, was fehlt noch, wo liegt ein Engpass? Trag diese Wunschliste ein, leg das neue Schuljahr an. **Verteilen** kann er noch nicht; das folgt mit Paket M4, siehe [Konzept](../../docs/MCP-Agentenanbindung.md).
 
 ## Datenschutz
 
@@ -17,14 +17,21 @@ claude mcp add --scope user mittagsband -- /pfad/mittagsband-mcp --data-dir /pfa
 codex mcp add mittagsband -- /pfad/mittagsband-mcp --data-dir /pfad/planung
 ```
 
-`--data-dir` ist die einzige Option. Ohne sie gilt wie bei CLI und Oberfläche `.mittagsband` im Benutzerverzeichnis. Gibt es dort keine Planung, meldet der Server das und legt nichts an.
+| Option | Bedeutung |
+| --- | --- |
+| `--data-dir ORDNER` | Ordner mit der Planung. Ohne die Option gilt wie bei CLI und Oberfläche `.mittagsband` im Benutzerverzeichnis. |
+| `--allow-dir ORDNER` | Weiterer Ordner, in dem der Agent Dateien lesen und anlegen darf, als vollständiger Pfad. Mehrfach möglich. |
+
+Gibt es keine Planung, meldet der Server das. Er legt erst eine an, wenn der Agent `initialize_planning` aufruft oder eine Sicherung einspielt.
 
 ## Werkzeuge
+
+### Lesen
 
 | Werkzeug | Beantwortet |
 | --- | --- |
 | `get_overview` | Welche Schuljahre und Perioden gibt es, was fehlt noch? |
-| `get_guide` | Datenmodell, Bedingungen, Wünsche, Punkte, Ergebnisse, Schrittfolgen |
+| `get_guide` | Datenmodell, Änderungen, Dateien, Bedingungen, Wünsche, Punkte, Ergebnisse, Schrittfolgen |
 | `find_students` | Wer passt zu Name, Klasse, Stammgruppe, Status, Merkmal oder hat keinen Wunsch? |
 | `list_courses` | Welche Kurse gibt es wann, mit welchen Bedingungen, Plätzen und wie viel Nachfrage? |
 | `get_wishes` | Wer wünscht sich was? |
@@ -36,19 +43,40 @@ codex mcp add mittagsband -- /pfad/mittagsband-mcp --data-dir /pfad/planung
 - Übersicht, Analyse, Kursübersicht und Kennzahlen nennen keine Schüler. Stammgruppen, Geschlecht und Merkmale gibt es nur auf Anforderung. `get_wish_options` nennt aber als Grund die nicht erfüllte Bedingung eines Angebots; daraus lassen sich Rückschlüsse ziehen.
 - Fehler kommen als Werkzeugergebnis mit `code`, `message`, `field` und einem Hinweis, damit der Agent seine Angaben berichtigen kann.
 - Jeder Aufruf liest den aktuellen Stand; Oberfläche und CLI können gleichzeitig laufen. Nach 45 Sekunden endet ein Aufruf mit `time_limit`, bevor Codex ihn nach 60 abbricht. Hängt ein Zugriff des Betriebssystems, antwortet der Server nach 50 Sekunden trotzdem.
-- Der Server öffnet die Planung ohne Schreibzugriff und ändert auch keine Dateirechte. Zwei Ausnahmen verlangt SQLite: Brach ein anderes Programm mitten im Speichern ab, wird dieser Vorgang vor dem Lesen zurückgenommen. Und bei einer Datenbank im WAL-Modus, den Mittagsband selbst nicht einstellt, entstehen beim Lesen die Begleitdateien `-wal` und `-shm`. Unter Windows bekämen sie die Rechte des Ordners; dort meldet der Server stattdessen `database_wal_mode`, bis die Oberfläche die Datei einmal geöffnet und umgestellt hat.
+- Lesewerkzeuge und Vorschauen öffnen die Planung ohne Schreibzugriff und ändern auch keine Dateirechte. Zwei Ausnahmen verlangt SQLite: Brach ein anderes Programm mitten im Speichern ab, wird dieser Vorgang vor dem Lesen zurückgenommen. Und bei einer Datenbank im WAL-Modus, den Mittagsband selbst nicht einstellt, entstehen beim Lesen die Begleitdateien `-wal` und `-shm`. Unter Windows bekämen sie die Rechte des Ordners; dort meldet der Server stattdessen `database_wal_mode`, bis die Oberfläche die Datei einmal geöffnet und umgestellt hat.
+
+### Ändern
+
+| Werkzeug | Wirkung |
+| --- | --- |
+| `prepare_changes` | Prüft bis zu 500 Operationen und zeigt die Folgen: Schuljahre, Perioden, Schüler, Kurse, Angebote, Wünsche |
+| `prepare_import` | Prüft das Zusammenführen von Planungsdaten im [Datenformat](../../docs/Datenformat.md) |
+| `prepare_restore` | Prüft eine Sicherung, die die ganze Planung ersetzt, und nennt jede Änderung |
+| `get_plan` | Zeigt alle Folgen eines Plans, seitenweise und nach Art |
+| `apply_plan` | Speichert einen Plan **ohne** Datenverlust |
+| `apply_destructive_plan` | Speichert einen Plan **mit** Datenverlust und schreibt vorher eine Sicherung |
+| `initialize_planning` | Legt eine leere Planung an, wenn es noch keine gibt |
+| `export_file` | Schreibt Sicherung, Planungsdaten oder Kurs- und Schülerlisten als CSV in eine neue Datei |
+
+- **Erst zeigen, dann speichern.** `prepare_…` speichert nichts. Der Agent nennt die Folgen, und gespeichert wird genau dieser Plan oder nichts. Hat sich die Planung inzwischen anders geändert, meldet der Server `conflict`.
+- **Die Zustimmung holt das Agentenprogramm ein.** Zusammenfassung und Verlustzahlen stehen deshalb im Aufruf. Codex fragt in der Standardeinstellung vor beiden Speicherwerkzeugen, Claude Code vor Datenverlust sogar bei einer Dauerfreigabe. Wer in seinem Programm alle Nachfragen abschaltet, erlaubt dem Agenten auch das Löschen; dann bleibt nur die Sicherung.
+- **Sicherung vor jedem Datenverlust:** Sie liegt in `sicherungen` im Datenordner, ihr Pfad steht in der Antwort. Scheitert sie, bleibt alles, wie es war. `prepare_restore` spielt sie wieder ein. Ist die Planungsdatei beschädigt, bleibt sie stattdessen liegen.
+- Pläne liegen nur im Speicher des Servers: 30 Minuten, höchstens acht zugleich, einmal verwendbar. Kommt nach dem Speichern keine Antwort an, liefert derselbe Aufruf das Ergebnis, ohne noch einmal zu speichern. Hat ein anderes Programm genau den geplanten Stand schon hergestellt, lautet der Status `already_stored`: Dieser Aufruf hat nichts gespeichert und keine Sicherung angelegt.
+- Dateien liest und schreibt der Server nur in `austausch` im Datenordner und in den Ordnern aus `--allow-dir`. Verknüpfungen lehnt er ab, Vorhandenes ersetzt er nie.
+- Nach 35 Sekunden bricht ein schreibender Aufruf ab. Steht dann nicht fest, ob gespeichert wurde, meldet der Server `unclear`; der Agent darf denselben Aufruf wiederholen. Nach einem Neustart sind Pläne unbekannt; dann zeigt `get_overview`, ob der frühere Aufruf gespeichert hat.
 
 ## Aufbau
 
 | Datei | Inhalt |
 | --- | --- |
 | `src/tools.rs` | Namen, Beschreibungen und Zuordnung zu den Berichten des Kerns |
+| `src/plans.rs` | Geprüfte Pläne zwischen Vorschau und Speichern |
 | `src/server.rs` | Protokoll mit [`rmcp`](https://github.com/modelcontextprotocol/rust-sdk), Abbruch, Zeitlimit, Betriebsprotokoll |
-| `src/schema.rs` | JSON-Schemas aus den Rust-Typen, ohne Verweise und `null` |
+| `src/schema.rs` | JSON-Schemas aus den Rust-Typen, ohne Verweise und `null`; das der Operationen bleibt unter 5.000 Byte, weil Codex sonst die Beschreibungen entfernt |
 | `src/stdio.rs` | stdout für das Protokoll sichern |
 | `guide/*.md` | Serveranweisungen und Handbuch, einkompiliert und auch als Ressourcen `mittagsband://guide/…` abrufbar |
 
-Die Berichte und Regeln stehen im Kern unter `application::reports`. Die Kommentare an den Abfragefeldern dort liest der Agent als Beschreibung.
+Berichte, Operationen, Pläne und Dateizugriffe stehen im Kern unter `application`. Die Kommentare an den Eingabefeldern dort liest der Agent als Beschreibung.
 
 **stdout gehört allein dem Protokoll.** HiGHS rechnet im selben Prozess und schreibt in seltenen Fehlerfällen selbst nach stdout. Der Server sichert sich deshalb beim Start den ursprünglichen Kanal und leitet alle übrigen Ausgaben nach stderr. Dort und im [Betriebsprotokoll](../mittagsband-desktop/README.md#betriebsprotokoll) stehen weder Namen noch Eingaben, Kennungen oder Fehlertexte.
 
@@ -59,7 +87,7 @@ cargo test --locked -p mittagsband-mcp
 ```
 
 - `src/tests.rs` führt jedes Beispiel des Handbuchs gegen den Kern aus und prüft Schemas und Längen. Ein Beispiel steht in einem Codeblock mit dem Namen der Beispieldaten; nach `→` folgt ein Ausschnitt der Antwort.
-- `tests/protocol.rs` spricht mit dem fertigen Programm in den MCP-Fassungen `2025-11-25` und `2026-07-28`: gültige Nachrichten, Abbruch, Verbindungsende, Datenschutz, keine Dateien ohne Planung.
+- `tests/protocol.rs` spricht mit dem fertigen Programm in den MCP-Fassungen `2025-11-25` und `2026-07-28`: gültige Nachrichten, Abbruch, Verbindungsende, Datenschutz, keine Dateien ohne Planung, zwei Schuljahre vom leeren Bestand bis zu fertigen Wünschen, kein Datenverlust ohne eigenes Werkzeug und Sicherung.
 - `tests/stdout.rs` startet einen Server, der ununterbrochen fremde Zeilen ausgibt.
 
 Zur Erprobung mit echten Agenten die eigenen Einstellungen nicht anfassen und erfundene Daten verwenden. Die Datei `mcp.json` enthält `{"mcpServers": {"mittagsband": {"command": "…", "args": ["--data-dir", "…"]}}}`:
@@ -68,5 +96,8 @@ Zur Erprobung mit echten Agenten die eigenen Einstellungen nicht anfassen und er
 claude -p "Was fehlt noch?" --strict-mcp-config --mcp-config mcp.json --setting-sources "" \
   --tools "" --allowedTools "mcp__mittagsband__*" --no-session-persistence
 codex exec "Was fehlt noch?" --ignore-user-config --ephemeral --skip-git-repo-check -s read-only \
+  --disable shell_tool --disable unified_exec \
   -c 'mcp_servers.mittagsband.command="…"' -c 'mcp_servers.mittagsband.args=["--data-dir","…"]'
 ```
+
+`--disable …` nimmt Codex die Shell; sonst könnte es im Test an den Werkzeugen vorbei Dateien lesen. Ohne Bildschirm lehnt Codex beide Speicherwerkzeuge ab. Für einen Testlauf auf erfundenen Daten gibt `-c 'mcp_servers.mittagsband.tools.apply_plan.approval_mode="approve"'` eines davon frei. Claude Code speichert mit dem Befehl oben über `apply_plan`, lehnt `apply_destructive_plan` ohne Bildschirm aber immer ab.

@@ -205,12 +205,41 @@ impl<'a> Eligibility<'a> {
         };
         let period = self.periods.get(offer.day_id.as_str()).unwrap_or(&"");
         let Some(year) = self.participants.get(&(*period, student_id)) else {
-            return format!("keine Schülerteilnahme an Periode {period:?}");
+            return format!("keine Schülerteilnahme an Periode {}", quoted_id(period));
         };
         let conditions = self.conditions.get(offer.id.as_str());
         (conditions.into_iter().flatten())
             .find_map(|condition| unmet_condition(student, year, condition))
             .unwrap_or_default()
+    }
+}
+
+const ID_PART: usize = 30;
+
+/// An ID from outside. It can contain anything, and only a part of it may differ.
+pub(crate) fn short_id(id: &str) -> String {
+    let length = id.chars().count();
+    if length <= 2 * ID_PART {
+        return id.escape_debug().to_string();
+    }
+    let part = |skip: usize| -> String { id.chars().skip(skip).take(ID_PART).collect() };
+    let (start, end) = (part(0), part(length - ID_PART));
+    // FNV-1a, because the difference can be in the part that is not shown.
+    let check = id.bytes().fold(0x811c_9dc5_u32, |check, byte| {
+        (check ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+    });
+    format!(
+        "{}…{} ({length} Zeichen, Prüfwert {check:08x})",
+        start.escape_debug(),
+        end.escape_debug()
+    )
+}
+
+fn quoted_id(id: &str) -> String {
+    if id.chars().count() <= 2 * ID_PART {
+        format!("{id:?}")
+    } else {
+        format!("\"{}\"", short_id(id))
     }
 }
 
@@ -220,14 +249,22 @@ pub struct RejectedWish {
     #[serde(flatten)]
     pub wish: Wish,
     pub reason: String,
+    /// A stored wish that is not possible any more, not one that was submitted. The same wish
+    /// can be both.
+    #[serde(skip)]
+    pub stored: bool,
 }
 impl std::fmt::Display for RejectedWish {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let w = &self.wish;
         write!(
             f,
-            "Schüler {:?}, Tag {:?}, Wunsch {} ({:?}): {}",
-            w.student_id, w.day_id, w.priority, w.offer_id, self.reason
+            "Schüler {}, Tag {}, Wunsch {} ({}): {}",
+            quoted_id(&w.student_id),
+            quoted_id(&w.day_id),
+            w.priority,
+            quoted_id(&w.offer_id),
+            self.reason
         )
     }
 }
@@ -259,8 +296,8 @@ impl<'a> WishRules<'a> {
         };
         if offer.day_id != w.day_id {
             return format!(
-                "Angebot findet an Tag {:?} statt, nicht am angegebenen Veranstaltungstag",
-                offer.day_id
+                "Angebot findet an Tag {} statt, nicht am angegebenen Veranstaltungstag",
+                quoted_id(&offer.day_id)
             );
         }
         if w.priority < 1 || w.priority > *max {
@@ -279,7 +316,13 @@ pub(crate) fn clean_wishes(
     ctx.check()?;
     let rules = WishRules::new(d);
     let mut rejected = vec![];
-    let mut reject = |wish: Wish, reason: String| rejected.push(RejectedWish { wish, reason });
+    let mut reject = |wish: Wish, reason: String| {
+        rejected.push(RejectedWish {
+            wish,
+            reason,
+            stored: false,
+        });
+    };
     let mut best = BTreeMap::<String, Wish>::new();
     for w in input {
         ctx.check()?;
@@ -297,7 +340,7 @@ pub(crate) fn clean_wishes(
             };
             reject(
                 removed,
-                "mehrfach genanntes Angebot; höchste Priorität bleibt erhalten".into(),
+                "mehrfach genanntes Angebot; geprüft wird nur der Eintrag mit der höchsten Priorität".into(),
             );
         } else {
             best.insert(k, w.clone());

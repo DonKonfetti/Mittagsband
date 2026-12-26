@@ -72,8 +72,22 @@ impl Service {
     /// Replace all current data; `expected` protects against concurrent changes. Success means
     /// that the data is stored; reading it again is up to the caller.
     pub fn restore(&self, ctx: &Context, expected: &Snapshot, backup: &Snapshot) -> Result<()> {
+        let _lock = self.lock_for_restore()?;
+        self.restore_locked(ctx, expected, backup)
+    }
+
+    pub(super) fn lock_for_restore(&self) -> Result<File> {
         self.base()?;
-        let _lock = crate::application::acquire_allocation_lock(&self.db_path)?;
+        crate::application::acquire_allocation_lock(&self.db_path)
+    }
+
+    /// Like [`Service::restore`] for a caller that holds the lock.
+    pub(super) fn restore_locked(
+        &self,
+        ctx: &Context,
+        expected: &Snapshot,
+        backup: &Snapshot,
+    ) -> Result<()> {
         self.open(ctx)?.restore(ctx, expected, backup)
     }
 
@@ -158,7 +172,7 @@ impl Service {
 
     /// Write a private copy of `snapshot` next to the data; never overwrites an earlier one.
     pub fn keep_copy(&self, ctx: &Context, snapshot: &Snapshot, name: &str) -> Result<PathBuf> {
-        let directory = self.directory.join("sicherungen");
+        let directory = self.directory.join(super::exchange::BACKUPS);
         store::private_directory(&directory)?;
         let mut file = NamedTempFile::with_prefix_in(".mittagsband-export-", &directory)?;
         store::private_file(file.path())?;
@@ -224,7 +238,7 @@ fn changed() -> anyhow::Error {
 }
 
 /// Whether the contents are at fault, rather than a lock, permissions or the disk.
-fn is_damaged(cause: &anyhow::Error) -> bool {
+pub(super) fn is_damaged(cause: &anyhow::Error) -> bool {
     let code = describe(cause).code;
     // Our own messages, such as a missing or locked database, say nothing about the contents.
     !cause.is::<Error>()
@@ -244,7 +258,7 @@ fn is_newer(cause: &anyhow::Error) -> bool {
 }
 
 /// Why an undamaged database does not open.
-fn explain(cause: anyhow::Error) -> anyhow::Error {
+pub(super) fn explain(cause: anyhow::Error) -> anyhow::Error {
     use rusqlite::ErrorCode::{DatabaseBusy, DatabaseLocked};
     let locked =
         |e: &rusqlite::Error| matches!(e.sqlite_error_code(), Some(DatabaseBusy | DatabaseLocked));
@@ -274,7 +288,7 @@ pub(super) fn explain_reading(cause: anyhow::Error) -> anyhow::Error {
     if is_damaged(&cause) {
         cause.context(Error::new(
             "database_damaged",
-            "Die Planungsdatei ist beschädigt oder stammt aus einem anderen Stand von Mittagsband. In der Oberfläche lässt sich stattdessen eine Sicherung einspielen.",
+            "Die Planungsdatei ist beschädigt oder stammt aus einem anderen Stand von Mittagsband. Stattdessen lässt sich eine Sicherung einspielen; die beschädigte Datei bleibt dabei erhalten.",
         ))
     } else {
         explain(cause)

@@ -1038,7 +1038,7 @@ fn offer_keeps_unmentioned_conditions_and_same_meaning_keeps_results() {
     )]));
     assert_eq!(plan.conditions("o1"), [cap(7)]);
     assert_eq!(result.review().effects().stale_periods, ["p1"]);
-    assert_eq!(result.losses().values, 1);
+    assert_eq!(result.losses().values, 3);
     assert_eq!(
         result.review().effects().removed_values[0].field,
         "conditions"
@@ -1486,4 +1486,61 @@ fn broken_wish_list_names_the_actual_reason() {
         let hint = error.hint.as_ref().unwrap();
         assert!(hint.contains(reason), "{hint}");
     }
+}
+
+#[test]
+fn a_copied_offer_can_be_wished_for_in_the_same_list() {
+    let mut plan = Plan::new();
+    let create = |offer: JsonValue| {
+        json_value!({"op": "create_period", "ref": "new:p", "name": "Frühling", "start": "2027-02-01",
+            "end": "2027-06-30", "source_period_id": "p1", "offers": [offer]})
+    };
+    let wish = json_value!({"op": "set_wishes", "student_id": "s1", "period_id": "new:p",
+        "weekday": 2, "offer_ids": ["new:o"]});
+    for (offer, code) in [
+        (
+            json_value!({"source_offer_id": "o1", "ref": "o"}),
+            "invalid",
+        ),
+        (
+            json_value!({"source_offer_id": "o1", "ref": "new:p"}),
+            "invalid",
+        ),
+        (
+            json_value!({"source_offer_id": "o1", "ref": "new:o", "selected": false}),
+            "invalid",
+        ),
+    ] {
+        // What follows from it is not reported.
+        let errors = plan.errors(json_value!([create(offer.clone()), wish.clone()]));
+        assert_eq!(errors, [at(0, "offers[0].ref", code)], "{offer}");
+    }
+    let offer = json_value!({"source_offer_id": "o1", "ref": "new:o"});
+    let result = plan.save(json_value!([create(offer), wish]));
+    let (period, offer) = (&result.created()["new:p"], &result.created()["new:o"]);
+    assert_eq!(plan.wishes("s1", period, 2), [offer]);
+}
+
+#[test]
+fn errors_name_the_records_they_are_about() {
+    let plan = Plan::new();
+    let error = plan
+        .prepare(json_value!([
+            {"op": "update_course", "course_id": "c9", "name": "x"},
+            {"op": "set_offer", "offer_id": "o1", "course_id": "c9"},
+            {"op": "set_wishes", "student_id": "s1", "period_id": "p1", "weekday": 2, "offer_ids": ["o9"]},
+        ]))
+        .unwrap_err();
+    let errors = error.downcast_ref::<OperationErrors>().unwrap();
+    let places: Vec<_> = errors.iter().map(place).collect();
+    assert_eq!(
+        places,
+        [
+            at(0, "course_id", "not_found"),
+            at(1, "course_id", "invalid"),
+            at(2, "offer_ids", "invalid"),
+        ]
+    );
+    let last = errors.iter().last().unwrap();
+    assert_eq!(last.error.references["offer_id"], ["o9"]);
 }

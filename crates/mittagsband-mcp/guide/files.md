@@ -17,11 +17,11 @@ Kann der Benutzer dir eine Liste direkt zeigen, etwa Wünsche aus einer Tabelle,
 | `course_lists` | Je Angebot die Schüler der Verteilung | `.csv` |
 | `student_lists` | Je Schüler die Kurse aller Tage | `.csv` |
 
-Listen brauchen `period_id` und eine Verteilung; `home_group` beschränkt sie auf eine Stammgruppe. Excel öffnet sie direkt. Bei veraltetem Ergebnis steht `warning` in der Antwort und „veraltet“ in jeder Zeile; sag das dem Benutzer.
+Listen brauchen `period_id` und eine Verteilung; `home_group` beschränkt sie auf eine Stammgruppe. Excel öffnet sie direkt. Haben zwei Angebote eines Tages denselben Kurs und dieselbe Variante, steht ihre Kennung dabei. Bei veraltetem Ergebnis steht `warning` in der Antwort und „veraltet“ in jeder Zeile; sag das dem Benutzer.
 
 ## Sicherung einspielen
 
-1. `prepare_restore` prüft die Datei. `replacement` vergleicht den Umfang vorher und nachher, `items` nennt jede Änderung gegenüber der jetzigen Planung, seitenweise wie bei `get_plan`.
+1. `prepare_restore` prüft die Datei. `replacement` vergleicht den Umfang vorher und nachher, `items` nennt jede Änderung gegenüber der jetzigen Planung, auch jede andere Zuteilung, seitenweise wie bei `get_plan`. Fehlt die Planung oder ist sie beschädigt, nennt `items` alles aus der Sicherung als neu.
 2. Die Sicherung **ersetzt die ganze Planung**, auch alles, was seitdem dazukam. Deshalb braucht sie bei vorhandenen Daten immer `apply_destructive_plan`, selbst wenn `losses` leer ist. Dann ist `expected_losses` `{}`.
 
 Vor jedem Datenverlust legt der Server selbst eine Sicherung in `sicherungen` an und nennt ihren Pfad in `backup`. Mit diesem Pfad macht `prepare_restore` den Verlust rückgängig. Ist die Planungsdatei beschädigt, bleibt sie liegen, und die Sicherung wird zur neuen Planung.

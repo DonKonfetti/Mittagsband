@@ -581,6 +581,9 @@ fn hint(error: &Error) -> Option<&'static str> {
         ("conflict", _) => {
             "Daten neu lesen; die aktuelle revision steht in get_overview. Dann neu planen und die Folgen erneut nennen."
         }
+        ("database_in_use", _) => {
+            "Kurz warten und denselben Aufruf wiederholen. Ein Plan bleibt dabei gültig."
+        }
         ("plan_unknown", _) => {
             "Kam auf einen früheren Aufruf mit dieser plan_id keine Antwort, zeigt get_overview, ob er gespeichert hat. Sonst neu planen."
         }

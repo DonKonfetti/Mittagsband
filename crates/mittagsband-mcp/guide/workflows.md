@@ -79,5 +79,6 @@ Antworten mit `code` und `message` sind Fehler. `field` nennt die falsche Angabe
 | `path_not_allowed`, `file_exists` | Anderen Ordner oder Namen wählen |
 | `infeasible` | Bewiesen: nicht genug zulässige Plätze |
 | `time_limit` | Die Zeit reichte nicht; sagt nichts über Lösbarkeit |
-| `database_…` | Planung nicht lesbar; dem Benutzer die Meldung nennen |
+| `database_in_use` | Ein anderes Programm speichert oder verteilt gerade; kurz warten und denselben Aufruf wiederholen, ein Plan bleibt gültig |
+| Andere `database_…` | Planung nicht lesbar; dem Benutzer die Meldung nennen |
 | `internal` | Unerwarteter Fehler; einmal wiederholen, sonst den Benutzer auf das Betriebsprotokoll in `logs` hinweisen |

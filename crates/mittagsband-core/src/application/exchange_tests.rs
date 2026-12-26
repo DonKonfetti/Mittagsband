@@ -247,10 +247,18 @@ fn lists_open_in_a_spreadsheet() {
 
 #[test]
 fn lists_tell_offers_apart_that_look_the_same() {
+    offers_have_ids("", "", ";Basketball [Kennung o1];");
+    offers_have_ids("01", "1", ";Basketball (01);");
+}
+
+fn offers_have_ids(variant: &str, twin_variant: &str, place: &str) {
     let mut f = Fixture::new();
     let mut input = f.now.input.clone();
     let mut twin = input.offers[0].clone();
     twin.id = "zwilling".into();
+    // Course lists show the variant in its own cell, where a spreadsheet makes both 1.
+    twin.variant = twin_variant.into();
+    input.offers[0].variant = variant.into();
     input.offers.push(twin);
     let ctx = Context::background();
     let review = f.app.prepare_change(&ctx, &f.now, input).unwrap();
@@ -263,7 +271,7 @@ fn lists_tell_offers_apart_that_look_the_same() {
     let lines: Vec<_> = courses.lines().collect();
     assert!(lines[0].ends_with(";Angebotskennung"));
     assert!(lines[1].ends_with(";ID o1") && lines[2].ends_with(";ID zwilling"));
-    assert!(read("s.csv").contains(";Basketball [Kennung o1];"));
+    assert!(read("s.csv").contains(place), "{}", read("s.csv"));
 }
 
 #[test]

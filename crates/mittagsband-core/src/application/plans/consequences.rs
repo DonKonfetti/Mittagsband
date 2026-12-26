@@ -315,6 +315,26 @@ impl<'a> List<'a> {
         period.map_or_else(|| quoted(id), |p| self.period_name(p))
     }
 
+    /// Periods can exchange everything one sees of them. Then the same words mean another one.
+    fn period_of_day(&self, index: &Index<'_>, day: &str) -> String {
+        let period = |index: &Index<'_>| {
+            let id = index.days.get(day).map(|d| d.period_id.clone())?;
+            Some((self.period_in(index, &id), id))
+        };
+        let Some((name, id)) = period(index) else {
+            return String::new();
+        };
+        let sides = [&self.old, &self.next].map(period);
+        let same_name = |side: &Option<(String, String)>| {
+            (side.as_ref()).is_some_and(|(other, period)| *other == name && *period != id)
+        };
+        if sides.iter().any(same_name) {
+            name + &self.mark(&id)
+        } else {
+            name
+        }
+    }
+
     fn period_name(&self, period: &Period) -> String {
         period_name(period, [self.old.input, self.next.input])
     }
@@ -370,7 +390,11 @@ impl<'a> List<'a> {
     fn place(&self, index: &Index<'_>, day: &str, student: &str) -> (String, Ids) {
         let Some(known) = index.days.get(day) else {
             // Only an import can name one that does not exist.
-            let text = format!("Unbekannter Tag {}, {}", quoted(day), self.student(student));
+            let text = format!(
+                "Unbekannter Tag „{}“, {}",
+                day.escape_debug(),
+                self.student(student)
+            );
             let ids = Ids {
                 student_id: self.student_id(student),
                 ..Ids::default()
@@ -380,7 +404,7 @@ impl<'a> List<'a> {
         let (period, weekday) = (known.period_id.clone(), known.weekday);
         let text = format!(
             "{}, {}, {}",
-            self.period_in(index, &period),
+            self.period_of_day(index, day),
             weekday_name(weekday),
             self.student(student)
         );
@@ -646,11 +670,6 @@ impl<'a> List<'a> {
         let reasons: HashMap<_, _> = rejected
             .map(|r| ((key(&r.wish), r.wish.priority), r.reason.as_str()))
             .collect();
-        let refused: HashSet<_> = effects
-            .rejected_wishes
-            .iter()
-            .map(|r| key(&r.wish))
-            .collect();
         let mut lost = HashSet::new();
         for wish in &effects.removed_wishes {
             if self.operations.is_some_and(|o| o.is_replaced(wish)) {
@@ -665,11 +684,6 @@ impl<'a> List<'a> {
                 continue;
             }
             let known = reasons.get(&(key(wish), wish.priority)).copied();
-            // An import can name the same offer with another priority.
-            let known = known.or_else(|| {
-                let refused = refused.contains(&key(wish));
-                refused.then_some("weil der neue Eintrag dafür unzulässig ist")
-            });
             let reason = self.reason(wish, known);
             let (place, mut ids) = self.place(&self.old, &wish.day_id, &wish.student_id);
             ids.offer_id = Some(wish.offer_id.clone());
@@ -1083,9 +1097,9 @@ impl<'a> List<'a> {
             {
                 let text = format!(
                     "Veranstaltungstag {}, {} → {}, {}",
-                    self.period_in(&self.old, &before.period_id),
+                    self.period_of_day(&self.old, &before.id),
                     weekday_name(before.weekday),
-                    self.period_in(&self.next, &after.period_id),
+                    self.period_of_day(&self.next, &after.id),
                     weekday_name(after.weekday)
                 );
                 let ids = Ids {
@@ -1113,8 +1127,8 @@ impl<'a> List<'a> {
                 let [was, now] = days.map(|day| day.map(|d| d.period_id.as_str()));
                 if was != now {
                     // Only a backup can do that.
-                    let was = self.period_in(&self.old, was.unwrap_or_default());
-                    let now = self.period_in(&self.next, now.unwrap_or_default());
+                    let was = self.period_of_day(&self.old, &before.day_id);
+                    let now = self.period_of_day(&self.next, &after.day_id);
                     changes.0.push(format!("Periode {was} → {now}"));
                 }
                 let [was, now] =

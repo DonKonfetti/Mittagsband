@@ -1497,7 +1497,7 @@ fn a_replaced_wish_is_not_mistaken_for_a_rejected_one() {
     let start = "„Herbst“, Dienstag, Mira Beispiel: Wunsch";
     assert_eq!(
         find(Effect::Lost),
-        format!("{start} 1 Basketball entfällt, weil der neue Eintrag dafür unzulässig ist")
+        format!("{start} 1 Basketball entfällt, weil andere Wünsche an seine Stelle treten")
     );
     let rejected = format!("{start} 3 Basketball wird nicht übernommen, ");
     assert!(find(Effect::Rejected).starts_with(&rejected));
@@ -1519,4 +1519,33 @@ fn a_school_year_made_twice_leaves_out_everybody_once() {
         texts(&plan, Effect::LeftOut),
         ["Mira Beispiel (bisher Klasse 3) kommt nicht in das Schuljahr 2027/28: abgewählt"]
     );
+}
+
+#[test]
+fn periods_and_days_that_look_the_same_carry_an_id() {
+    let mut now = varied(&Fixture::new());
+    let mut spring = now.input.periods[0].clone();
+    spring.id = "p2".into();
+    (spring.start, spring.end) = ("2027-02-01".into(), "2027-06-30".into());
+    now.input.periods.push(spring);
+    let mut next = now.clone();
+    // Name and dates move to the other period together with the day.
+    let [first, second] = &mut next.input.periods[..] else {
+        panic!()
+    };
+    std::mem::swap(&mut first.start, &mut second.start);
+    std::mem::swap(&mut first.end, &mut second.end);
+    next.input.days[0].period_id = "p2".into();
+    let change = PreparedChange::replacement(&now, &next).unwrap();
+    let list = consequences::list(&Review::new(&now, change), Origin::Backup);
+    for record in ["day", "wish_list"] {
+        let line = list
+            .iter()
+            .find(|c| c.record == record && c.effect == Effect::Changed);
+        let text = &line.unwrap().text;
+        assert!(
+            text.contains("[Kennung p1]") && text.contains("[Kennung p2]"),
+            "{text}"
+        );
+    }
 }

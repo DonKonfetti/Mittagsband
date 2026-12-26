@@ -58,6 +58,13 @@ fn id_cell(id: &str) -> String {
     }
 }
 
+/// Spreadsheets turn `01` and `1` into the same number.
+fn as_shown(text: &str) -> String {
+    let text = text.trim();
+    let number = text.replace(',', ".").parse::<f64>();
+    number.map_or_else(|_| text.to_lowercase(), |number| number.to_string())
+}
+
 fn course(name: &str, variant: &str) -> String {
     match variant {
         "" => name.into(),
@@ -88,15 +95,16 @@ impl Reader {
             rows: vec![],
             warning: (report.result_state == "stale").then_some(STALE),
         };
-        // Offers of a day can have the same course and variant. Only their IDs differ then.
-        let mut alike = HashMap::<_, usize>::new();
+        // Offers of a day can look the same, some of them only in a spreadsheet. Only their IDs
+        // differ then. Variants have their own cell in course lists.
+        let mut courses = HashMap::<_, usize>::new();
+        let mut labels = HashMap::<_, usize>::new();
         for list in &report.course_lists {
             let label = course(&list.course_name, &list.variant);
-            *alike.entry((list.weekday, label)).or_default() += 1;
+            let course = as_shown(&list.course_name);
+            *courses.entry((list.weekday, course)).or_default() += 1;
+            *labels.entry((list.weekday, as_shown(&label))).or_default() += 1;
         }
-        let is_ambiguous = |weekday: i64, name: &str, variant: &str| {
-            alike.get(&(weekday, course(name, variant))) > Some(&1)
-        };
         // The same goes for students. Class and home group do not help: a spreadsheet can show
         // `01` and `1` as the same.
         let person = |id: &str| {
@@ -109,8 +117,7 @@ impl Reader {
         }
         let with_ids = people.values().any(|number| *number > 1);
         if query.by_course {
-            let mut lists = report.course_lists.iter();
-            let marked = lists.any(|l| is_ambiguous(l.weekday, &l.course_name, &l.variant));
+            let marked = courses.values().any(|number| *number > 1);
             let headings = [
                 "Wochentag",
                 "Kurs",
@@ -187,7 +194,7 @@ impl Reader {
                     let seat = seats.find(|seat| seat.weekday == *day);
                     seat.map_or(String::new(), |s| {
                         let label = course(&s.course_name, &s.variant);
-                        if is_ambiguous(*day, &s.course_name, &s.variant) {
+                        if labels.get(&(*day, as_shown(&label))) > Some(&1) {
                             format!("{label} [Kennung {}]", s.allocation.offer_id)
                         } else {
                             label

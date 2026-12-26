@@ -409,10 +409,19 @@ impl<'a> List<'a> {
         let key = index.offer_key(offer);
         // Nothing forbids two offers that look the same.
         let alike = self.offers.get(&key).is_some_and(|same| same.len() > 1);
-        let mut mark = if alike { self.mark(id) } else { String::new() };
+        let mark = if alike { self.mark(id) } else { String::new() };
         // The same words can mean another course before or after the change.
-        mark += &self.course_mark(index.course(&offer.course_id), &offer.course_id);
-        (key.2, mark)
+        let mut course = self.course_mark(index.course(&offer.course_id), &offer.course_id);
+        // So can a course with a variant and another one that has both in its name.
+        let sides = [&self.old, &self.next].map(|i| i.offers.get(id).map(|o| (i, *o)));
+        if let [Some((i, before)), Some((k, after))] = sides
+            && course.is_empty()
+            && before.course_id != after.course_id
+            && i.offer_label(before) == k.offer_label(after)
+        {
+            course = format!(" [Kurskennung {}]", short_id(&offer.course_id));
+        }
+        (key.2, mark + &course)
     }
 
     /// Period, weekday and student of a wish list, as the beginning of a sentence.
@@ -917,15 +926,16 @@ impl<'a> List<'a> {
     ) {
         let mut parts = vec![];
         let mut lost = false;
+        // Only for what differs. That the words do as well is not certain enough to rely on.
         let mut compare = |field: &str, was: Option<String>, now: Option<String>, counts: bool| {
             parts.push(match (was, now) {
-                (Some(was), Some(now)) if was != now => format!("{field} {was} → {now}"),
+                (Some(was), Some(now)) => format!("{field} {was} → {now}"),
                 (Some(was), None) => {
                     lost |= counts;
                     format!("{field} {was} entfällt")
                 }
                 (None, Some(now)) => format!("{field} {now}"),
-                _ => return,
+                (None, None) => return,
             });
         };
         let sides = [was, now];
@@ -964,14 +974,18 @@ impl<'a> List<'a> {
             }
         }
         let [before, after] = sides.map(|r| Some(r?.mean?.to_string()));
-        compare("Periodenmittel", before, after, true);
+        if before != after {
+            compare("Periodenmittel", before, after, true);
+        }
         let [before, after] = sides.map(|r| {
             let history = r?.history?;
             let mean = history.mean.as_ref();
             let mean = mean.map_or_else(|| "keine".into(), ToString::to_string);
             Some(format!("{mean} mit Gewicht {}", history.weight))
         });
-        compare("Historie", before, after, run_stays);
+        if before != after {
+            compare("Historie", before, after, run_stays);
+        }
         let [before, after] = sides.map(|r| r.and_then(|r| r.history?.mean.as_ref()));
         lost |= run_stays && before.is_some() && after.is_none();
         if parts.is_empty() {

@@ -224,8 +224,12 @@ pub(crate) fn short_id(id: &str) -> String {
     }
     let part = |skip: usize| -> String { id.chars().skip(skip).take(ID_PART).collect() };
     let (start, end) = (part(0), part(length - ID_PART));
+    // FNV-1a, because the difference can be in the part that is not shown.
+    let check = id.bytes().fold(0x811c_9dc5_u32, |check, byte| {
+        (check ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+    });
     format!(
-        "{}…{} ({length} Zeichen)",
+        "{}…{} ({length} Zeichen, Prüfwert {check:08x})",
         start.escape_debug(),
         end.escape_debug()
     )

@@ -2058,3 +2058,53 @@ fn every_counted_loss_is_named() {
         assert!(number > 0, "{kinds:?}");
     }
 }
+
+/// Texts of the changed seats when a backup exchanges what a seat stands for.
+fn seats(now: &Snapshot, next: &Snapshot) -> Vec<String> {
+    let change = PreparedChange::replacement(now, next).unwrap();
+    let list = consequences::list(&Review::new(now, change), Origin::Backup);
+    let list = list.into_iter().filter(|c| c.record == "allocation");
+    list.map(|c| c.text).collect()
+}
+
+#[test]
+fn a_seat_in_an_offer_that_looks_the_same_is_shown() {
+    let mut now = Fixture::new().stored();
+    // Only the middle differs, which a short form does not show.
+    let long = |middle: &str| format!("{}{middle}{}", "a".repeat(100), "z".repeat(100));
+    let mut twin = now.input.offers[0].clone();
+    twin.id = long("2");
+    let old = std::mem::replace(&mut now.input.offers[0].id, long("1"));
+    now.input.offers.push(twin);
+    for restriction in &mut now.input.restrictions {
+        assert_eq!(restriction.offer_id, old);
+        restriction.offer_id = long("1");
+    }
+    now.input.wishes[0].offer_id = long("1");
+    now.allocations[0].offer_id = long("1");
+    let mut next = now.clone();
+    next.allocations[0].offer_id = long("2");
+    let seats = seats(&now, &next);
+    assert_eq!(seats.len(), 1);
+    let (was, now) = seats[0].split_once(" → ").unwrap();
+    let id = |text: &str| text.split_once("[Kennung ").unwrap().1.to_owned();
+    assert_ne!(id(was), id(now), "{seats:?}");
+}
+
+#[test]
+fn a_seat_in_another_course_with_the_same_label_is_shown() {
+    let mut now = Fixture::new().stored();
+    let mut course = now.input.courses[0].clone();
+    (course.id, course.name) = ("c2".into(), "Schach".into());
+    now.input.courses.push(course);
+    now.input.courses[0].name = "Schach (Fortgeschritten)".into();
+    let mut next = now.clone();
+    next.input.offers[0].course_id = "c2".into();
+    next.input.offers[0].variant = "Fortgeschritten".into();
+    assert_eq!(
+        seats(&now, &next),
+        [
+            "„Herbst“, Mira Beispiel: Dienstag „Schach (Fortgeschritten)“ [Kurskennung c1] (Wunsch 1, Punkte 1) → „Schach (Fortgeschritten)“ [Kurskennung c2] (Wunsch 1, Punkte 1)"
+        ]
+    );
+}

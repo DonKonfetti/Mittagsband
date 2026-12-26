@@ -267,6 +267,35 @@ fn lists_tell_offers_apart_that_look_the_same() {
 }
 
 #[test]
+fn lists_tell_students_apart_that_look_the_same() {
+    let mut f = Fixture::new();
+    let mut input = f.now.input.clone();
+    let mut twin = input.students[0].clone();
+    twin.id = "zwilling".into();
+    input.students.push(twin);
+    let mut year = input.student_years[0].clone();
+    year.student_id = "zwilling".into();
+    input.student_years.push(year);
+    let mut participation = input.participations[0].clone();
+    participation.student_id = "zwilling".into();
+    input.participations.push(participation);
+    let ctx = Context::background();
+    let review = f.app.prepare_change(&ctx, &f.now, input).unwrap();
+    f.now = f.app.commit(&ctx, &review).unwrap();
+    f.allocate();
+    for (kind, name) in [
+        (ExportKind::CourseLists, "k.csv"),
+        (ExportKind::StudentLists, "s.csv"),
+    ] {
+        f.export(kind, name).unwrap();
+        let text = fs::read_to_string(f.own().join(name)).unwrap();
+        assert!(text.lines().next().unwrap().ends_with(";Schülerkennung"));
+        let ends = |end: &str| text.lines().filter(|line| line.ends_with(end)).count();
+        assert_eq!((ends(";s1"), ends(";zwilling")), (1, 1), "{text}");
+    }
+}
+
+#[test]
 fn a_stale_list_says_so_in_every_row() {
     let mut f = Fixture::new();
     f.allocate();

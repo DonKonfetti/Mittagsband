@@ -72,8 +72,22 @@ impl Service {
     /// Replace all current data; `expected` protects against concurrent changes. Success means
     /// that the data is stored; reading it again is up to the caller.
     pub fn restore(&self, ctx: &Context, expected: &Snapshot, backup: &Snapshot) -> Result<()> {
+        let _lock = self.lock_for_restore()?;
+        self.restore_locked(ctx, expected, backup)
+    }
+
+    pub(super) fn lock_for_restore(&self) -> Result<File> {
         self.base()?;
-        let _lock = crate::application::acquire_allocation_lock(&self.db_path)?;
+        crate::application::acquire_allocation_lock(&self.db_path)
+    }
+
+    /// Like [`Service::restore`] for a caller that holds the lock.
+    pub(super) fn restore_locked(
+        &self,
+        ctx: &Context,
+        expected: &Snapshot,
+        backup: &Snapshot,
+    ) -> Result<()> {
         self.open(ctx)?.restore(ctx, expected, backup)
     }
 

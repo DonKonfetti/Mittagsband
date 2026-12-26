@@ -17,7 +17,7 @@ Kann der Benutzer dir eine Liste direkt zeigen, etwa Wünsche aus einer Tabelle,
 | `course_lists` | Je Angebot die Schüler der Verteilung | `.csv` |
 | `student_lists` | Je Schüler die Kurse aller Tage | `.csv` |
 
-Listen brauchen `period_id` und eine Verteilung; `home_group` beschränkt sie auf eine Stammgruppe. Excel öffnet sie direkt. Haben zwei Angebote eines Tages denselben Kurs und dieselbe Variante, steht ihre Kennung dabei. Bei veraltetem Ergebnis steht `warning` in der Antwort und „veraltet“ in jeder Zeile; sag das dem Benutzer.
+Listen brauchen `period_id` und eine Verteilung; `home_group` beschränkt sie auf eine Stammgruppe. Excel öffnet sie direkt. Sehen zwei Angebote oder Schüler in der Liste gleich aus, steht ihre Kennung dabei. Bei veraltetem Ergebnis steht `warning` in der Antwort und „veraltet“ in jeder Zeile; sag das dem Benutzer.
 
 ## Sicherung einspielen
 

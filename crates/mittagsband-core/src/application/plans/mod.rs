@@ -297,6 +297,15 @@ impl Service {
             applied.revision = revision(&current).ok();
             return Ok(applied);
         }
+        let same = |now: &Current| matches!(now, Current::Readable(s) if **s == *expected);
+        // Before the copy, so that a refused attempt leaves none behind.
+        let _lock = match &plan.action {
+            Action::Restore { .. } => match self.lock_for_restore() {
+                Ok(lock) => Some(lock),
+                Err(cause) => return self.refused(cause, same, next, applied),
+            },
+            Action::Change { .. } => None,
+        };
         if plan.destructive {
             let copy = self.keep_copy(ctx, expected, &copy_name());
             let copy = copy.map_err(|cause| not_saved(cause, COPY_FAILED))?;
@@ -307,11 +316,10 @@ impl Service {
                 let database = self.open(ctx).map_err(explain);
                 database.and_then(|database| database.commit(ctx, &review.change))
             }
-            Action::Restore { backup, .. } => self.restore(ctx, expected, backup),
+            Action::Restore { backup, .. } => self.restore_locked(ctx, expected, backup),
         };
         if let Err(cause) = saved {
             if describe(&cause).code == "conflict" {
-                let same = |now: &Current| matches!(now, Current::Readable(s) if **s == *expected);
                 return self.refused(cause, same, next, applied);
             }
             self.settle(cause, expected, next, applied.backup.as_deref())?;

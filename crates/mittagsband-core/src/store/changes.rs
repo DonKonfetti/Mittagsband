@@ -26,6 +26,9 @@ pub struct Effects {
     pub deleted_course_aliases: Vec<String>,
     /// Periods whose stored run disappears together with its evidence.
     pub deleted_allocation_runs: Vec<String>,
+    /// Students missing in the evidence of a run that stays. Only a backup can do that.
+    #[serde(skip)]
+    pub removed_history: usize,
     pub removed_participations: Vec<model::Participation>,
     pub removed_student_years: Vec<model::StudentYear>,
     pub rejected_wishes: Vec<RejectedWish>,
@@ -177,6 +180,7 @@ impl Effects {
             deleted_allocation_runs: ids(&old.allocation_runs, &next.allocation_runs, |r| {
                 r.period_id.clone()
             }),
+            removed_history: removed_history(old, next),
             removed_participations: missing(&a.participations, &b.participations, |p| {
                 (&p.period_id, &p.student_id)
             }),
@@ -218,7 +222,12 @@ impl Effects {
             allocations: self.removed_allocations.len(),
             period_results: self.removed_period_results.len(),
             allocation_runs: self.deleted_allocation_runs.len(),
-            values: self.removed_values.iter().map(RemovedValue::count).sum(),
+            values: self
+                .removed_values
+                .iter()
+                .map(RemovedValue::count)
+                .sum::<usize>()
+                + self.removed_history,
         }
     }
 }
@@ -256,6 +265,18 @@ pub struct ChangedValue {
     pub before: JsonValue,
     pub after: JsonValue,
 }
+fn removed_history(old: &Snapshot, next: &Snapshot) -> usize {
+    let after = index(&next.allocation_runs, |r| &r.period_id);
+    let runs = old.allocation_runs.iter();
+    let runs = runs.filter_map(|run| Some((run, after.get(&run.period_id)?)));
+    runs.map(|(before, after)| {
+        let kept: HashSet<_> = after.history.iter().map(|h| &h.student_id).collect();
+        let gone = before.history.iter();
+        gone.filter(|h| !kept.contains(&h.student_id)).count()
+    })
+    .sum()
+}
+
 impl RemovedValue {
     /// Attributes and conditions are listed together, but each of them is a value of its own.
     fn count(&self) -> usize {

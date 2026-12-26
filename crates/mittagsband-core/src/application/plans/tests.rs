@@ -104,7 +104,7 @@ fn a_plan_is_saved_once_and_reports_final_ids() {
             ),
             (
                 Effect::Changed,
-                "„Herbst“, Dienstag, Mira Beispiel: Judo, Basketball; bisher Basketball"
+                "„Herbst“, Dienstag, Mira Beispiel: 1. „Judo“, 2. „Basketball“; bisher 1. „Basketball“"
             ),
             (Effect::Created, "Kurs „Judo“, Leitung Frau Gurt"),
             (Effect::Created, "„Herbst“, Dienstag: Judo"),
@@ -337,7 +337,7 @@ fn every_loss_is_named() {
             vec![
                 "Kurs „Basketball“: Leitung \"Beispielleitung\" entfällt",
                 "Mira Beispiel, Schuljahr 2026/27: Stammgruppe \"Koalas\" entfällt",
-                "Mira Beispiel: Merkmale {\"haus\":1} entfallen",
+                "Mira Beispiel: Merkmal haus 1 entfällt",
             ],
         ),
     ] {
@@ -408,7 +408,7 @@ fn a_new_year_names_who_and_what_was_taken_over() {
             (Effect::TakenOver, "„Herbst 27“, Dienstag: Basketball"),
             (
                 Effect::Created,
-                "„Herbst 27“, Dienstag, Mira Beispiel: Basketball"
+                "„Herbst 27“, Dienstag, Mira Beispiel: 1. „Basketball“"
             ),
             (Effect::Created, "Schuljahr 2027/28"),
             (
@@ -464,7 +464,7 @@ fn an_import_shows_what_it_changes_and_what_it_cannot_use() {
     assert!(plan.is_destructive());
     assert_eq!(
         texts(&plan, Effect::Lost),
-        [r#"Mira Beispiel: Merkmale {"haus":1} entfallen"#]
+        ["Mira Beispiel: Merkmal haus 1 entfällt"]
     );
     assert_eq!(
         texts(&plan, Effect::Changed),
@@ -633,7 +633,7 @@ fn a_backup_names_everything_it_replaces() {
         (
             |s| s.input.wishes[0].priority = 2,
             Effect::Changed,
-            "„Herbst“, Dienstag, Mira Beispiel: Basketball mit Priorität 2; bisher 1",
+            "„Herbst“, Dienstag, Mira Beispiel: 2. „Basketball“; bisher 1. „Basketball“",
         ),
         (
             |s| {
@@ -702,7 +702,7 @@ fn a_backup_names_everything_it_replaces() {
     let created: Vec<_> = created.map(|c| c.text.as_str()).collect();
     for start in [
         "„Herbst“: Die Verteilung kommt aus der Sicherung; Zustand gültig; Ergebnis nachweislich bestmöglich; ",
-        "„Herbst“, Mira Beispiel: Dienstag Basketball (Wunsch 1, Punkte 1); Periodenmittel 1; Historie keine mit Gewicht 0",
+        "„Herbst“, Mira Beispiel: Dienstag „Basketball“ (Wunsch 1, Punkte 1); Periodenmittel 1; Historie keine mit Gewicht 0",
     ] {
         let found = created.iter().any(|text| text.starts_with(start));
         assert!(found, "{start}: {created:#?}");
@@ -813,7 +813,7 @@ fn different_values_never_look_the_same() {
     for expected in [
         format!("Leitung „…{x}a“ → „…{x}b“"),
         format!("Merkmal akte …{x}a"),
-        "Basketball [Kennung zwilling]; bisher Basketball [Kennung o1]".into(),
+        "1. „Basketball“ [Kennung zwilling]; bisher 1. „Basketball“ [Kennung o1]".into(),
         format!("Periode „Herbst“ (ab {})", now.input.periods[0].start),
     ] {
         let found = changed.iter().any(|text| text.contains(&expected));
@@ -915,7 +915,7 @@ fn a_backup_names_every_changed_seat() {
             (
                 Effect::Changed,
                 "allocation",
-                "„Herbst“, Mira Beispiel: Dienstag Basketball (Wunsch 1, Punkte 1) → Schach (kein Wunsch, Punkte 0); Periodenmittel 1 → 1/2".into()
+                "„Herbst“, Mira Beispiel: Dienstag „Basketball“ (Wunsch 1, Punkte 1) → „Schach“ (kein Wunsch, Punkte 0); Periodenmittel 1 → 1/2".into()
             ),
         ]
     );
@@ -937,7 +937,7 @@ fn a_backup_names_every_changed_seat() {
     );
     assert_eq!(lost[1].0, Effect::Lost);
     assert!(lost[1].1.starts_with(
-        "„Herbst“, Mira Beispiel: Dienstag Basketball (Wunsch 1, Punkte 1) entfällt; Periodenmittel 1 entfällt"
+        "„Herbst“, Mira Beispiel: Dienstag „Basketball“ (Wunsch 1, Punkte 1) entfällt; Periodenmittel 1 entfällt"
     ));
 }
 
@@ -981,7 +981,7 @@ fn names_that_only_look_alike_carry_an_id() {
     next.input.students.push(twin);
     let change = PreparedChange::replacement(&now, &next).unwrap();
     let list = consequences::list(&Review::new(&now, change), Origin::Backup);
-    let text = "„Herbst“, Dienstag, Mira Beispiel [Kennung s1]: Kunst (AG) [Kennung o-k2]; bisher Kunst (AG) [Kennung o-k1]";
+    let text = "„Herbst“, Dienstag, Mira Beispiel [Kennung s1]: 1. „Kunst (AG)“ [Kennung o-k2]; bisher 1. „Kunst (AG)“ [Kennung o-k1]";
     assert!(list.iter().any(|c| c.text == text), "{list:#?}");
 }
 
@@ -1012,7 +1012,10 @@ fn a_restore_tells_a_lock_from_a_conflict() {
     backup.input.students[0].first_name = "Mara".into();
     let plan = f.restore(&backup);
     let lock = crate::application::acquire_allocation_lock(&f.app.db_path).unwrap();
+    let files = f.files();
     assert_eq!(code(f.apply(&plan)), "database_in_use");
+    // No useless copy.
+    assert_eq!(f.files(), files);
     drop(lock);
     assert_eq!(f.apply(&plan).unwrap().status, "saved");
 
@@ -1032,4 +1035,119 @@ fn a_restore_tells_a_lock_from_a_conflict() {
     assert_eq!((again.status, again.backup), ("already_stored", None));
     assert_eq!(again.revision, Some(f.base()));
     assert!(f.app.read_only(&ctx).unwrap().same_records(&backup));
+}
+
+/// Names, order and priorities before and after come from the state they belong to.
+#[test]
+fn a_backup_describes_each_side_as_it_is_stored() {
+    let f = Fixture::new();
+    let mut now = f.stored();
+    let mut course = now.input.courses[0].clone();
+    (course.id, course.name) = ("c2".into(), "Schach".into());
+    now.input.courses.push(course);
+    let mut offer = now.input.offers[0].clone();
+    (offer.id, offer.course_id) = ("o2".into(), "c2".into());
+    now.input.offers.push(offer);
+    let mut second = now.input.wishes[0].clone();
+    (second.offer_id, second.priority) = ("o2".into(), 2);
+    now.input.wishes.push(second);
+    let lists = |alter: &dyn Fn(&mut Snapshot)| {
+        let mut other = now.clone();
+        alter(&mut other);
+        let change = PreparedChange::replacement(&now, &other).unwrap();
+        let review = Review::new(&now, change);
+        let list = consequences::list(&review, Origin::Backup);
+        let list = list.into_iter();
+        let list = list.filter(|c| ["wish_list", "allocation"].contains(&c.record));
+        let texts: Vec<_> = list.map(|c| (c.effect, c.text)).collect();
+        (texts, review.losses())
+    };
+    let start = "„Herbst“, Dienstag, Mira Beispiel";
+    // A gap stays, or the second wish moves up.
+    let (gap, _) = lists(&|s| {
+        s.input.wishes.remove(0);
+    });
+    assert_eq!(gap, []);
+    let (moved, _) = lists(&|s| {
+        s.input.wishes.remove(0);
+        s.input.wishes[0].priority = 1;
+    });
+    let text = format!("{start}: 1. „Schach“; bisher 1. „Basketball“, 2. „Schach“");
+    assert_eq!(moved, [(Effect::Changed, text)]);
+    // One course has the name of two.
+    let (comma, _) = lists(&|s| {
+        s.input.wishes.pop();
+        s.input.wishes[0].offer_id = "o2".into();
+        s.input.courses[1].name = "Basketball, Schach".into();
+        s.allocations[0].offer_id = "o2".into();
+    });
+    assert_eq!(
+        comma,
+        [
+            (
+                Effect::Changed,
+                format!("{start}: 1. „Basketball, Schach“; bisher 1. „Basketball“, 2. „Schach“")
+            ),
+            (
+                Effect::Changed,
+                "„Herbst“, Mira Beispiel: Dienstag „Basketball“ (Wunsch 1, Punkte 1) → „Basketball, Schach“ (Wunsch 1, Punkte 1)".into()
+            ),
+        ]
+    );
+    // Renamed and replaced at once.
+    let (renamed, _) = lists(&|s| {
+        s.input.courses[0].name = "Brettspiele".into();
+        s.input.wishes.remove(0);
+        s.input.wishes[0].priority = 1;
+        s.allocations[0].offer_id = "o2".into();
+    });
+    let texts: Vec<_> = renamed.iter().map(|(_, text)| text.as_str()).collect();
+    assert_eq!(texts.len(), 2);
+    assert!(
+        texts
+            .iter()
+            .all(|t| t.contains("„Basketball“") && !t.contains("Brettspiele"))
+    );
+    // Renaming alone changes neither wishes nor seats.
+    let (name, _) = lists(&|s| s.input.courses[0].name = "Brettspiele".into());
+    assert_eq!(name, []);
+    let (history, losses) = lists(&|s| s.allocation_runs[0].history.clear());
+    assert_eq!(history.len(), 1);
+    assert_eq!((history[0].0, losses.values), (Effect::Lost, 1));
+}
+
+#[test]
+fn a_takeover_names_values_that_nobody_can_look_up() {
+    let f = Fixture::new();
+    let group = |name: &str| {
+        json_value!({"op": "set_student_year", "student_id": "s1", "start_year": 2026,
+            "home_group": name})
+    };
+    let plan = f.plan(json_value!([
+        group("Eulen Neu"),
+        {"op": "create_school_year", "start_year": 2027, "source_year": 2026},
+        group("Koalas"),
+    ]));
+    assert_eq!(
+        texts(&plan, Effect::TakenOver),
+        [
+            "Mira Beispiel in das Schuljahr 2027/28: Klasse 3 → 4, aktiv; damit gilt: Klasse 4, aktiv, Stammgruppe „Eulen Neu“, Merkmal basketball true"
+        ]
+    );
+}
+
+#[test]
+fn a_long_value_hides_no_other_lost_attribute() {
+    let f = Fixture::new();
+    let long = "x".repeat(200);
+    f.apply(&f.plan(json_value!([
+        {"op": "update_student", "student_id": "s1", "set_attributes": {"ag": long, "z": false}}
+    ])))
+    .unwrap();
+    let plan = f.plan(json_value!([
+        {"op": "update_student", "student_id": "s1", "remove_attributes": ["ag", "z"]}
+    ]));
+    let lost = texts(&plan, Effect::Lost);
+    assert_eq!(lost.len(), 1);
+    assert!(lost[0].contains("Merkmal ag \"xxx") && lost[0].ends_with("Merkmal z false entfällt"));
 }

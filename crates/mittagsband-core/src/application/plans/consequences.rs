@@ -189,6 +189,19 @@ impl<'a> Index<'a> {
         self.periods.get(day.period_id.as_str()).copied()
     }
 
+    fn course<'b>(&'b self, id: &'b str) -> &'b str {
+        self.courses.get(id).map_or(id, |course| &course.name)
+    }
+
+    fn offer_label(&self, offer: &Offer) -> String {
+        let course = self.course(&offer.course_id);
+        let label = match offer.variant.as_str() {
+            "" => course.into(),
+            variant => format!("{course} ({variant})"),
+        };
+        crate::model::normalize_home_group(&label)
+    }
+
     fn has_school_year(&self, year: i16) -> bool {
         self.input.school_years.iter().any(|y| y.start_year == year)
     }
@@ -236,13 +249,13 @@ struct List<'a> {
 
 impl<'a> List<'a> {
     fn collect_names(&mut self) {
-        for input in [self.old.input, self.next.input] {
-            for student in &input.students {
+        for index in [&self.old, &self.next] {
+            for student in &index.input.students {
                 let same = self.students.entry(student.display_name());
                 same.or_default().insert(&student.id);
             }
-            for offer in &input.offers {
-                let key = (offer.day_id.as_str(), self.offer_label(offer));
+            for offer in &index.input.offers {
+                let key = (offer.day_id.as_str(), index.offer_label(offer));
                 self.offers.entry(key).or_default().insert(&offer.id);
             }
         }
@@ -291,6 +304,11 @@ impl<'a> List<'a> {
         period.map_or_else(|| quoted(id), |p| self.period_name(p))
     }
 
+    fn period_in(&self, index: &Index<'_>, id: &str) -> String {
+        let period = index.periods.get(id);
+        period.map_or_else(|| quoted(id), |p| self.period_name(p))
+    }
+
     fn period_name(&self, period: &Period) -> String {
         period_name(period, [self.old.input, self.next.input])
     }
@@ -300,31 +318,37 @@ impl<'a> List<'a> {
         course.map_or_else(|| id.into(), |c| c.name.clone())
     }
 
+    /// As it is called after the change, or before if it disappears.
     fn offer(&self, id: &str) -> String {
-        let offer = self.next.offers.get(id).or(self.old.offers.get(id));
-        offer.map_or_else(|| id.into(), |offer| self.offer_name(offer))
+        let index = if self.next.offers.contains_key(id) {
+            &self.next
+        } else {
+            &self.old
+        };
+        self.offer_in(index, id)
     }
 
-    fn offer_name(&self, offer: &Offer) -> String {
-        let label = self.offer_label(offer);
-        let key = (offer.day_id.as_str(), label);
+    /// Names can change together with what refers to them, so each side has its own.
+    fn offer_in(&self, index: &Index<'_>, id: &str) -> String {
+        let (label, mark) = self.offer_parts(index, id);
+        label + &mark
+    }
+
+    /// Course names can contain commas and brackets.
+    fn quoted_offer(&self, index: &Index<'_>, id: &str) -> String {
+        let (label, mark) = self.offer_parts(index, id);
+        format!("„{label}“{mark}")
+    }
+
+    fn offer_parts(&self, index: &Index<'_>, id: &str) -> (String, String) {
+        let Some(offer) = index.offers.get(id) else {
+            return (id.into(), String::new());
+        };
+        let key = (offer.day_id.as_str(), index.offer_label(offer));
         // Nothing forbids two offers that look the same.
         let alike = self.offers.get(&key).is_some_and(|same| same.len() > 1);
-        let mark = if alike {
-            self.mark(&offer.id)
-        } else {
-            String::new()
-        };
-        key.1 + &mark
-    }
-
-    fn offer_label(&self, offer: &Offer) -> String {
-        let course = self.course(&offer.course_id);
-        let label = match offer.variant.as_str() {
-            "" => course,
-            variant => format!("{course} ({variant})"),
-        };
-        crate::model::normalize_home_group(&label)
+        let mark = if alike { self.mark(id) } else { String::new() };
+        (key.1, mark)
     }
 
     /// Period, weekday and student of a wish list, as the beginning of a sentence.
@@ -347,9 +371,13 @@ impl<'a> List<'a> {
         (text, ids)
     }
 
-    fn offers_in(&self, wishes: &[&Wish]) -> String {
-        let offers: Vec<_> = wishes.iter().map(|w| self.offer(&w.offer_id)).collect();
-        offers.join(", ")
+    fn wish_list(&self, index: &Index<'_>, wishes: &[&Wish]) -> String {
+        let wishes = wishes.iter();
+        let wishes = wishes.map(|w| {
+            let offer = self.quoted_offer(index, &w.offer_id);
+            format!("{}. {offer}", w.priority)
+        });
+        wishes.collect::<Vec<_>>().join(", ")
     }
 
     fn lost_records(&mut self) {
@@ -425,7 +453,7 @@ impl<'a> List<'a> {
                     "{}, {}: Angebot {} entfällt",
                     self.period_name(period),
                     weekday_name(weekday),
-                    self.offer_name(offer)
+                    self.offer_in(&self.old, id)
                 );
                 let ids = Ids {
                     period_id: Some(period.id.clone()),
@@ -614,7 +642,7 @@ impl<'a> List<'a> {
             let text = format!(
                 "{place}: Wunsch {} {} entfällt, {reason}",
                 wish.priority,
-                self.offer(&wish.offer_id)
+                self.offer_in(&self.old, &wish.offer_id)
             );
             self.add(Effect::Lost, "wish", text, ids);
         }
@@ -637,38 +665,24 @@ impl<'a> List<'a> {
         let (old, next) = (self.old.wish_lists(), self.next.wish_lists());
         for ((day, student), list) in &next {
             let before = old.get(&(*day, *student)).map_or(&[][..], Vec::as_slice);
-            // What remains of a list that only lost wishes needs no further mention.
-            let kept = before.iter().filter(|w| !lost.contains(&key(w)));
-            if kept
-                .map(|w| &w.offer_id)
-                .eq(list.iter().map(|w| &w.offer_id))
-                && (before == list.as_slice() || before.len() > list.len())
-            {
+            let kept: Vec<_> = before.iter().filter(|w| !lost.contains(&key(w))).collect();
+            let same_offers =
+                (kept.iter().map(|w| &w.offer_id)).eq(list.iter().map(|w| &w.offer_id));
+            let same_priorities =
+                (kept.iter().map(|w| w.priority)).eq(list.iter().map(|w| w.priority));
+            // The others move up when a wish is lost. Only a backup can contain it differently.
+            let moved_up = !self.restoring && before.len() > list.len();
+            if same_offers && (same_priorities || moved_up) {
                 continue;
             }
             let (place, ids) = self.place(day, student);
-            let wishes = self.offers_in(list);
+            let wishes = self.wish_list(&self.next, list);
             if before.is_empty() {
                 let text = format!("{place}: {wishes}");
                 self.add(Effect::Created, "wish_list", text, ids);
-            } else if before
-                .iter()
-                .map(|w| &w.offer_id)
-                .eq(list.iter().map(|w| &w.offer_id))
-            {
-                // Gaps between priorities only come from older backups.
-                let numbers = |list: &[&Wish]| {
-                    let numbers: Vec<_> = list.iter().map(|w| w.priority.to_string()).collect();
-                    numbers.join(", ")
-                };
-                let text = format!(
-                    "{place}: {wishes} mit Priorität {}; bisher {}",
-                    numbers(list),
-                    numbers(before)
-                );
-                self.add(Effect::Changed, "wish_list", text, ids);
             } else {
-                let text = format!("{place}: {wishes}; bisher {}", self.offers_in(before));
+                let before = self.wish_list(&self.old, before);
+                let text = format!("{place}: {wishes}; bisher {before}");
                 self.add(Effect::Changed, "wish_list", text, ids);
             }
         }
@@ -777,7 +791,7 @@ impl<'a> List<'a> {
             let students: BTreeSet<_> = was.students.keys().chain(now.students.keys()).collect();
             for student in students {
                 let results = [&was, &now].map(|r| r.students.get(*student));
-                self.replaced_result(&name, student, results, ids.clone());
+                self.replaced_result(&name, student, results, now.run.is_some(), ids.clone());
             }
         }
     }
@@ -788,6 +802,7 @@ impl<'a> List<'a> {
         period: &str,
         student: &str,
         [was, now]: [Option<&Personal<'_>>; 2],
+        run_stays: bool,
         ids: Ids,
     ) {
         let mut parts = vec![];
@@ -806,15 +821,20 @@ impl<'a> List<'a> {
         let sides = [was, now];
         let days = sides.iter().flatten().flat_map(|r| r.seats.keys());
         for key in days.collect::<BTreeSet<_>>() {
-            let [was, now] = sides.map(|r| {
-                let seat = r?.seats.get(key)?;
+            let [was, now] = sides.map(|r| r.and_then(|r| r.seats.get(key)));
+            if was == now {
+                continue;
+            }
+            let seat = |index: &Index<'_>, seat: &Allocation| {
                 let wish = match seat.priority {
                     Some(priority) => format!("Wunsch {priority}"),
                     None => "kein Wunsch".into(),
                 };
-                let offer = self.offer(&seat.offer_id);
-                Some(format!("{offer} ({wish}, Punkte {})", seat.score))
-            });
+                let offer = self.quoted_offer(index, &seat.offer_id);
+                format!("{offer} ({wish}, Punkte {})", seat.score)
+            };
+            let was = was.map(|s| seat(&self.old, s));
+            let now = now.map(|s| seat(&self.next, s));
             compare(&weekday_name(key.0), was, now, true);
         }
         let [before, after] = sides.map(|r| Some(r?.mean?.to_string()));
@@ -825,7 +845,7 @@ impl<'a> List<'a> {
             let mean = mean.map_or_else(|| "keine".into(), ToString::to_string);
             Some(format!("{mean} mit Gewicht {}", history.weight))
         });
-        compare("Historie", before, after, false);
+        compare("Historie", before, after, run_stays);
         if parts.is_empty() {
             return;
         }
@@ -975,9 +995,9 @@ impl<'a> List<'a> {
             {
                 let text = format!(
                     "Veranstaltungstag {}, {} → {}, {}",
-                    self.period(&before.period_id),
+                    self.period_in(&self.old, &before.period_id),
                     weekday_name(before.weekday),
-                    self.period(&after.period_id),
+                    self.period_in(&self.next, &after.period_id),
                     weekday_name(after.weekday)
                 );
                 let ids = Ids {
@@ -1005,15 +1025,16 @@ impl<'a> List<'a> {
                 let [was, now] = days.map(|day| day.map(|d| d.period_id.as_str()));
                 if was != now {
                     // Only a backup can do that.
-                    let [was, now] = [was, now].map(|id| self.period(id.unwrap_or_default()));
+                    let was = self.period_in(&self.old, was.unwrap_or_default());
+                    let now = self.period_in(&self.next, now.unwrap_or_default());
                     changes.0.push(format!("Periode {was} → {now}"));
                 }
                 let [was, now] =
                     days.map(|day| day.map_or(String::new(), |d| weekday_name(d.weekday)));
                 changes.value("Tag", &was, &now);
                 if before.course_id != after.course_id {
-                    let courses = [before, after].map(|o| self.course(&o.course_id));
-                    changes.text("Kurs", &courses[0], &courses[1]);
+                    let was = self.old.course(&before.course_id);
+                    changes.text("Kurs", was, self.next.course(&after.course_id));
                 }
                 changes.text("Variante", &before.variant, &after.variant);
                 let conditions = [&self.old, &self.next].map(|i| i.conditions(&before.id));
@@ -1206,7 +1227,12 @@ impl<'a> List<'a> {
                     year.grade,
                     status(year.status)
                 );
-                // The rest is taken over as it is.
+                // The rest is taken over as it is. If this plan has changed the source as well,
+                // nobody could look it up.
+                let stored = self.old.years.get(&(source.start_year, key.1));
+                if stored.is_none_or(|stored| **stored != **source) {
+                    text += &format!("; damit gilt: {}", details(year));
+                }
                 for difference in differences(source, year) {
                     text += &format!("; {difference}");
                 }
@@ -1257,7 +1283,8 @@ impl<'a> List<'a> {
         for alias in &next.course_aliases {
             if let Some(before) = known.iter().find(|a| a.id == alias.id) {
                 if before.course_id != alias.course_id {
-                    let courses = [before, alias].map(|a| quoted(&self.course(&a.course_id)));
+                    let sides = [(&self.old, before), (&self.next, alias)];
+                    let courses = sides.map(|(i, a)| quoted(i.course(&a.course_id)));
                     let text = format!(
                         "Weitere Kennung {}: Kurs {} → {}",
                         alias.id, courses[0], courses[1]
@@ -1290,7 +1317,7 @@ impl<'a> List<'a> {
                 "{}, {}: {}",
                 self.period(period),
                 weekday_name(weekday),
-                self.offer_name(offer)
+                self.offer_in(&self.next, &offer.id)
             );
             let known = self.old.courses.contains_key(offer.course_id.as_str());
             self.out.push(Consequence {
@@ -1510,6 +1537,13 @@ fn lost_value(value: &RemovedValue) -> String {
         "home_group" => format!("Stammgruppe {text} entfällt"),
         "leader" => format!("Leitung {text} entfällt"),
         "variant" => format!("Variante {text} entfällt"),
-        _ => format!("Merkmale {text} entfallen"),
+        _ => {
+            // Each name has to be visible, however long another value is.
+            let values = value.value.as_object().into_iter().flatten();
+            let values: Vec<_> = values
+                .map(|(name, value)| format!("Merkmal {name} {} entfällt", shown(value)))
+                .collect();
+            values.join("; ")
+        }
     }
 }

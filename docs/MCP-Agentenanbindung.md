@@ -154,7 +154,7 @@ Antwort der Vorschau, danach Aufruf und Antwort von `apply_plan`:
     {"effect": "stale", "record": "result", "period_id": "p1",
      "text": "„Herbst“: Die Verteilung veraltet und muss neu berechnet werden"},
     {"effect": "changed", "record": "wish_list", "period_id": "p1", "student_id": "s1",
-     "text": "„Herbst“, Montag, Mila Beispiel: Basketball, Schach; bisher Schach"},
+     "text": "„Herbst“, Montag, Mila Beispiel: 1. „Basketball“, 2. „Schach“; bisher 1. „Schach“"},
     …
   ],
   "next_step": "Noch nichts gespeichert. Nenne dem Benutzer die Folgen …"

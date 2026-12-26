@@ -4,6 +4,8 @@ use crate::{application::result_report, context::Context, model::student_sort_ke
 use anyhow::Result;
 use std::collections::HashMap;
 
+const STUDENT_ID: &str = "Schülerkennung";
+
 pub struct ListQuery {
     pub period_id: String,
     pub home_group: Option<String>,
@@ -87,6 +89,17 @@ impl Reader {
         let is_ambiguous = |weekday: i64, name: &str, variant: &str| {
             alike.get(&(weekday, course(name, variant))) > Some(&1)
         };
+        // The same goes for students.
+        let person = |id: &str| {
+            let student = index.students.get(id)?;
+            let name = [&student.last_name, &student.first_name];
+            Some((name, index.grade(id), group(id)))
+        };
+        let mut people = HashMap::<_, usize>::new();
+        for list in &report.student_lists {
+            *people.entry(person(&list.student_id)).or_default() += 1;
+        }
+        let with_ids = people.values().any(|number| *number > 1);
         if query.by_course {
             let mut lists = report.course_lists.iter();
             let marked = lists.any(|l| is_ambiguous(l.weekday, &l.course_name, &l.variant));
@@ -105,6 +118,9 @@ impl Reader {
             if marked {
                 table.headings.push("Angebotskennung".into());
             }
+            if with_ids {
+                table.headings.push(STUDENT_ID.into());
+            }
             let mut lists: Vec<_> = report.course_lists.iter().collect();
             lists.sort_by_key(|l| (l.weekday, &l.course_name, &l.variant, &l.offer_id));
             for list in lists {
@@ -114,7 +130,14 @@ impl Reader {
                     list.variant.clone(),
                     list.leader.clone(),
                 ];
-                let id = marked.then(|| list.offer_id.clone());
+                let row = |student: [String; 5], id: &str| {
+                    let ids = [
+                        marked.then(|| list.offer_id.clone()),
+                        with_ids.then(|| id.into()),
+                    ];
+                    let row = offer.iter().cloned().chain(student);
+                    row.chain(ids.into_iter().flatten()).collect()
+                };
                 let students = list.students.iter().filter(|s| wants(&s.student_id));
                 let mut students: Vec<_> = students
                     .filter_map(|p| Some((*index.students.get(p.student_id.as_str())?, p)))
@@ -122,32 +145,17 @@ impl Reader {
                 students.sort_by_key(|(student, _)| student_sort_key(student));
                 if list.students.is_empty() && wanted.is_none() {
                     // An offer without students must not look forgotten.
-                    let empty = std::iter::repeat_n(String::new(), 5);
-                    table.rows.push(
-                        offer
-                            .iter()
-                            .cloned()
-                            .chain(empty)
-                            .chain(id.clone())
-                            .collect(),
-                    );
+                    table.rows.push(row(Default::default(), ""));
                 }
                 for (student, place) in students {
-                    let student = [
+                    let fields = [
                         student.last_name.clone(),
                         student.first_name.clone(),
                         grade(&student.id),
                         group(&student.id).into(),
                         place.priority.map_or(String::new(), |p| p.to_string()),
                     ];
-                    table.rows.push(
-                        offer
-                            .iter()
-                            .cloned()
-                            .chain(student)
-                            .chain(id.clone())
-                            .collect(),
-                    );
+                    table.rows.push(row(fields, &student.id));
                 }
             }
         } else {
@@ -157,6 +165,7 @@ impl Reader {
             table.headings = headings
                 .chain(weekdays.iter().map(|day| weekday_name(*day)))
                 .chain(["Erfüllte Wünsche".into()])
+                .chain(with_ids.then(|| STUDENT_ID.into()))
                 .collect();
             let lists = report.student_lists.iter();
             let mut lists: Vec<_> = lists
@@ -185,7 +194,10 @@ impl Reader {
                 ];
                 let fields = fields.into_iter().chain(seats);
                 let fulfilled = list.fulfilled_wishes.to_string();
-                table.rows.push(fields.chain([fulfilled]).collect());
+                let id = with_ids.then(|| student.id.clone());
+                table
+                    .rows
+                    .push(fields.chain([fulfilled]).chain(id).collect());
             }
         }
         if table.warning.is_some() {

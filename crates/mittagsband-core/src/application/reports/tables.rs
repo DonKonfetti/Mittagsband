@@ -58,11 +58,15 @@ fn id_cell(id: &str) -> String {
     }
 }
 
-/// Spreadsheets turn `01` and `1` into the same number.
-fn as_shown(text: &str) -> String {
-    let text = text.trim();
-    let number = text.replace(',', ".").parse::<f64>();
-    number.map_or_else(|_| text.to_lowercase(), |number| number.to_string())
+/// Whether a spreadsheet could take a text for a number, a date or the like and show something
+/// else, for example the same for `01` and `1` or for `1.2.` and `01.02.`.
+fn is_converted(text: &str) -> bool {
+    const WORDS: &str = " jan feb mär mar mrz apr mai may jun jul aug sep sept okt oct nov dez dec \
+        januar februar märz april juni juli august september oktober november dezember \
+        january february march june july october december e am pm a p h eur ";
+    let text = text.to_lowercase();
+    let mut words = (text.split(|c: char| !c.is_alphabetic())).filter(|word| !word.is_empty());
+    text.contains(char::is_numeric) && words.all(|word| WORDS.contains(&format!(" {word} ")))
 }
 
 fn course(name: &str, variant: &str) -> String {
@@ -100,10 +104,10 @@ impl Reader {
         let mut courses = HashMap::<_, usize>::new();
         let mut labels = HashMap::<_, usize>::new();
         for list in &report.course_lists {
-            let label = course(&list.course_name, &list.variant);
-            let course = as_shown(&list.course_name);
+            let label = course(&list.course_name, &list.variant).to_lowercase();
+            let course = list.course_name.to_lowercase();
             *courses.entry((list.weekday, course)).or_default() += 1;
-            *labels.entry((list.weekday, as_shown(&label))).or_default() += 1;
+            *labels.entry((list.weekday, label)).or_default() += 1;
         }
         // The same goes for students. Class and home group do not help: a spreadsheet can show
         // `01` and `1` as the same.
@@ -117,7 +121,9 @@ impl Reader {
         }
         let with_ids = people.values().any(|number| *number > 1);
         if query.by_course {
-            let marked = courses.values().any(|number| *number > 1);
+            let marked = courses
+                .iter()
+                .any(|((_, name), number)| *number > 1 || is_converted(name));
             let headings = [
                 "Wochentag",
                 "Kurs",
@@ -194,7 +200,8 @@ impl Reader {
                     let seat = seats.find(|seat| seat.weekday == *day);
                     seat.map_or(String::new(), |s| {
                         let label = course(&s.course_name, &s.variant);
-                        if labels.get(&(*day, as_shown(&label))) > Some(&1) {
+                        let same = labels.get(&(*day, label.to_lowercase()));
+                        if same > Some(&1) || is_converted(&label) {
                             format!("{label} [Kennung {}]", s.allocation.offer_id)
                         } else {
                             label
@@ -228,6 +235,42 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_spreadsheet_converts_is_known() {
+        for text in [
+            "01",
+            "1,5",
+            "1.2.",
+            "01.02.",
+            "1. Februar",
+            "Mai 5",
+            "5-Sep",
+            "1/2",
+            "12:30",
+            "1e5",
+            "50 %",
+            "3 €",
+            "9 AM",
+            "½",
+        ] {
+            assert!(is_converted(text), "{text}");
+        }
+        for text in [
+            "",
+            "Schach",
+            "Schach 1",
+            "AG 2",
+            "Mai",
+            "Basketball (01)",
+            "3D-Druck",
+            "Junior 1",
+            "Marionetten 2",
+            "1. FC",
+        ] {
+            assert!(!is_converted(text), "{text}");
+        }
+    }
 
     #[test]
     fn no_cell_is_a_formula_or_breaks_the_table() {

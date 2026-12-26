@@ -10,7 +10,7 @@ use crate::{
         Score, from_json_value,
     },
     model::{Condition, Dataset, Period, Student, StudentStatus, StudentYear, Wish},
-    store::{RemovedValue, Snapshot},
+    store::{RejectedWish, RemovedValue, Snapshot},
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -73,6 +73,22 @@ pub(super) fn quoted(name: &str) -> String {
     }
     let start: String = name.chars().take(LONGEST).collect();
     format!("„{start}…“")
+}
+
+/// An ID that names nothing. It can contain anything, and only a part of it may differ.
+fn unknown(id: &str) -> String {
+    const PART: usize = 30;
+    let length = id.chars().count();
+    if length <= 2 * PART {
+        return id.escape_debug().to_string();
+    }
+    let part = |skip: usize| -> String { id.chars().skip(skip).take(PART).collect() };
+    let (start, end) = (part(0), part(length - PART));
+    format!(
+        "{}…{} ({length} Zeichen)",
+        start.escape_debug(),
+        end.escape_debug()
+    )
 }
 
 /// A period in words. Many have the same name every year; their beginning tells them apart.
@@ -208,6 +224,13 @@ impl<'a> Index<'a> {
         crate::model::normalize_home_group(&label)
     }
 
+    /// Everything one sees of an offer.
+    fn offer_key(&self, offer: &Offer) -> (&'a str, i64, String) {
+        let day = self.days.get(offer.day_id.as_str());
+        let (period, weekday) = day.map_or(("", 0), |d| (d.period_id.as_str(), d.weekday));
+        (period, weekday, self.offer_label(offer))
+    }
+
     fn has_school_year(&self, year: i16) -> bool {
         self.input.school_years.iter().any(|y| y.start_year == year)
     }
@@ -249,7 +272,7 @@ struct List<'a> {
     references: HashMap<&'a str, &'a str>,
     /// Who has a name, and which offers of a day look the same.
     students: HashMap<String, HashSet<&'a str>>,
-    offers: HashMap<(&'a str, String), HashSet<&'a str>>,
+    offers: HashMap<(&'a str, i64, String), HashSet<&'a str>>,
     out: Vec<Consequence>,
 }
 
@@ -261,7 +284,7 @@ impl<'a> List<'a> {
                 same.or_default().insert(&student.id);
             }
             for offer in &index.input.offers {
-                let key = (offer.day_id.as_str(), index.offer_label(offer));
+                let key = index.offer_key(offer);
                 self.offers.entry(key).or_default().insert(&offer.id);
             }
         }
@@ -294,7 +317,7 @@ impl<'a> List<'a> {
 
     fn student(&self, id: &str) -> String {
         let student = self.next.students.get(id).or(self.old.students.get(id));
-        let mut name = student.map_or_else(|| id.into(), |s| s.display_name());
+        let mut name = student.map_or_else(|| unknown(id), |s| s.display_name());
         if self.students.get(&name).is_some_and(|same| same.len() > 1) {
             name += &self.mark(id);
         }
@@ -315,28 +338,24 @@ impl<'a> List<'a> {
         period.map_or_else(|| quoted(id), |p| self.period_name(p))
     }
 
-    /// Periods can exchange everything one sees of them. Then the same words mean another one.
-    fn period_of_day(&self, index: &Index<'_>, day: &str) -> String {
-        let period = |index: &Index<'_>| {
-            let id = index.days.get(day).map(|d| d.period_id.clone())?;
-            Some((self.period_in(index, &id), id))
-        };
-        let Some((name, id)) = period(index) else {
-            return String::new();
-        };
-        let sides = [&self.old, &self.next].map(period);
-        let same_name = |side: &Option<(String, String)>| {
-            (side.as_ref()).is_some_and(|(other, period)| *other == name && *period != id)
-        };
-        if sides.iter().any(same_name) {
-            name + &self.mark(&id)
+    /// The same words always mean the same period, before and after the change.
+    fn period_name(&self, period: &Period) -> String {
+        let known = [self.old.input, self.next.input];
+        let name = period_name(period, known);
+        let mut others = known.iter().flat_map(|input| &input.periods);
+        if others.any(|p| p.id != period.id && period_name(p, known) == name) {
+            name + &self.mark(&period.id)
         } else {
             name
         }
     }
 
-    fn period_name(&self, period: &Period) -> String {
-        period_name(period, [self.old.input, self.next.input])
+    /// A day can only disappear and come back with another ID.
+    fn is_replaced_day(&self, before: &str, after: &str) -> bool {
+        let days = (self.old.days.get(before), self.next.days.get(after));
+        matches!(days, (Some(b), Some(a)) if before != after
+            && !self.next.days.contains_key(before)
+            && (&b.period_id, b.weekday) == (&a.period_id, a.weekday))
     }
 
     fn course(&self, id: &str) -> String {
@@ -368,9 +387,9 @@ impl<'a> List<'a> {
 
     fn offer_parts(&self, index: &Index<'_>, id: &str) -> (String, String) {
         let Some(offer) = index.offers.get(id) else {
-            return (id.into(), String::new());
+            return (unknown(id), String::new());
         };
-        let key = (offer.day_id.as_str(), index.offer_label(offer));
+        let key = index.offer_key(offer);
         // Nothing forbids two offers that look the same.
         let alike = self.offers.get(&key).is_some_and(|same| same.len() > 1);
         let mut mark = if alike { self.mark(id) } else { String::new() };
@@ -382,7 +401,7 @@ impl<'a> List<'a> {
         {
             mark += &format!(" [Kurskennung {}]", offer.course_id);
         }
-        (key.1, mark)
+        (key.2, mark)
     }
 
     /// Period, weekday and student of a wish list, as the beginning of a sentence.
@@ -392,7 +411,7 @@ impl<'a> List<'a> {
             // Only an import can name one that does not exist.
             let text = format!(
                 "Unbekannter Tag „{}“, {}",
-                day.escape_debug(),
+                unknown(day),
                 self.student(student)
             );
             let ids = Ids {
@@ -404,7 +423,7 @@ impl<'a> List<'a> {
         let (period, weekday) = (known.period_id.clone(), known.weekday);
         let text = format!(
             "{}, {}, {}",
-            self.period_of_day(index, day),
+            self.period_in(index, &period),
             weekday_name(weekday),
             self.student(student)
         );
@@ -430,10 +449,11 @@ impl<'a> List<'a> {
         let effects = self.review.effects();
         let old = self.review.change.expected();
         for year in &effects.deleted_school_years {
-            let students = old.input.student_years.iter();
+            let students = effects.removed_student_years.iter();
             let students = students.filter(|y| y.start_year == *year).count();
-            let periods = old.input.periods.iter();
-            let periods = periods.filter(|p| p.start_year == *year).count();
+            let periods = old.input.periods.iter().filter(|p| p.start_year == *year);
+            let periods = periods.filter(|p| effects.deleted_periods.contains(&p.id));
+            let periods = periods.count();
             let text = format!(
                 "Schuljahr {} entfällt mit allem, was dazugehört (Schüler: {students}, Perioden: {periods})",
                 year_name(*year)
@@ -449,19 +469,26 @@ impl<'a> List<'a> {
             let days = old.input.days.iter().filter(|d| d.period_id == *id);
             let days: HashSet<_> = days.map(|d| d.id.as_str()).collect();
             let here = |day: &str| days.contains(day);
-            let participants = old.input.participations.iter();
-            let means = old.period_results.iter();
-            let runs = old.allocation_runs.iter();
+            // A backup can contain some of it in another period.
+            let gone_days = effects.deleted_days.iter();
+            let gone_days = gone_days.filter(|day| here(day)).count();
+            let offers = old.input.offers.iter().filter(|o| here(&o.day_id));
+            let offers = offers.filter(|o| effects.deleted_offers.contains(&o.id));
+            let participants = effects.removed_participations.iter();
+            let wishes = effects.removed_wishes.iter();
+            let allocations = effects.removed_allocations.iter();
+            let means = effects.removed_period_results.iter();
+            let runs = effects.deleted_allocation_runs.iter();
             let text = format!(
                 "Periode {} entfällt mit allem, was dazugehört (Teilnehmer: {}, Veranstaltungstage: {}, Angebote: {}, Wünsche: {}, Zuteilungen: {}, Periodenmittel: {}, Laufnachweise: {})",
                 self.period(id),
                 participants.filter(|p| p.period_id == *id).count(),
-                days.len(),
-                old.input.offers.iter().filter(|o| here(&o.day_id)).count(),
-                old.input.wishes.iter().filter(|w| here(&w.day_id)).count(),
-                old.allocations.iter().filter(|a| here(&a.day_id)).count(),
+                gone_days,
+                offers.count(),
+                wishes.filter(|w| here(&w.day_id)).count(),
+                allocations.filter(|a| here(&a.day_id)).count(),
                 means.filter(|r| r.period_id == *id).count(),
-                runs.filter(|r| r.period_id == *id).count(),
+                runs.filter(|period| *period == id).count(),
             );
             let period_id = Some(id.clone());
             let ids = Ids {
@@ -475,8 +502,14 @@ impl<'a> List<'a> {
                 continue;
             };
             if self.next.periods.contains_key(day.period_id.as_str()) {
+                let mut next = self.next.input.days.iter();
+                let what = if next.any(|d| self.is_replaced_day(id, &d.id)) {
+                    "bleibt Veranstaltungstag, wird aber neu angelegt"
+                } else {
+                    "ist kein Veranstaltungstag mehr"
+                };
                 let text = format!(
-                    "{}: {} ist kein Veranstaltungstag mehr",
+                    "{}: {} {what}",
                     self.period(&day.period_id),
                     weekday_name(day.weekday)
                 );
@@ -571,16 +604,16 @@ impl<'a> List<'a> {
                 self.add(Effect::Lost, "student_year", text, ids);
             }
         }
-        let wishes = self.old.wish_lists();
         for p in &effects.removed_participations {
             if !self.next.periods.contains_key(p.period_id.as_str()) {
                 continue;
             }
-            let own = wishes.iter().filter(|((day, student), _)| {
-                *student == p.student_id
-                    && (self.old.days.get(day)).is_some_and(|d| d.period_id == p.period_id)
+            // A backup can contain them in another period.
+            let own = effects.removed_wishes.iter().filter(|wish| {
+                let day = self.old.days.get(wish.day_id.as_str());
+                wish.student_id == p.student_id && day.is_some_and(|d| d.period_id == p.period_id)
             });
-            let count: usize = own.map(|(_, list)| list.len()).sum();
+            let count = own.count();
             let text = format!(
                 "{}: {} nimmt nicht mehr teil (entfallende Wünsche: {count})",
                 self.period(&p.period_id),
@@ -664,11 +697,13 @@ impl<'a> List<'a> {
                 w.offer_id.as_str(),
             )
         };
-        let removed = effects.removed_wishes.iter();
-        let removed: HashSet<_> = removed.map(|w| (key(w), w.priority)).collect();
+        let removed: HashSet<_> = effects.removed_wishes.iter().map(key).collect();
+        // Why a stored wish is not possible any more. That an equal one was submitted and
+        // rejected explains nothing.
+        let explains = |r: &&'a RejectedWish| r.stored && removed.contains(&key(&r.wish));
         let rejected = effects.rejected_wishes.iter();
-        let reasons: HashMap<_, _> = rejected
-            .map(|r| ((key(&r.wish), r.wish.priority), r.reason.as_str()))
+        let reasons: HashMap<_, _> = (rejected.filter(explains))
+            .map(|r| (key(&r.wish), r.reason.as_str()))
             .collect();
         let mut lost = HashSet::new();
         for wish in &effects.removed_wishes {
@@ -683,7 +718,7 @@ impl<'a> List<'a> {
             if !self.next.participations.contains(&participation) {
                 continue;
             }
-            let known = reasons.get(&(key(wish), wish.priority)).copied();
+            let known = reasons.get(&key(wish)).copied();
             let reason = self.reason(wish, known);
             let (place, mut ids) = self.place(&self.old, &wish.day_id, &wish.student_id);
             ids.offer_id = Some(wish.offer_id.clone());
@@ -696,7 +731,7 @@ impl<'a> List<'a> {
         }
         for rejected in &effects.rejected_wishes {
             let wish = &rejected.wish;
-            if removed.contains(&(key(wish), wish.priority)) {
+            if explains(&rejected) {
                 continue;
             }
             let (place, mut ids) = self.place(&self.next, &wish.day_id, &wish.student_id);
@@ -751,6 +786,9 @@ impl<'a> List<'a> {
     fn reason(&self, wish: &Wish, known: Option<&str>) -> String {
         match self.next.offers.get(wish.offer_id.as_str()) {
             None => "weil das Angebot entfällt".into(),
+            Some(offer) if self.is_replaced_day(&wish.day_id, &offer.day_id) => {
+                "weil der Tag neu angelegt wird".into()
+            }
             Some(offer) if offer.day_id != wish.day_id => {
                 "weil das Angebot jetzt an einem anderen Tag stattfindet".into()
             }
@@ -1097,9 +1135,9 @@ impl<'a> List<'a> {
             {
                 let text = format!(
                     "Veranstaltungstag {}, {} → {}, {}",
-                    self.period_of_day(&self.old, &before.id),
+                    self.period_in(&self.old, &before.period_id),
                     weekday_name(before.weekday),
-                    self.period_of_day(&self.next, &after.id),
+                    self.period_in(&self.next, &after.period_id),
                     weekday_name(after.weekday)
                 );
                 let ids = Ids {
@@ -1127,8 +1165,8 @@ impl<'a> List<'a> {
                 let [was, now] = days.map(|day| day.map(|d| d.period_id.as_str()));
                 if was != now {
                     // Only a backup can do that.
-                    let was = self.period_of_day(&self.old, &before.day_id);
-                    let now = self.period_of_day(&self.next, &after.day_id);
+                    let was = self.period_in(&self.old, was.unwrap_or_default());
+                    let now = self.period_in(&self.next, now.unwrap_or_default());
                     changes.0.push(format!("Periode {was} → {now}"));
                 }
                 let [was, now] =
@@ -1216,7 +1254,9 @@ impl<'a> List<'a> {
             }
         }
         for day in &next.days {
+            let mut old = self.old.input.days.iter();
             if !self.old.days.contains_key(day.id.as_str())
+                && !old.any(|d| self.is_replaced_day(&d.id, &day.id))
                 && let Some(period_id) = self.period_id(&day.period_id)
             {
                 let weekday = weekday_name(day.weekday);

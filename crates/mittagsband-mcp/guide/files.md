@@ -17,7 +17,7 @@ Kann der Benutzer dir eine Liste direkt zeigen, etwa Wünsche aus einer Tabelle,
 | `course_lists` | Je Angebot die Schüler der Verteilung | `.csv` |
 | `student_lists` | Je Schüler die Kurse aller Tage | `.csv` |
 
-Listen brauchen `period_id` und eine Verteilung; `home_group` beschränkt sie auf eine Stammgruppe. Excel öffnet sie direkt. Sehen zwei Angebote oder Schüler in der Liste gleich aus, steht ihre Kennung dabei, in eigenen Spalten mit „ID “ davor. Bei veraltetem Ergebnis steht `warning` in der Antwort und „veraltet“ in jeder Zeile; sag das dem Benutzer.
+Listen brauchen `period_id` und eine Verteilung; `home_group` beschränkt sie auf eine Stammgruppe. Excel öffnet sie direkt. Sehen zwei Angebote oder Schüler in der Liste gleich aus, steht ihre Kennung dabei: in einer eigenen Spalte mit „ID “ davor, beim Angebot in der Schülerliste als „[Kennung …]“. Das gilt auch für Kurse, deren Namen Excel als Zahl oder Datum liest, etwa „1.2.“. Bei veraltetem Ergebnis steht `warning` in der Antwort und „veraltet“ in jeder Zeile; sag das dem Benutzer.
 
 ## Sicherung einspielen
 
@@ -28,7 +28,7 @@ Vor jedem Datenverlust legt der Server selbst eine Sicherung in `sicherungen` an
 
 ## Importieren
 
-`prepare_import` führt Planungsdaten mit den vorhandenen zusammen: Gleiche Kennung heißt derselbe Datensatz. Was die Datei nicht nennt, bleibt. Fehlen bei einem vorhandenen Datensatz `attributes`, `home_group`, `leader` oder `variant`, bleiben auch diese Werte; angegebene `attributes` ersetzen dagegen den ganzen Satz. Unzulässige Wünsche werden ausgelassen und als `rejected` genannt, auch wenn sonst nichts zu speichern ist (`status`: `unchanged`); mit `strict: true` verhindern sie den Import. Der Wochentag eines vorhandenen Tages steht fest; für einen anderen einen neuen Tag anlegen.
+`prepare_import` führt Planungsdaten mit den vorhandenen zusammen: Gleiche Kennung heißt derselbe Datensatz. Was die Datei nicht nennt, bleibt. Fehlen bei einem vorhandenen Datensatz `attributes`, `home_group`, `leader` oder `variant`, bleiben auch diese Werte; angegebene `attributes` ersetzen dagegen den ganzen Satz. Unzulässige Wünsche werden ausgelassen und als `rejected` genannt, auch wenn sonst nichts zu speichern ist (`status`: `unchanged`); entfällt dabei auch der gespeicherte, steht er zusätzlich als `lost` da; mit `strict: true` verhindern sie den Import. Der Wochentag eines vorhandenen Tages steht fest; für einen anderen einen neuen Tag anlegen.
 
 Eine Datei enthält `schema_version: 1` und diese Listen, jede freiwillig. Alle Felder sind Pflicht, außer `attributes`, `home_group`, `leader` und `variant`. `scores` nennt für jeden der `max_wishes` Wünsche die Punkte, beginnt mit 1 und steigt nie an, etwa `["1", "1/2"]`:
 

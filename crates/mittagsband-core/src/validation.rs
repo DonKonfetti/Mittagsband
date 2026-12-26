@@ -220,6 +220,10 @@ pub struct RejectedWish {
     #[serde(flatten)]
     pub wish: Wish,
     pub reason: String,
+    /// A stored wish that is not possible any more, not one that was submitted. The same wish
+    /// can be both.
+    #[serde(skip)]
+    pub stored: bool,
 }
 impl std::fmt::Display for RejectedWish {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -279,7 +283,13 @@ pub(crate) fn clean_wishes(
     ctx.check()?;
     let rules = WishRules::new(d);
     let mut rejected = vec![];
-    let mut reject = |wish: Wish, reason: String| rejected.push(RejectedWish { wish, reason });
+    let mut reject = |wish: Wish, reason: String| {
+        rejected.push(RejectedWish {
+            wish,
+            reason,
+            stored: false,
+        });
+    };
     let mut best = BTreeMap::<String, Wish>::new();
     for w in input {
         ctx.check()?;

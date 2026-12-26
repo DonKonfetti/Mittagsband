@@ -251,6 +251,29 @@ fn lists_tell_offers_apart_that_look_the_same() {
     offers_have_ids("01", "1", ";Basketball (01);");
 }
 
+#[test]
+fn lists_tell_offers_apart_that_a_spreadsheet_shows_as_the_same_date() {
+    let mut f = Fixture::new();
+    let mut input = f.now.input.clone();
+    let mut course = input.courses[0].clone();
+    course.id = "c2".into();
+    (input.courses[0].name, course.name) = ("01.02.".into(), "1.2.".into());
+    input.courses.push(course);
+    let mut offer = input.offers[0].clone();
+    (offer.id, offer.course_id) = ("o2".into(), "c2".into());
+    input.offers.push(offer);
+    let ctx = Context::background();
+    let review = f.app.prepare_change(&ctx, &f.now, input).unwrap();
+    f.now = f.app.commit(&ctx, &review).unwrap();
+    f.allocate();
+    f.export(ExportKind::CourseLists, "k.csv").unwrap();
+    f.export(ExportKind::StudentLists, "s.csv").unwrap();
+    let read = |name: &str| fs::read_to_string(f.own().join(name)).unwrap();
+    let courses = read("k.csv");
+    assert!(courses.contains(";ID o1") && courses.contains(";ID o2"));
+    assert!(read("s.csv").contains(";01.02. [Kennung o1];"));
+}
+
 fn offers_have_ids(variant: &str, twin_variant: &str, place: &str) {
     let mut f = Fixture::new();
     let mut input = f.now.input.clone();

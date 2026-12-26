@@ -897,6 +897,7 @@ pub(super) fn prepare(
                 wish: w.clone(),
                 reason: "Angebot, Tag oder Teilnahme wird mit derselben Änderung entfernt oder verschoben"
                     .into(),
+                stored: false,
             });
         }
         keep
@@ -956,7 +957,16 @@ pub(super) fn prepare(
         if reason.is_empty() {
             kept.push(wish);
         } else {
-            rejected_wishes.push(RejectedWish { wish, reason });
+            let key = (
+                wish.student_id.as_str(),
+                wish.day_id.as_str(),
+                wish.offer_id.as_str(),
+            );
+            rejected_wishes.push(RejectedWish {
+                stored: previous_wishes.contains(&key),
+                wish,
+                reason,
+            });
         }
     }
     let mut old_lists = HashMap::<_, Vec<_>>::new();

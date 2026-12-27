@@ -13,9 +13,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["appimage"],
+    "targets": ["app"],
     "icon": ["icons/icon.png", "icons/icon.ico"],
     "category": "Education",
-    "macOS": { "signingIdentity": "-" }
+    "macOS": { "minimumSystemVersion": "11.0", "signingIdentity": "-" }
   }
 }

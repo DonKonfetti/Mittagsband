@@ -36,6 +36,32 @@ target/release/mittagsband --data-dir ./planung allocate --period p1
 
 Die Programme heißen `mittagsband`, `mittagsband-desktop` und `mittagsband-mcp`, unter Windows mit der Endung `.exe`. Ohne `--data-dir` verwenden alle `.mittagsband` im Benutzerverzeichnis.
 
+### Pakete
+
+`python3 scripts/package.py` baut die drei Programme einzeln und legt sie mit den Lizenzhinweisen als Paket für das eigene System in `dist/` ab. Unter Linux entstehen ohne Angabe beide Formate, mit `rpm` oder `deb` dahinter nur das eine. Die Pipeline verwendet denselben Aufruf.
+
+| System | Paket | Zusätzlich nötig für dieses Format |
+| --- | --- | --- |
+| Fedora/x64 | `.rpm` mit Menüeintrag | `rpm-build` |
+| Debian, Ubuntu/x64 | `.deb` mit Menüeintrag | `dpkg-dev` |
+| Windows/x64 | `.zip`, ohne Installation nutzbar | – |
+| macOS/ARM64 | `.zip` mit `Mittagsband.app`; CLI und MCP-Server liegen darin unter `Contents/MacOS` | `tauri-cli` 2 |
+
+Ein Linux-Paket läuft nur auf Systemen, deren glibc mindestens so neu ist wie die beim Bauen. Unter Fedora baut `python3 scripts/package.py rpm` daher ein Paket für den eigenen Rechner. Pakete für andere entstehen wie in der Pipeline unter Ubuntu 22.04, auch im Container (`docker` geht ebenso):
+
+```sh
+podman build -t mittagsband-paketbau packaging
+podman run --rm --security-opt label=disable -v "$PWD:/source" mittagsband-paketbau
+```
+
+Die fertigen Pakete prüfen, unter Linux in einem neuen Container und ohne etwas auf dem eigenen Rechner zu installieren. `dist/` behält Pakete früherer Versionen; dann den genauen Namen angeben:
+
+```sh
+bash scripts/check-linux-package.sh dist/Mittagsband-*.rpm registry.fedoraproject.org/fedora:45 /tmp/bilder
+bash scripts/check-linux-package.sh dist/Mittagsband-*.deb docker.io/library/ubuntu:22.04 /tmp/bilder
+bash scripts/check-zip.sh dist/Mittagsband-*.zip ./neuer-ordner   # Windows (Git Bash) und macOS
+```
+
 ## Architektur
 
 | Crate | Aufgabe |

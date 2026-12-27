@@ -83,10 +83,8 @@ jobs:
         run: cargo build --release --locked --offline -p mittagsband-mcp
       - name: Verify MCP server answers and creates no data
         run: |
-          data="$RUNNER_TEMP/mcp-start"
-          request='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"ci","version":"1"}}}'
-          echo "$request" | target/release/${{ matrix.mcp_server }} --data-dir "$data" | grep -F '"serverInfo"'
-          test ! -e "$data"
+          version=$(cargo metadata --no-deps --locked --offline --format-version 1 | python3 -c 'import json, sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "mittagsband-mcp"))')
+          bash scripts/check-mcp-start.sh target/release/${{ matrix.mcp_server }} "$version"
       - name: Verify MCP server needs no Visual C++ runtime
         if: runner.os == 'Windows'
         shell: pwsh
@@ -97,8 +95,8 @@ jobs:
         run: |
           mkdir -p dist
           python3 scripts/acceptance.py --binary "$GITHUB_WORKSPACE/target/release/${{ matrix.executable }}" --work-dir "$RUNNER_TEMP/mittagsband-rust-native" --output "$GITHUB_WORKSPACE/dist/native-acceptance.json"
-      # CLI and MCP server contain HiGHS and are not uploaded: on a public repository that would distribute it,
-      # and the license obligations are still open (T5 in docs/Aufgabenpakete.md).
+      # Only the report: on a public repository, uploading a program would distribute it. That is
+      # reserved for releases (T5 in docs/Aufgabenpakete.md).
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: ${{ always() }}
         with:
@@ -107,9 +105,10 @@ jobs:
           if-no-files-found: warn
 
   desktop:
+    # The protection of main requires this name.
     name: Desktop ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -117,21 +116,15 @@ jobs:
           - runner: windows-2022
             target: x86_64-pc-windows-msvc
             executable: mittagsband-desktop.exe
-          # The oldest supported system: an AppImage needs at least the glibc it was built with.
+          # The oldest supported system: the programs need at least the glibc they were built with.
           - runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             executable: mittagsband-desktop
             screenshots: mittagsband-desktop-linux-amd64-screenshots
-            bundle: appimage
-            tauri_cli: cargo-tauri-x86_64-unknown-linux-gnu.tgz
-            tauri_cli_sha256: a7ce5f42f83c7c6d943b64497969a36d496ca7a10f5be1c4e231e4c29684a245
           - runner: macos-15
             target: aarch64-apple-darwin
             executable: mittagsband-desktop
             screenshots: mittagsband-desktop-darwin-arm64-screenshots
-            bundle: app
-            tauri_cli: cargo-tauri-aarch64-apple-darwin.zip
-            tauri_cli_sha256: 226c0e0983c7f94df459997f673a8a118c63771b0175f6acf5a21b9307f2f468
     defaults:
       run:
         shell: bash
@@ -141,11 +134,12 @@ jobs:
       SCREENSHOTS: ${{ github.workspace }}/screenshots
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - name: Install WebKitGTK and window test dependencies
+      - name: Install packaging and window test dependencies
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev webkit2gtk-driver xvfb xauth dbus openbox xdotool imagemagick file
+          xargs sudo apt-get install -y < ../../packaging/ubuntu-packages.txt
+          sudo apt-get install -y webkit2gtk-driver xvfb xauth dbus openbox xdotool imagemagick
       - name: Install Rust from rust-toolchain.toml
         run: rustup toolchain install
       - name: Check native architecture
@@ -153,75 +147,35 @@ jobs:
           rustc -vV | grep -Fx 'host: ${{ matrix.target }}'
       - name: Fetch locked dependencies
         run: cargo fetch --locked
-      - name: Build standalone executable
-        if: runner.os == 'Windows'
-        run: cargo build --release --locked --offline
       - name: Install verified Tauri CLI
-        if: runner.os != 'Windows'
+        if: runner.os == 'macOS'
         run: |
           mkdir "$RUNNER_TEMP/tauri-cli"
           cd "$RUNNER_TEMP/tauri-cli"
           curl --fail --silent --show-error --location --retry 3 --remote-name \
-            'https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.1/${{ matrix.tauri_cli }}'
-          echo '${{ matrix.tauri_cli_sha256 }}  ${{ matrix.tauri_cli }}' | shasum -a 256 --check
-          tar -xf '${{ matrix.tauri_cli }}'
+            'https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.1/cargo-tauri-aarch64-apple-darwin.zip'
+          echo '226c0e0983c7f94df459997f673a8a118c63771b0175f6acf5a21b9307f2f468  cargo-tauri-aarch64-apple-darwin.zip' | shasum -a 256 --check
+          tar -xf cargo-tauri-aarch64-apple-darwin.zip
           test -x cargo-tauri
           pwd >> "$GITHUB_PATH"
-      - name: Build executable and bundle
-        if: runner.os != 'Windows'
+      - name: Build programs and packages
         env:
-          # The runner has no FUSE; the packaging tools are AppImages themselves.
-          APPIMAGE_EXTRACT_AND_RUN: '1'
-        run: cargo tauri build --bundles ${{ matrix.bundle }} -- --locked --offline
+          CARGO_NET_OFFLINE: 'true'
+        run: python3 ../../scripts/package.py
+      # Cargo links nothing the second time; the record of the linked libraries has to remain.
+      - name: Build the package again without changes
+        if: runner.os == 'Windows'
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        run: python3 ../../scripts/package.py
       - name: Desktop tests on the oldest supported system
         if: runner.os == 'Linux'
         run: cargo test --release --locked --offline --no-fail-fast
       - name: Allocation and cancellation with the embedded solver
         run: cargo test --release --locked --offline eingebautes_highs -- --ignored --nocapture
-      - name: Verify executable starts
-        run: |
-          "$EXECUTABLE" --help | grep -F 'Mittagsband – Kursplanung'
-      - name: Verify executable needs no Visual C++ runtime
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ../../scripts/check-windows-imports.ps1 $env:EXECUTABLE
-      - name: Verify window opens and closes without creating data
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $data = Join-Path $env:RUNNER_TEMP 'fenstertest'
-          # The first start is slow and may close while the window is still being built, the last one
-          # closes a loaded page. In between, the series aims at the few milliseconds after the window
-          # is built and before the page has loaded (issue 22). It does not hit them every time;
-          # the unit tests cover that state reliably.
-          $waits = @(5000) + (300..440 | Where-Object { $_ % 10 -eq 0 }) + @(5000)
-          foreach ($wait in $waits) {
-            $process = Start-Process -FilePath (Resolve-Path $env:EXECUTABLE) -ArgumentList '--data-dir', "`"$data`"" -PassThru
-            $null = $process.Handle # Without the handle, ExitCode stays empty.
-            try {
-              # The title tells the window apart from the error dialog of a failed start.
-              $shown = $false
-              for ($i = 0; $i -lt 1500 -and -not $shown -and -not $process.HasExited; $i++) {
-                Start-Sleep -Milliseconds 20
-                $process.Refresh()
-                $shown = -not $process.HasExited -and $process.MainWindowTitle -eq 'Mittagsband'
-              }
-              if (-not $shown) { throw 'No application window found' }
-              Start-Sleep -Milliseconds $wait
-              $process.Refresh()
-              if ($process.HasExited) { throw 'Application exited after opening its window' }
-              if (-not $process.CloseMainWindow()) { throw 'Window does not accept closing' }
-              if (-not $process.WaitForExit(20000)) { throw "Application did not exit after closing its window, $wait ms after it opened" }
-              if ($process.ExitCode -ne 0) { throw "Exit code $($process.ExitCode)" }
-              if (Test-Path $data) { throw 'Data created without consent' }
-            } finally {
-              if (-not $process.HasExited) { $process.Kill() }
-            }
-          }
       - name: Real window tests
         if: runner.os == 'Linux'
         run: |
-          cargo build --release --locked --offline -p mittagsband-cli
           cli=../../target/release/mittagsband
           failed=
           for test in ablauf planung einstellungen; do
@@ -236,25 +190,38 @@ jobs:
             echo "Failed:$failed"
             exit 1
           fi
-      # The desktop programs are built and tested but not uploaded: on a public repository that
-      # would distribute them, and the license obligations are still open (T5 in docs/Aufgabenpakete.md).
-      - name: Verify the window of the AppImage
+      # The packages are tested in the job that builds them and never uploaded: on a public
+      # repository that would distribute them. Uploads are reserved for releases (T5 in
+      # docs/Aufgabenpakete.md).
+      - name: Verify the RPM in a Fedora container
         if: runner.os == 'Linux'
-        env:
-          APPIMAGE_EXTRACT_AND_RUN: '1'
-        run: |
-          mkdir -p dist
-          cp ../../target/release/bundle/appimage/*.AppImage dist/Mittagsband.AppImage
-          bash tests/xvfb.sh bash tests/start.sh dist/Mittagsband.AppImage "$SCREENSHOTS/start.png"
-      - name: Verify signature and window of the app
+        run: bash ../../scripts/check-linux-package.sh ../../dist/*.rpm registry.fedoraproject.org/fedora:45 "$SCREENSHOTS/packages"
+      - name: Verify the DEB on the oldest supported Ubuntu
+        if: runner.os == 'Linux'
+        run: bash ../../scripts/check-linux-package.sh ../../dist/*.deb docker.io/library/ubuntu:22.04 "$SCREENSHOTS/packages"
+      - name: Unpack and verify the ZIP
+        if: runner.os != 'Linux'
+        run: bash ../../scripts/check-zip.sh ../../dist/*.zip "$RUNNER_TEMP/package"
+      - name: Verify the window of the unpacked app
         if: runner.os == 'macOS'
+        run: bash tests/start.sh "$RUNNER_TEMP"/package/*/Mittagsband.app/Contents/MacOS/mittagsband-desktop "$SCREENSHOTS/start.png"
+      - name: Verify the unpacked programs need no Visual C++ runtime
+        if: runner.os == 'Windows'
+        shell: pwsh
         run: |
-          app=../../target/release/bundle/macos/Mittagsband.app
-          codesign --verify --deep --strict --verbose=2 "$app"
-          bash tests/start.sh "$app/Contents/MacOS/mittagsband-desktop" "$SCREENSHOTS/start.png"
+          $programs = @(Get-ChildItem "$env:RUNNER_TEMP/package/*/*.exe")
+          if ($programs.Count -ne 3) { throw "$($programs.Count) programs instead of 3" }
+          foreach ($program in $programs) {
+            $program.Name
+            ../../scripts/check-windows-imports.ps1 $program.FullName
+          }
+      - name: Verify the unpacked window opens and closes without creating data
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tests/start.ps1 (Resolve-Path "$env:RUNNER_TEMP/package/*/mittagsband-desktop.exe").Path
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: ${{ always() && runner.os != 'Windows' }}
         with:
           name: ${{ matrix.screenshots }}
-          path: screenshots
+          path: screenshots/**/*.png
           if-no-files-found: warn

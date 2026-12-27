@@ -23,10 +23,12 @@ Entscheidung vom 23.12.2026: Es gibt noch keine Benutzer und keine alten Dateien
 
 - [ ] **T4 – Datensicherung, manuelle Abnahme** (erst nach M1 der MCP-Anbindung, weil M1 den Code der Oberfläche ändert)**:** Screenreader, echte Dateidialoge und Bedienung unter Windows und macOS, dort auch „Beenden“ während einer Sicherung. Die letzten Korrekturen an der Sicherung hat niemand unabhängig geprüft.
 - [ ] **T2 – Schuljahresplanung:** Test durch den Benutzer (Schuljahre, Perioden, Übernahme, Löschen).
-- [ ] **T5 – Weitergabe der Programme** ([Issue 20](https://github.com/DonKonfetti/Mittagsband/issues/20))**:** CLI, MCP-Server und Oberfläche bei Releases gemeinsam in einem Paket anbieten: `.rpm` und `.deb` für Linux/x64, `.zip` für Windows/x64, `.zip` mit `Mittagsband.app` für macOS/ARM64. Ein AppImage gibt es nicht, damit WebKitGTK nicht mitverteilt wird. Bis dahin lädt die Pipeline keines der Programme hoch.
+- [ ] **T5 – Weitergabe der Programme** ([Issue 20](https://github.com/DonKonfetti/Mittagsband/issues/20))**:** CLI, MCP-Server und Oberfläche bei Releases gemeinsam in einem Paket anbieten: `.rpm` und `.deb` für Linux/x64, `.zip` für Windows/x64, `.zip` mit `Mittagsband.app` für macOS/ARM64. Ein AppImage gibt es nicht, damit WebKitGTK nicht mitverteilt wird. Uploads gibt es nur bei Releases; die Pipeline lädt weder Pakete noch Programme hoch.
   - Erledigt: Lizenzhinweise für Rust-Standardbibliothek, MPL-Quellen, WebView2-Loader, `highs-sys` und SQLite; Bedingungen der statischen Visual-C++-Laufzeit geprüft. Ergebnis und Belege: [Lizenzprüfung](Lizenzprüfung-HiGHS.md).
   - Entschieden am 27.12.2026: Die [Visual-C++-Laufzeit](Lizenzprüfung-HiGHS.md#statische-visual-c-laufzeit) bleibt statisch gelinkt. Microsofts Liste nennt einen Teil der eingebundenen Bibliotheken nicht; dieses Risiko nimmt das Projekt an.
-  - Offen: Pakete bauen und Hinweise beilegen, Pakete testen, Release-Workflow, Anleitung.
+  - Erledigt: `scripts/package.py` baut die [Pakete](../README.md#pakete) samt Lizenzhinweisen. Die Pipeline installiert das RPM unter Fedora 45 und das DEB unter Ubuntu 22.04 in je einem neuen Container, entpackt die ZIP-Dateien in einen neuen Ordner und startet jeweils alle drei Programme.
+  - RPM und DEB baut nicht Tauri: Sein Bundler legt ungefragt ein fertiges GStreamer-Plugin bei, das die Lizenzhinweise nicht abdecken.
+  - Offen: Release-Workflow, Anleitung.
 - [ ] Klären, ob das Programm auf den verwalteten Schulrechnern starten darf.
 
 Nicht enthalten sind Import und Export in der Oberfläche, eine dunkle Darstellung und weitere Einstellungen. Drucken ist unter Windows und macOS ungeprüft. Eine Verschlüsselung der Sicherungen mit Kennwort ist eine Idee; zu klären wären vergessene Kennwörter und die Verträglichkeit mit der CLI.

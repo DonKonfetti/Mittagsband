@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Mittagsband
+Comment=Schüler auf Kurse verteilen
+Exec=mittagsband-desktop
+Icon=mittagsband-desktop
+StartupWMClass=mittagsband-desktop
+Categories=Education;
+Terminal=false

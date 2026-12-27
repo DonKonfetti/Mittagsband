@@ -40,4 +40,4 @@ try{
   check('Es entsteht keine Planung und kein Protokoll',!fs.existsSync(dir)); await a.close(); a=null;
   a=await open(program,['--beispiele','5']); await a.until(`document.querySelector('#rows tr')`,'Beispieldaten'); const before=changes('claude').length; await a.click('Einstellungen'); await a.until(`document.querySelector('#dlg').innerText.includes('Mit Beispieldaten')`,'Hinweis bei Beispieldaten'); check('Mit Beispieldaten startet kein Agent',changes('claude').length===before&&await a.run(`return !document.querySelector('#agents')`));
 }catch(e){ check(e.message,false); await a?.shot(out+'/fehler.png').catch(()=>{}) }
-await a?.close().catch(()=>{}); fs.rmSync(root,{recursive:true,force:true}); console.log(bad?`${bad} Prüfung(en) fehlgeschlagen`:'Alle Prüfungen bestanden'); process.exit(bad?1:0);
+await a?.close().catch(()=>{}); /* WebKit schreibt beim Beenden womöglich noch in seinen Cache. */ fs.rmSync(root,{recursive:true,force:true,maxRetries:10,retryDelay:100}); console.log(bad?`${bad} Prüfung(en) fehlgeschlagen`:'Alle Prüfungen bestanden'); process.exit(bad?1:0);

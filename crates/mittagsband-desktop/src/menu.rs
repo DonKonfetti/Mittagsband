@@ -22,9 +22,7 @@ pub fn install() -> Result<String> {
     let data = absolute("XDG_DATA_HOME")
         .or_else(|| absolute("HOME").map(|home| home.join(".local/share")))
         .context("Das Benutzerverzeichnis ist nicht bekannt.")?;
-    // Ein AppImage läuft aus einem wechselnden Ordner; dauerhaft ist nur seine eigene Datei.
-    let program = absolute("APPIMAGE").map_or_else(env::current_exe, Ok)?;
-    let [entry, icon] = write(&data, &program)?;
+    let [entry, icon] = write(&data, &env::current_exe()?)?;
     Ok(format!(
         "Mittagsband steht jetzt im Anwendungsmenü.\n\n  {}\n  {}\n\nZum Entfernen diese beiden Dateien löschen. Nach dem Verschieben des Programms erneut aufrufen.",
         entry.display(),

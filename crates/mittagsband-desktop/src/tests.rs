@@ -74,7 +74,8 @@ fn first_start_creates_nothing_until_confirmed_and_keeps_data_afterwards() {
     assert_eq!(code(app.reload().unwrap_err()), "not_initialized");
     assert!(!own.exists());
 
-    assert!(app.create().unwrap().periods.is_empty());
+    app.create().unwrap();
+    assert!(app.reload().unwrap().periods.is_empty());
     import_own(&own);
     let student = StudentInput {
         marks: Some(vec![]),
@@ -83,7 +84,8 @@ fn first_start_creates_nothing_until_confirmed_and_keeps_data_afterwards() {
     assert_eq!(app.reload().unwrap().periods.len(), 1);
     saved(app.save_student(student, false).unwrap());
     // Erneutes Anlegen und ein neuer Programmstart ersetzen nichts.
-    assert_eq!(app.create().unwrap().students.len(), 2);
+    app.create().unwrap();
+    assert_eq!(app.reload().unwrap().students.len(), 2);
     let view = App::own(&own).start().view.unwrap();
     assert_eq!(view.students.len(), 2);
 }
@@ -342,6 +344,7 @@ fn empty() -> (tempfile::TempDir, App) {
     let directory = tempfile::tempdir().unwrap();
     let app = App::own(directory.path());
     app.create().unwrap();
+    app.reload().unwrap();
     (directory, app)
 }
 

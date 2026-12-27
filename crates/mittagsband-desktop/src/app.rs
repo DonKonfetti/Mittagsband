@@ -195,14 +195,13 @@ impl App {
         self.reload().map(Some)
     }
 
-    /// Leere Planung anlegen, nachdem der Benutzer zugestimmt hat.
-    pub fn create(&self) -> Result<view::View> {
+    /// Leere Planung anlegen, nachdem der Benutzer zugestimmt hat. Danach lädt die Oberfläche
+    /// neu; ein Fehler dabei heißt nicht, dass nichts angelegt ist.
+    pub fn create(&self) -> Result<()> {
         logging::allow();
-        {
-            let _writing = lock(&self.writing);
-            self.service.init(&Context::background())?;
-        }
-        self.reload()
+        let _writing = lock(&self.writing);
+        self.service.init(&Context::background())?;
+        Ok(())
     }
 
     fn backend(&self) -> Box<dyn Backend> {

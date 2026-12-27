@@ -1,6 +1,6 @@
 //! Private database files with cancellation and time limits.
 use super::{
-    error::{ChangeError, SETTLED, change_error, commit, is_open},
+    error::{ChangeError, SETTLED, commit, is_open},
     permissions,
 };
 use crate::context::Context;
@@ -72,9 +72,9 @@ impl Database {
     }
 }
 
-/// Replace everything in the database atomically. The caller must explicitly authorize deletion
-/// with `replace`. An error means that nothing has changed, except for the code `unclear`.
-pub fn recreate(ctx: &Context, path: &Path, schema: &str, replace: bool) -> Result<()> {
+/// Replace everything in the database atomically. The caller must explicitly authorize deletion.
+/// An error means that nothing has changed, except for the code `unclear`.
+pub fn recreate(ctx: &Context, path: &Path, schema: &str) -> Result<()> {
     let started = Instant::now();
     let database = Database::open(ctx, path)?;
     let mut db = database.lock(ctx)?;
@@ -87,9 +87,6 @@ pub fn recreate(ctx: &Context, path: &Path, schema: &str, replace: bool) -> Resu
         let rows = q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
         rows.collect::<std::result::Result<Vec<_>, _>>()?
     };
-    if !replace && !objects.is_empty() {
-        return Err(change_error("conflict", CREATED_MEANWHILE));
-    }
     for (kind, name) in objects {
         ctx.check()?;
         tx.execute_batch(&format!(
@@ -145,6 +142,5 @@ fn new_mark(before: i32) -> Result<i32> {
     }
 }
 
-const CREATED_MEANWHILE: &str = "Die Planung wurde inzwischen an anderer Stelle angelegt.";
 const NOT_CREATED: &str = "Die Planung ließ sich nicht anlegen, es wurde nichts geändert. Prüfen Sie, ob auf dem Datenträger noch Platz ist und ob Sie im Datenordner schreiben dürfen.";
 const UNCLEAR: &str = "Ob die Planung neu angelegt wurde, ist unklar. Bisherige Daten wären dann gelöscht. Bitte den Stand prüfen.";

@@ -219,13 +219,19 @@ fn plans_and_allocations_for_agents_settle_the_outcome_too() {
 #[test]
 fn a_change_that_would_be_stored_incorrectly_is_not_saved() {
     let (_dir, app, old) = setup();
-    foreign(
-        &app.db_path,
-        "CREATE TRIGGER fremd AFTER INSERT ON courses BEGIN UPDATE courses SET name=''; END",
-    );
     let review = app.prepare_change(&ctx(), &old, renamed(&old, "Neu"));
-    assert!(app.commit(&ctx(), &review.unwrap()).is_err());
-    assert_eq!(app.snapshot(&ctx()).unwrap(), old);
+    let review = review.unwrap();
+    for action in [
+        "AFTER INSERT ON courses BEGIN UPDATE courses SET name=''; END",
+        // What remains is a valid plan.
+        "BEFORE INSERT ON wishes BEGIN SELECT RAISE(IGNORE); END",
+    ] {
+        foreign(&app.db_path, &format!("CREATE TRIGGER fremd {action}"));
+        assert!(app.commit(&ctx(), &review).is_err(), "{action}");
+        assert_eq!(app.snapshot(&ctx()).unwrap(), old);
+        foreign(&app.db_path, "DROP TRIGGER fremd");
+    }
+    app.commit(&ctx(), &review).unwrap();
 }
 
 #[test]
@@ -234,4 +240,23 @@ fn creating_never_replaces_a_plan_that_has_just_appeared() {
     let refused = app.create_database(&ctx(), &app.db_path);
     assert_eq!(code(refused), "conflict");
     assert_eq!(app.snapshot(&ctx()).unwrap(), old);
+}
+
+/// Whatever a file may contain must not look like a deviation.
+#[test]
+fn unusual_values_are_stored_as_they_are() {
+    let (_dir, app, old) = setup();
+    let text = r#"{"b":1E5,"a":-0,"c":1.10,"d":null,"e":{"z":[],"y":"ä\u0001"},"f":-0.0e-7}"#;
+    let mut backup = old.clone();
+    let mut second = backup.input.students[0].clone();
+    second.id = "a".into();
+    second.attributes = crate::domain::parse_json_value(text)
+        .unwrap()
+        .as_object()
+        .unwrap()
+        .clone();
+    // Not in the order of the database.
+    backup.input.students.push(second);
+    let stored = app.restore(&ctx(), &old, &backup).unwrap();
+    assert!(stored.same_records(&backup) && stored != backup);
 }

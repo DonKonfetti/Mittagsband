@@ -4,7 +4,7 @@ use std::{
     path::Path,
 };
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, ensure};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 
@@ -296,7 +296,11 @@ impl Store {
                 persistence::save(ctx, &tx, next)?;
                 // Read before the last step: afterwards a failure would hide that it is saved.
                 let stored = persistence::load(ctx, &tx)?;
-                stored.validate(ctx)?;
+                // A trigger of another program could have changed or dropped something.
+                ensure!(
+                    stored.same_records(next),
+                    "Zurückgelesener Stand weicht von der Änderung ab"
+                );
                 ctx.check()?;
                 commit(tx)?;
                 Ok(stored)
@@ -518,14 +522,6 @@ pub fn decode_backup(ctx: &Context, input: impl Read) -> Result<Snapshot> {
 pub fn reinitialize(ctx: &Context, path: &Path) -> Result<()> {
     context_result(
         ctx,
-        connection::recreate(ctx, path, include_str!("schema.sql"), true),
-    )
-}
-
-/// Create a database where there is none; fails if another one has appeared.
-pub(crate) fn create(ctx: &Context, path: &Path) -> Result<()> {
-    context_result(
-        ctx,
-        connection::recreate(ctx, path, include_str!("schema.sql"), false),
+        connection::recreate(ctx, path, include_str!("schema.sql")),
     )
 }

@@ -220,9 +220,17 @@ impl Service {
         Store::open(ctx, &self.active_path()?)?;
         Ok(false)
     }
-    /// The caller holds the lock and has found no file at `path`.
+    /// The caller holds the lock. A file that has appeared at `path` meanwhile stays untouched.
     fn create_database(&self, ctx: &Context, path: &Path) -> Result<()> {
-        let created = crate::store::create(ctx, path);
+        std::fs::File::create_new(path).map_err(|cause| match cause.kind() {
+            std::io::ErrorKind::AlreadyExists => Error::new(
+                "conflict",
+                "Die Planung wurde inzwischen an anderer Stelle angelegt.",
+            )
+            .into(),
+            _ => anyhow::Error::new(cause),
+        })?;
+        let created = crate::store::reinitialize(ctx, path);
         // The empty file of a failed attempt would be rejected from now on.
         if created.is_err() && path.metadata().is_ok_and(|meta| meta.len() == 0) {
             let _ = std::fs::remove_file(path);

@@ -3,7 +3,43 @@
 use std::{
     fs::File,
     io::{self, Write},
+    pin::Pin,
+    task::{Context, Poll},
 };
+use tokio::io::{AsyncRead, ReadBuf};
+
+/// Eingabe, die ihr Ende sofort meldet.
+pub struct Input<R, F> {
+    inner: R,
+    ended: Option<F>,
+}
+
+impl<R, F: FnOnce()> Input<R, F> {
+    pub fn new(inner: R, ended: F) -> Self {
+        let ended = Some(ended);
+        Self { inner, ended }
+    }
+}
+
+impl<R: AsyncRead + Unpin, F: FnOnce() + Unpin> AsyncRead for Input<R, F> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let before = buffer.remaining();
+        let result = Pin::new(&mut self.inner).poll_read(context, buffer);
+        let ended = match &result {
+            Poll::Pending => false,
+            Poll::Ready(Ok(())) => before > 0 && buffer.remaining() == before,
+            Poll::Ready(Err(_)) => true,
+        };
+        if ended && let Some(ended) = self.ended.take() {
+            ended();
+        }
+        result
+    }
+}
 
 /// Liefert den ursprünglichen Ausgabekanal und leitet alles, was der Prozess selbst nach `stdout`
 /// schreibt, ab jetzt nach `stderr`.

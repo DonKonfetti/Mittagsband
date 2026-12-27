@@ -1,6 +1,6 @@
 # Ergebnisse und Beweislage
 
-Je Periode gibt es höchstens ein gespeichertes Ergebnis. `get_results` zeigt es in vier Ansichten:
+Je Periode gibt es höchstens ein gespeichertes Ergebnis. `get_results` zeigt es in fünf Ansichten:
 
 | `view` | Inhalt | Namen |
 | --- | --- | --- |
@@ -8,6 +8,7 @@ Je Periode gibt es höchstens ein gespeichertes Ergebnis. `get_results` zeigt es
 | `course_lists` | Wer besucht welches Angebot? | ja |
 | `student_lists` | Welche Kurse und Punkte hat ein Schüler? | ja |
 | `run_details` | Womit wurde gerechnet: Punkte, bewiesene Ziele, Ausgleichsgewichte | ja |
+| `replacement` | Was eine neue Verteilung ersetzen und löschen würde, siehe Thema `allocation` | nur gelöschte Schüler |
 
 Beginne mit `summary`. Nimm für einzelne Personen, Kurse oder Gruppen die Filter statt der ganzen Liste. Filter, die eine Ansicht nicht kennt, weist der Server ab.
 

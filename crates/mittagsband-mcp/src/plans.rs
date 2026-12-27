@@ -10,7 +10,7 @@ use mittagsband_core::{
 use std::{
     collections::{HashSet, VecDeque},
     sync::{
-        Arc, Mutex, MutexGuard, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError, TryLockError,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
@@ -46,7 +46,7 @@ pub enum Known {
     Saved(Applied),
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -162,12 +162,15 @@ impl Plans {
     pub fn close(&self, patience: Duration) {
         self.closed.store(true, Ordering::Relaxed);
         let end = Instant::now() + patience;
-        while self.writing.try_lock().is_err() && Instant::now() < end {
-            if self.writing.is_poisoned() {
-                return;
-            }
+        let busy = || matches!(self.writing.try_lock(), Err(TryLockError::WouldBlock));
+        while busy() && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[cfg(test)]
+    pub fn is_writing(&self) -> bool {
+        matches!(self.writing.try_lock(), Err(TryLockError::WouldBlock))
     }
 
     fn open(&self) -> MutexGuard<'_, VecDeque<Open>> {

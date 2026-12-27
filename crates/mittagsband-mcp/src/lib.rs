@@ -1,6 +1,8 @@
-//! MCP-Server über stdio: Ein lokal installierter KI-Agent liest und ändert die Planung. Hier
-//! liegen nur Protokoll, Beschreibungen, offene Pläne und Handbuch; alles andere macht der Kern.
+//! MCP-Server über stdio: Ein lokal installierter KI-Agent liest und ändert die Planung und
+//! verteilt. Hier liegen nur Protokoll, Beschreibungen, offene Pläne, laufende Verteilungen und
+//! Handbuch; alles andere macht der Kern.
 mod guide;
+mod jobs;
 mod plans;
 mod schema;
 mod server;
@@ -10,9 +12,11 @@ mod tests;
 mod tools;
 
 use anyhow::{Context as _, Result};
+use jobs::Jobs;
 use mittagsband_core::{
     application::{Exchange, Service},
     config, journal, model,
+    optimization::Highs,
 };
 use plans::Plans;
 use rmcp::ServiceExt;
@@ -38,6 +42,9 @@ Der Agent startet dieses Programm selbst und spricht mit ihm über die Standarde
 
 /// So lange darf ein abgebrochener Vorgang nach dem Ende der Verbindung noch aufräumen.
 const PATIENCE: Duration = Duration::from_secs(2);
+/// So lange darf der Solver dann noch bis zu seinem nächsten Prüfpunkt rechnen, wie beim Beenden
+/// der Oberfläche.
+const SOLVING: Duration = Duration::from_secs(3);
 /// So lange darf ein begonnenes Speichern dann noch dauern.
 const SAVING: Duration = Duration::from_secs(10);
 
@@ -139,15 +146,20 @@ fn serve(options: Options, output: File) -> Result<()> {
     let Options { directory, allowed } = options;
     let desk = Arc::new(Desk {
         exchange: Exchange::new(&directory, allowed),
-        service: Service::new(directory, None),
-        plans: Plans::new(plans::LIFETIME),
+        service: Arc::new(Service::new(directory, None)),
+        plans: Arc::new(Plans::new(plans::LIFETIME)),
+        jobs: Jobs::new(Arc::new(Highs)),
     });
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_time()
         .build()
         .context("Laufzeitumgebung starten")?;
     let result = runtime.block_on(async {
-        let channel = (tokio::io::stdin(), tokio::fs::File::from_std(output));
+        // `rmcp` wartet nach dem Ende der Eingabe noch auf offene Antworten. Bis dahin soll keine
+        // Verteilung mehr rechnen oder gar speichern.
+        let ending = desk.clone();
+        let input = stdio::Input::new(tokio::io::stdin(), move || ending.jobs.close());
+        let channel = (input, tokio::fs::File::from_std(output));
         let running = match server::Server::new(desk.clone()).serve(channel).await {
             Ok(running) => running,
             // Der Agent hat nur geprüft, ob das Programm startet.
@@ -158,7 +170,10 @@ fn serve(options: Options, output: File) -> Result<()> {
         running.waiting().await.context("Verbindung halten")?;
         Ok(())
     });
+    // Auch wenn die Verbindung anders endete als durch das Ende der Eingabe.
+    desk.jobs.close();
     desk.plans.close(SAVING);
+    desk.jobs.wait(SOLVING);
     runtime.shutdown_timeout(PATIENCE);
     result
 }

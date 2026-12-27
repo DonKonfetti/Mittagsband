@@ -1,6 +1,7 @@
 //! Desktop-Oberfläche: Mittagsband-Kern mit eingebettetem WebView.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod agents;
 mod app;
 mod backup;
 mod browser;
@@ -16,6 +17,7 @@ mod view;
 
 use app::{App, Reply, Start, StudentInput, WishOption};
 use mittagsband_core::{
+    agents::{Action, Client, Plan},
     application::{self, Error},
     config, model,
 };
@@ -421,6 +423,22 @@ fn discard_backup(state: State<'_, Shared>, id: String) {
     state.discard_backup(&id);
 }
 
+#[tauri::command]
+async fn agents(state: State<'_, Shared>) -> Answer<agents::Agents> {
+    work(state, "agents", App::agents).await
+}
+#[tauri::command]
+async fn plan_agent(state: State<'_, Shared>, client: Client, action: Action) -> Answer<Plan> {
+    work(state, "plan_agent", move |app| {
+        app.plan_agent(client, action)
+    })
+    .await
+}
+#[tauri::command]
+async fn apply_agent(state: State<'_, Shared>) -> Answer<agents::Agents> {
+    work(state, "apply_agent", App::apply_agent).await
+}
+
 /// Lizenztexte aller enthaltenen Rust-Pakete und der Standardbibliothek. Sie stecken im Programm und gehen so mit jeder Auslieferung mit.
 #[tauri::command]
 async fn licenses() -> &'static str {
@@ -597,6 +615,9 @@ fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>, app: Shared) -> taur
         choose_backup,
         restore_backup,
         discard_backup,
+        agents,
+        plan_agent,
+        apply_agent,
         report_error
     ])
 }

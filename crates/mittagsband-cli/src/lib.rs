@@ -22,6 +22,8 @@ pub const NOTICES: &str = include_str!("../../../licenses/rust-THIRD_PARTY_NOTIC
 #[derive(Default, Debug)]
 struct Flags {
     values: BTreeMap<String, String>,
+    /// Austauschordner; die einzige Option, die mehrfach stehen darf.
+    folders: Vec<String>,
     rest: Vec<String>,
     help: bool,
 }
@@ -83,7 +85,11 @@ fn parse(args: &[String], text_flags: &[&str], bool_flags: &[&str]) -> Result<Fl
         } else {
             bail!("unbekannte Option --{key}")
         };
-        flags.values.insert(key.into(), value);
+        if key == "allow-dir" {
+            flags.folders.push(value);
+        } else {
+            flags.values.insert(key.into(), value);
+        }
         i += 1;
     }
     for key in bool_flags {

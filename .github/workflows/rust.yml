@@ -89,6 +89,8 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/check-windows-imports.ps1 target/release/${{ matrix.mcp_server }}
+      - name: Pack and start the Claude Desktop extension
+        run: python3 scripts/mcpb.py target/release/${{ matrix.mcp_server }}
       - name: Independent native CLI acceptance
         run: |
           mkdir -p dist
@@ -176,7 +178,7 @@ jobs:
         run: |
           cli=../../target/release/mittagsband
           failed=
-          for test in ablauf planung; do
+          for test in ablauf planung einstellungen; do
             echo "--- $test"
             bash tests/xvfb.sh node "tests/$test.mjs" "$EXECUTABLE" "$SCREENSHOTS/$test" || failed+=" $test"
           done

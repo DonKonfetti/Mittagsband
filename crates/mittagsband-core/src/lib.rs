@@ -1,6 +1,7 @@
 //! Gemeinsame Fachlogik, Persistenz und Anwendungsfälle für CLI und Desktop.
 //! Die Bibliothek enthält keine HTTP- oder Oberflächenabhängigkeiten.
 
+pub mod agents;
 pub mod application;
 pub mod config;
 pub mod context;

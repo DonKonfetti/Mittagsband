@@ -11,6 +11,11 @@ description = "CLI der lokalen Mittagsband-Kursplanung"
 name = "mittagsband"
 path = "src/main.rs"
 
+# Die Tests spielen selbst das Programm des Agenten und brauchen dafür ein eigenes `main`.
+[[test]]
+name = "agents"
+harness = false
+
 [dependencies]
 mittagsband-core = { path = "../mittagsband-core" }
 anyhow.workspace = true

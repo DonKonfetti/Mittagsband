@@ -12,7 +12,7 @@ use mittagsband_core::{
     store,
 };
 use serde_json::Value;
-use std::{collections::BTreeSet, sync::Arc};
+use std::{collections::BTreeSet, path::Path, sync::Arc};
 
 const PERIODS: &[u8] = include_bytes!("../../../examples/two-periods.json");
 const BOTTLENECK: &[u8] = include_bytes!("../../../examples/evaluation/06-engpass.json");
@@ -329,6 +329,11 @@ fn options_select_the_directory() {
         })
     );
     let own = own.to_str().unwrap();
+    // Die Form der Erweiterung für Claude Desktop.
+    let joined = options(&[&format!("--data-dir={own}")]).unwrap().unwrap();
+    assert_eq!(joined.directory, Path::new(own));
+    let unset = options(&["--data-dir="]).unwrap().unwrap();
+    assert!(unset.directory.ends_with(".mittagsband"));
     let more = options(&["--allow-dir", own, "--allow-dir", own]).unwrap();
     let more = more.unwrap();
     assert!(more.directory.ends_with(".mittagsband"));
@@ -337,6 +342,9 @@ fn options_select_the_directory() {
     for wrong in [
         &["--data-dir"][..],
         &["--data-dir", ""],
+        &["--data-dir", "planung"],
+        // Ein Platzhalter, den Claude Desktop nicht ersetzt hat.
+        &["--data-dir=${user_config.data_dir}"],
         &["--allow-dir"],
         &["--allow-dir", "austausch"],
         &["--db", "x"],

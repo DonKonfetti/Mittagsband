@@ -30,8 +30,8 @@ case $package in
   requires=$(rpm -qp --requires "$package")
   libraries='webkit2gtk4.1 gtk3'
   scripts=$(rpm -qp --scripts "$package")
-  # For cmp, which the image lacks.
-  dnf install -y diffutils
+  # For cmp and runuser, which the image lacks.
+  dnf install -y diffutils util-linux
   version=$(rpm -qp --qf '%{VERSION}' "$package")
   installed() { rpm -q "$1" > /dev/null 2>&1; }
   # Without weak dependencies: the required ones have to suffice.
@@ -75,15 +75,23 @@ done
 
 echo '--- Window'
 # The programs have started before the test tools bring further libraries.
-bash /source/scripts/check-start.sh /usr/bin "${version/\~/-}"
+# As an ordinary user, who needs the permissions that root ignores.
+useradd --create-home tester
+as_user() { runuser -u tester -- env HOME=/home/tester "$@"; }
+as_user bash /source/scripts/check-start.sh /usr/bin "${version/\~/-}"
 # shellcheck disable=SC2086
 install_packages $tools
 for notice in LICENSE licenses/rust-THIRD_PARTY_NOTICES.txt; do
   cmp "/source/$notice" "/usr/share/licenses/mittagsband/$(basename "$notice")"
 done
-desktop-file-validate /usr/share/applications/mittagsband-desktop.desktop
+entry=/usr/share/applications/mittagsband-desktop.desktop
+desktop-file-validate "$entry"
+command=$(sed -n 's/^Exec=//p' "$entry") icon=$(sed -n 's/^Icon=//p' "$entry")
+as_user test -r "/usr/share/icons/hicolor/256x256/apps/$icon.png" || fail "The icon $icon of the menu entry is missing"
 tests=/source/crates/mittagsband-desktop/tests
-bash "$tests/xvfb.sh" bash "$tests/start.sh" mittagsband-desktop "/pictures/$(basename "$package").png"
+# The window opens with the command of the menu entry.
+as_user bash "$tests/xvfb.sh" bash "$tests/start.sh" "$command" /tmp/window/picture.png
+cp /tmp/window/picture.png "/pictures/$(basename "$package").png"
 
 echo '--- Removal'
 remove_package

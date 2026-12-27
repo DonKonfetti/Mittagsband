@@ -444,6 +444,10 @@ impl Service {
                 crate::journal::failure(store::SETTLED, started, &cause);
                 Ok(stored)
             }
+            // A failed last step is the reason, even if someone has canceled meanwhile.
+            Ok(stored) if stored == *expected && store::is_open(&cause) => {
+                Err(cause.context(Error::new("not_saved", SAVE_FAILED)))
+            }
             Ok(stored) if stored == *expected => Err(not_saved(explain(cause), SAVE_FAILED)),
             _ => {
                 let copy = backup.map_or(String::new(), |path| {

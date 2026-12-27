@@ -12,6 +12,13 @@ fn ctx() -> Context {
 fn code<T>(result: Result<T>) -> String {
     describe(&result.err().expect("Fehler erwartet")).code
 }
+/// Another program writes. The journal mode is the one of Mittagsband under Windows, where the
+/// connection that reports the failure is still open and keeps its journal.
+fn foreign(database: &Path, sql: &str) {
+    let other = Connection::open(database).unwrap();
+    let sql = format!("PRAGMA journal_mode=PERSIST; {sql}");
+    other.execute_batch(&sql).unwrap();
+}
 fn renamed(old: &Snapshot, name: &str) -> Dataset {
     let mut input = old.input.clone();
     input.courses[0].name = name.into();
@@ -61,14 +68,21 @@ fn a_change_that_was_rolled_back_is_not_saved() {
 }
 
 #[test]
-fn a_late_cancellation_does_not_hide_a_stored_change() {
+fn a_late_cancellation_does_not_hide_the_outcome() {
     for (name, change) in CHANGES {
-        let (_dir, app, old) = setup();
-        let canceled = ctx();
-        let cancel = canceled.clone();
-        fail_next_commit(true, move || cancel.cancel());
-        let saved = change(&app, &canceled, &old).unwrap_or_else(|e| panic!("{name}: {e:#}"));
-        assert_eq!(saved, app.snapshot(&ctx()).unwrap(), "{name}");
+        for stored in [true, false] {
+            let (_dir, app, old) = setup();
+            let canceled = ctx();
+            let cancel = canceled.clone();
+            fail_next_commit(stored, move || cancel.cancel());
+            let result = change(&app, &canceled, &old);
+            if stored {
+                let saved = result.unwrap_or_else(|e| panic!("{name}: {e:#}"));
+                assert_eq!(saved, app.snapshot(&ctx()).unwrap(), "{name}");
+            } else {
+                assert_eq!(code(result), "not_saved", "{name}");
+            }
+        }
     }
 }
 
@@ -80,14 +94,14 @@ fn a_foreign_change_leaves_the_outcome_open() {
             let (_dir, app, old) = setup();
             let database = app.active_path().unwrap();
             fail_next_commit(stored, move || {
-                let other = Connection::open(database).unwrap();
-                other
-                    .execute_batch("INSERT INTO school_years(start_year) VALUES (2050)")
-                    .unwrap();
+                foreign(
+                    &database,
+                    "INSERT INTO school_years(start_year) VALUES (2050)",
+                );
             });
             let result = change(&app, &ctx(), &old);
             match (name, stored) {
-                // The new schema is proof enough.
+                // The mark is proof enough.
                 ("reinitialize", true) => assert!(result.is_ok()),
                 ("reinitialize", false) => assert_eq!(code(result), "not_saved"),
                 _ => assert_eq!(code(result), "unclear", "{name} {stored}"),
@@ -109,9 +123,14 @@ fn an_unreadable_plan_leaves_the_outcome_open() {
 #[test]
 fn creating_a_plan_reports_what_happened() {
     type Create = fn(&Service) -> Result<bool>;
-    let create: [(&str, Create); 2] = [
+    let create: [(&str, Create); 3] = [
         ("init", |app| app.init(&ctx())),
         ("create_plan", |app| Ok(app.create_plan(&ctx())?.0)),
+        ("reinitialize", |app| {
+            let new = !app.has_database()?;
+            app.reinitialize(&ctx())?;
+            Ok(new)
+        }),
     ];
     for (name, create) in create {
         let dir = tempfile::tempdir().unwrap();
@@ -151,7 +170,12 @@ fn replacing_an_empty_plan_is_not_mistaken_for_done() {
     let db = Connection::open(&app.db_path).unwrap();
     db.execute_batch("CREATE TABLE fremd(x)").unwrap();
     drop(db);
-    fail_next_commit(false, || ());
+    // Not even as many changes to the schema as a new one makes are mistaken for it.
+    let database = app.db_path.clone();
+    fail_next_commit(false, move || {
+        let more = |n| format!("CREATE TABLE mehr{n}(x);");
+        foreign(&database, &(0..40).map(more).collect::<String>());
+    });
     assert_eq!(code(app.reinitialize(&ctx())), "not_saved");
     assert_eq!(extra(), 1);
     fail_next_commit(true, || ());
@@ -189,4 +213,25 @@ fn plans_and_allocations_for_agents_settle_the_outcome_too() {
             result => assert!(!stored && code(result) == "not_saved"),
         }
     }
+}
+
+/// Something in the file changes the data while they are being saved.
+#[test]
+fn a_change_that_would_be_stored_incorrectly_is_not_saved() {
+    let (_dir, app, old) = setup();
+    foreign(
+        &app.db_path,
+        "CREATE TRIGGER fremd AFTER INSERT ON courses BEGIN UPDATE courses SET name=''; END",
+    );
+    let review = app.prepare_change(&ctx(), &old, renamed(&old, "Neu"));
+    assert!(app.commit(&ctx(), &review.unwrap()).is_err());
+    assert_eq!(app.snapshot(&ctx()).unwrap(), old);
+}
+
+#[test]
+fn creating_never_replaces_a_plan_that_has_just_appeared() {
+    let (_dir, app, old) = setup();
+    let refused = app.create_database(&ctx(), &app.db_path);
+    assert_eq!(code(refused), "conflict");
+    assert_eq!(app.snapshot(&ctx()).unwrap(), old);
 }

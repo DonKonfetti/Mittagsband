@@ -33,7 +33,7 @@ pub use error::ChangeError;
 #[cfg(test)]
 pub(crate) use error::{CommitFailed, faults};
 pub(crate) use error::{SETTLED, is_open};
-use error::{change_error, commit, commit_schema, context_result, schema_cookie};
+use error::{change_error, commit, context_result};
 pub(crate) use permissions::{private_directory, private_file};
 pub use validation::RejectedWish;
 
@@ -155,16 +155,12 @@ impl Store {
                 |r| r.get(0),
             )?;
             if tables == 0 {
-                let before = schema_cookie(&tx)?;
                 tx.execute_batch(include_str!("schema.sql"))?;
-                ctx.check()?;
-                commit_schema(tx, path, before, UNCLEAR)?;
             } else {
                 check_schema(&tx)?;
-                ctx.check()?;
-                // Nothing was written, so a failure leaves nothing open.
-                tx.commit()?;
             }
+            ctx.check()?;
+            tx.commit()?;
         }
         Ok(Self { database })
     }
@@ -300,6 +296,7 @@ impl Store {
                 persistence::save(ctx, &tx, next)?;
                 // Read before the last step: afterwards a failure would hide that it is saved.
                 let stored = persistence::load(ctx, &tx)?;
+                stored.validate(ctx)?;
                 ctx.check()?;
                 commit(tx)?;
                 Ok(stored)
@@ -427,8 +424,6 @@ pub(crate) fn prepare_import(
     Ok(prepared)
 }
 
-const UNCLEAR: &str = "Ob die Planung angelegt wurde, ist unklar. Bitte noch einmal nachsehen.";
-
 fn conflict() -> anyhow::Error {
     change_error(
         "conflict",
@@ -523,6 +518,14 @@ pub fn decode_backup(ctx: &Context, input: impl Read) -> Result<Snapshot> {
 pub fn reinitialize(ctx: &Context, path: &Path) -> Result<()> {
     context_result(
         ctx,
-        connection::recreate(ctx, path, include_str!("schema.sql")),
+        connection::recreate(ctx, path, include_str!("schema.sql"), true),
+    )
+}
+
+/// Create a database where there is none; fails if another one has appeared.
+pub(crate) fn create(ctx: &Context, path: &Path) -> Result<()> {
+    context_result(
+        ctx,
+        connection::recreate(ctx, path, include_str!("schema.sql"), false),
     )
 }

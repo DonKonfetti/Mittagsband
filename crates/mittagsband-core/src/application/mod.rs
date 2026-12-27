@@ -213,17 +213,21 @@ impl Service {
             // Someone else may be about to create a plan here.
             let _lock = acquire_creation_lock(&self.db_path)?;
             if self.stored()?.is_none() {
-                let path = self.active_path()?;
-                let created = Store::open(ctx, &path).map(|_| true);
-                // The empty file of a failed attempt would be rejected from now on.
-                if created.is_err() && path.metadata().is_ok_and(|meta| meta.len() == 0) {
-                    let _ = std::fs::remove_file(&path);
-                }
-                return created;
+                self.create_database(ctx, &self.active_path()?)?;
+                return Ok(true);
             }
         }
         Store::open(ctx, &self.active_path()?)?;
         Ok(false)
+    }
+    /// The caller holds the lock and has found no file at `path`.
+    fn create_database(&self, ctx: &Context, path: &Path) -> Result<()> {
+        let created = crate::store::create(ctx, path);
+        // The empty file of a failed attempt would be rejected from now on.
+        if created.is_err() && path.metadata().is_ok_and(|meta| meta.len() == 0) {
+            let _ = std::fs::remove_file(path);
+        }
+        created
     }
     /// Delete all data. An error means that nothing was deleted, except for the code `unclear`.
     pub fn reinitialize(&self, ctx: &Context) -> Result<()> {
@@ -231,7 +235,10 @@ impl Service {
         self.base()?;
         crate::config::init(&self.directory)?;
         let _lock = acquire_creation_lock(&self.db_path)?;
-        crate::store::reinitialize(ctx, &self.active_path()?)
+        match self.stored()? {
+            Some(path) => crate::store::reinitialize(ctx, &path),
+            None => self.create_database(ctx, &self.active_path()?),
+        }
     }
     pub fn configuration(&self) -> Result<crate::config::Config> {
         crate::config::load(&self.directory)

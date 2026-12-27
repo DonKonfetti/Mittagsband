@@ -1,8 +1,6 @@
 //! Errors of the store.
 use crate::context::Context;
 use anyhow::Result;
-use rusqlite::{Connection, OpenFlags};
-use std::{path::Path, time::Duration};
 
 #[derive(Debug, Clone)]
 pub struct ChangeError {
@@ -53,48 +51,6 @@ pub(super) fn commit(tx: rusqlite::Transaction<'_>) -> Result<()> {
     })
 }
 
-/// Changes with every new schema, but not with the data.
-pub(super) fn schema_cookie(db: &Connection) -> Result<i64> {
-    Ok(db.query_row("PRAGMA schema_version", [], |r| r.get(0))?)
-}
-
-/// Like [`commit`] for a transaction that creates the schema and found the cookie `before`. The
-/// cookie tells whether a reported failure is one, even if another program has written since.
-/// `unclear` is the message if it does not.
-pub(super) fn commit_schema(
-    tx: rusqlite::Transaction<'_>,
-    path: &Path,
-    before: i64,
-    unclear: &str,
-) -> Result<()> {
-    let started = std::time::Instant::now();
-    let created = schema_cookie(&tx)?;
-    let Err(cause) = commit(tx) else {
-        return Ok(());
-    };
-    if !is_open(&cause) {
-        return Err(cause);
-    }
-    let stored = || -> Result<i64> {
-        // With write access, so that SQLite can roll back an interrupted change.
-        let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-        db.busy_timeout(Duration::from_secs(5))?;
-        schema_cookie(&db)
-    };
-    let (code, message) = match stored() {
-        Ok(cookie) if cookie == created => {
-            crate::journal::failure(SETTLED, started, &cause);
-            return Ok(());
-        }
-        Ok(cookie) if cookie == before => ("not_saved", NOT_CREATED),
-        _ => ("unclear", unclear),
-    };
-    Err(cause.context(ChangeError {
-        code: code.into(),
-        message: message.into(),
-    }))
-}
-
 /// Whether only the stored state can tell if the change was saved.
 pub(crate) fn is_open(error: &anyhow::Error) -> bool {
     error.downcast_ref::<CommitFailed>().is_some()
@@ -102,7 +58,6 @@ pub(crate) fn is_open(error: &anyhow::Error) -> bool {
 
 /// Entry in the log for a change that was saved although its last step reported an error.
 pub(crate) const SETTLED: &str = "commit_settled";
-const NOT_CREATED: &str = "Die Planung ließ sich nicht anlegen, es wurde nichts geändert. Prüfen Sie, ob auf dem Datenträger noch Platz ist und ob Sie im Datenordner schreiben dürfen.";
 
 pub(super) fn context_result<T>(ctx: &Context, result: Result<T>) -> Result<T> {
     result.map_err(|error| {
@@ -148,6 +103,7 @@ pub(crate) mod faults {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rusqlite::Connection;
 
     #[test]
     fn only_a_finished_transaction_leaves_the_outcome_open() {

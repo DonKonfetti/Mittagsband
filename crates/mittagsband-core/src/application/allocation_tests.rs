@@ -311,7 +311,7 @@ fn the_stored_state_decides_what_an_error_means() {
             |f, _| {
                 f.rename("Anders");
             },
-            ["unclear", "unclear", "unclear", "conflict", "unclear"],
+            ["conflict"; 5],
         ),
         (
             "nicht lesbar",
@@ -336,6 +336,41 @@ fn the_stored_state_decides_what_an_error_means() {
             assert_eq!(code, expected, "{state}: {:?}", cause());
         }
     }
+}
+
+/// The run alone does not tell which of two equally good results is stored.
+#[test]
+fn a_replaced_result_is_not_taken_for_the_previous_one() {
+    let f = Fixture::new();
+    f.allocate(None);
+    let name = f.stored().input.periods[0].name.clone();
+    let same = f.calculate(Some((&name, 1, 0)));
+    let mut other = same.clone();
+    let mut next = (*same.next).clone();
+    next.allocations[0].offer_id = "anderes".into();
+    other.next = Arc::new(next);
+    // Nothing is stored yet; that a new result equals the old one does not save it.
+    for calculated in [&same, &other] {
+        let result = f.app.settle_allocation(calculated, Cancelled.into());
+        assert_eq!(error(result).0, "canceled");
+    }
+    let renamed = f.rename("Anders");
+    for calculated in [&same, &other] {
+        assert_eq!(calculated.is_in(&renamed), Some(false));
+        let result = f.app.settle_allocation(calculated, Cancelled.into());
+        assert_eq!(error(result).0, "conflict");
+    }
+    // Saved and changed again afterwards.
+    let mut changed = (*other.next).clone();
+    changed.input.courses[0].name = "Anders".into();
+    assert_eq!(other.is_in(&changed), Some(true));
+    changed.allocation_runs[0].result_state = "stale".into();
+    assert_eq!(other.is_in(&changed), Some(true));
+    // Nothing is left that would tell the two apart.
+    changed.allocations.clear();
+    assert_eq!(other.is_in(&changed), None);
+    changed.input.periods.clear();
+    assert_eq!(other.is_in(&changed), None);
 }
 
 #[test]

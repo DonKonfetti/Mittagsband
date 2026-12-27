@@ -10,13 +10,19 @@ use super::{
 };
 use crate::{
     context::Context,
+    domain::AllocationRun,
     model::Period,
     optimization::Backend,
     store::{self, Snapshot},
 };
 use anyhow::Result;
 use serde::Serialize;
-use std::{fs::File, path::PathBuf, sync::Arc};
+use std::{
+    collections::{BTreeSet, HashSet},
+    fs::File,
+    path::PathBuf,
+    sync::Arc,
+};
 
 /// What is to be calculated. Two equal orders ask for the same thing.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -114,10 +120,38 @@ impl Snapshot {
         self.allocation_runs.iter().any(|r| r.period_id == period)
     }
 
+    /// How the stored result was calculated, whether it is stale by now or not.
+    fn result_run(&self, period: &str) -> Option<AllocationRun> {
+        let mut runs = self.allocation_runs.iter();
+        let mut run = runs.find(|r| r.period_id == period)?.clone();
+        run.result_state = "valid".into();
+        Some(run)
+    }
+
+    /// Student, day, offer, priority and score of each stored seat in this period.
+    fn seats(&self, period: &str) -> BTreeSet<(&str, &str, &str, Option<i64>, String)> {
+        let days = self.input.days.iter().filter(|d| d.period_id == period);
+        let days: HashSet<_> = days.map(|d| d.id.as_str()).collect();
+        let seats = self.allocations.iter();
+        let seats = seats.filter(|a| days.contains(a.day_id.as_str()));
+        seats
+            .map(|a| {
+                let (student, day) = (a.student_id.as_str(), a.day_id.as_str());
+                (
+                    student,
+                    day,
+                    a.offer_id.as_str(),
+                    a.priority,
+                    a.score.to_string(),
+                )
+            })
+            .collect()
+    }
+
     /// Number of stored seats in this period.
     pub(super) fn allocations_in(&self, period: &str) -> usize {
         let days = self.input.days.iter().filter(|d| d.period_id == period);
-        let days: std::collections::HashSet<_> = days.map(|d| d.id.as_str()).collect();
+        let days: HashSet<_> = days.map(|d| d.id.as_str()).collect();
         let seats = self.allocations.iter();
         seats.filter(|a| days.contains(a.day_id.as_str())).count()
     }
@@ -248,7 +282,7 @@ impl Service {
         }
         let ctx = Context::background().with_timeout(READ_BACK);
         match self.read_only(&ctx) {
-            Ok(stored) if calculated.is_in(&stored) => Ok(self.saved(calculated)),
+            // First, because a new result can equal the old one. Then nothing has changed either.
             Ok(stored) if stored == *calculated.expected => {
                 // Asked again after an unclear answer, which is no reason by itself.
                 Err(if describe(&cause).code == "unclear" {
@@ -257,6 +291,13 @@ impl Service {
                     not_saved(explain(cause), RESULT_NOT_SAVED)
                 })
             }
+            Ok(stored) if stored.same_records(&calculated.next) => Ok(self.saved(calculated)),
+            // Another program has changed the plan before or after saving.
+            Ok(stored) => match calculated.is_in(&stored) {
+                Some(true) => Ok(self.saved(calculated)),
+                Some(false) => Err(cause.context(Error::new("conflict", CHANGED_MEANWHILE))),
+                None => Err(cause.context(Error::new("unclear", UNCLEAR))),
+            },
             _ => Err(cause.context(Error::new("unclear", UNCLEAR))),
         }
     }
@@ -283,22 +324,29 @@ impl Service {
 }
 
 impl CalculatedAllocation {
-    fn run(&self) -> Option<&crate::domain::AllocationRun> {
+    fn run(&self) -> Option<&AllocationRun> {
         let mut runs = self.next.allocation_runs.iter();
         runs.find(|r| r.period_id == self.period_id)
     }
 
-    /// Whether this result is stored, even if the plan has changed again since. No other program
-    /// can have calculated it in the meantime.
-    fn is_in(&self, stored: &Snapshot) -> bool {
-        let same = |run: &crate::domain::AllocationRun| {
-            let mut run = run.clone();
-            // Later changes only make it stale.
-            run.result_state = "valid".into();
-            Some(&run) == self.run()
+    /// Whether a plan that has changed again since holds this result or still the previous one.
+    /// `None` if that cannot be told. No other program can have calculated in the meantime.
+    fn is_in(&self, stored: &Snapshot) -> Option<bool> {
+        let period = self.period_id.as_str();
+        stored.input.periods.iter().find(|p| p.id == period)?;
+        // Later changes make a result stale and can take students out of it, but add nothing.
+        let holds = |result: &Snapshot| {
+            result.result_run(period) == stored.result_run(period)
+                && stored.seats(period).is_subset(&result.seats(period))
         };
-        stored.same_records(&self.next)
-            || stored != &*self.expected && stored.allocation_runs.iter().any(same)
+        let (previous, new) = (&*self.expected, &*self.next);
+        match (holds(previous), holds(new)) {
+            (false, true) => Some(true),
+            (true, false) => Some(false),
+            // Whoever replaces a result with the same one has changed nothing.
+            (true, true) if previous.seats(period) == new.seats(period) => Some(false),
+            _ => None,
+        }
     }
 }
 

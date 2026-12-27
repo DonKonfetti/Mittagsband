@@ -118,7 +118,7 @@ dialog h2{padding:20px 24px 0}.dc{padding:16px 24px;overflow:auto;display:grid;g
 .err{color:var(--bad);font-size:14px;margin-top:4px}.err:empty{display:none}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 /* Das echte Kontrollkästchen liegt unsichtbar über der ganzen Taste: Tastatur und Vorlesehilfen brauchen es. */
-.chips label{position:relative;display:flex;justify-content:center;min-width:40px;border:1px solid #b8c2d3;border-radius:7px;padding:6px 10px;cursor:pointer}
+.chips label{position:relative;display:flex;justify-content:center;min-width:40px;border:1px solid #b8c2d3;border-radius:7px;padding:6px 10px;cursor:pointer;overflow-wrap:anywhere}
 .chips input[type=checkbox]{position:absolute;inset:0;width:100%;height:100%;opacity:0}
 .chips label:hover{background:var(--soft)}.chips label:has(:checked){background:var(--blue);border-color:var(--blue);color:#fff}.chips label:hover:has(:checked){background:#1f3c94}
 .chips label:has(:focus-visible){outline:3px solid #8fa8f0;outline-offset:1px;box-shadow:0 0 0 1px #fff;z-index:1}
@@ -130,6 +130,7 @@ dialog h2{padding:20px 24px 0}.dc{padding:16px 24px;overflow:auto;display:grid;g
 /* Erzwungene Farben (Windows-Kontrastmodus) ersetzen Flächen; die Auswahl braucht dort Systemfarben. */
 @media(forced-colors:active){input[type=checkbox]{appearance:auto;background:none!important}
 .chips label:has(:checked){forced-color-adjust:none;background:Highlight!important;border-color:HighlightText!important;color:HighlightText}
+.chips label:hover:not(:has(:disabled)){text-decoration:underline}
 .chips label:has(:checked:focus-visible){outline-color:CanvasText;box-shadow:0 0 0 1px Canvas}.chips label:has(:disabled:not(:checked)){color:GrayText}}
 .ck{display:flex;gap:10px;align-items:center;cursor:pointer}
 #ask{width:min(440px,calc(100vw - 32px))}#ask p{overflow-wrap:anywhere}

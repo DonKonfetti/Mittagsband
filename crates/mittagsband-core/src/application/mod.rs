@@ -11,6 +11,7 @@ use std::{
     time::Duration,
 };
 
+mod allocation;
 mod backup;
 mod calculation;
 mod drafts;
@@ -25,6 +26,7 @@ mod plans;
 pub mod reports;
 #[cfg(test)]
 mod tests;
+pub use allocation::*;
 pub use backup::{Current, read_backup};
 use calculation::analyze_snapshot;
 pub use calculation::{WishChoice, WishOptions};

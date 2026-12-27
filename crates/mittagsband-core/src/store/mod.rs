@@ -255,69 +255,7 @@ impl Store {
         results: &[PeriodResult],
         deleted_students: &[String],
     ) -> Result<()> {
-        use std::collections::{BTreeMap, BTreeSet, HashSet};
-        ctx.check()?;
-        let days: HashSet<_> = expected
-            .input
-            .days
-            .iter()
-            .filter(|d| d.period_id == run.period_id)
-            .map(|d| d.id.as_str())
-            .collect();
-        if run.result_state != "valid"
-            || days.is_empty()
-            || allocations
-                .iter()
-                .any(|a| !days.contains(a.day_id.as_str()))
-            || results.iter().any(|r| r.period_id != run.period_id)
-        {
-            return Err(change_error(
-                "invalid",
-                "Gültige vollständige Verteilung einer vorhandenen Periode erwartet",
-            ));
-        }
-        // Valid results belong to the current wishes, so these decide for both.
-        let wished = changes::students_with_wish(&expected.input, &run.period_id);
-        let old_scores: BTreeMap<_, _> = expected
-            .valid_results()
-            .filter(|r| r.period_id == run.period_id && wished.contains(r.student_id.as_str()))
-            .map(|r| Ok((r.student_id.as_str(), r.score.try_rat()?)))
-            .collect::<Result<_>>()?;
-        let new_scores: BTreeMap<_, _> = results
-            .iter()
-            .filter(|r| wished.contains(r.student_id.as_str()))
-            .map(|r| Ok((r.student_id.as_str(), r.score.try_rat()?)))
-            .collect::<Result<_>>()?;
-        let mut next = expected.clone();
-        next.input
-            .students
-            .retain(|s| !deleted_students.contains(&s.id));
-        let period_days = days.iter().map(|d| d.to_string()).collect();
-        next.input.wishes = validation::normalize_wishes(ctx, &next.input.wishes, &period_days)?;
-        next.allocations
-            .retain(|a| !days.contains(a.day_id.as_str()));
-        next.allocations.extend_from_slice(allocations);
-        next.period_results.retain(|r| r.period_id != run.period_id);
-        next.period_results.extend_from_slice(results);
-        next.allocation_runs
-            .retain(|r| r.period_id != run.period_id);
-        next.allocation_runs.push(run.clone());
-        if old_scores != new_scores {
-            changes::invalidate(
-                ctx,
-                expected,
-                &mut next,
-                &BTreeSet::from([run.period_id.clone()]),
-            )?;
-            // The new root is checked as valid; only its dependents remain stale.
-            if let Some(current) = next
-                .allocation_runs
-                .iter_mut()
-                .find(|r| r.period_id == run.period_id)
-            {
-                *current = run.clone();
-            }
-        }
+        let next = with_allocation(ctx, expected, run, allocations, results, deleted_students)?;
         self.replace(ctx, expected, &next)
     }
 
@@ -348,6 +286,81 @@ impl Store {
             })(),
         )
     }
+}
+
+/// The state after replacing the result of one period; see [`Store::save_allocation`].
+pub(crate) fn with_allocation(
+    ctx: &Context,
+    expected: &Snapshot,
+    run: &AllocationRun,
+    allocations: &[Allocation],
+    results: &[PeriodResult],
+    deleted_students: &[String],
+) -> Result<Snapshot> {
+    use std::collections::{BTreeMap, BTreeSet, HashSet};
+    ctx.check()?;
+    let days: HashSet<_> = expected
+        .input
+        .days
+        .iter()
+        .filter(|d| d.period_id == run.period_id)
+        .map(|d| d.id.as_str())
+        .collect();
+    if run.result_state != "valid"
+        || days.is_empty()
+        || allocations
+            .iter()
+            .any(|a| !days.contains(a.day_id.as_str()))
+        || results.iter().any(|r| r.period_id != run.period_id)
+    {
+        return Err(change_error(
+            "invalid",
+            "Gültige vollständige Verteilung einer vorhandenen Periode erwartet",
+        ));
+    }
+    // Valid results belong to the current wishes, so these decide for both.
+    let wished = changes::students_with_wish(&expected.input, &run.period_id);
+    let old_scores: BTreeMap<_, _> = expected
+        .valid_results()
+        .filter(|r| r.period_id == run.period_id && wished.contains(r.student_id.as_str()))
+        .map(|r| Ok((r.student_id.as_str(), r.score.try_rat()?)))
+        .collect::<Result<_>>()?;
+    let new_scores: BTreeMap<_, _> = results
+        .iter()
+        .filter(|r| wished.contains(r.student_id.as_str()))
+        .map(|r| Ok((r.student_id.as_str(), r.score.try_rat()?)))
+        .collect::<Result<_>>()?;
+    let mut next = expected.clone();
+    next.input
+        .students
+        .retain(|s| !deleted_students.contains(&s.id));
+    let period_days = days.iter().map(|d| d.to_string()).collect();
+    next.input.wishes = validation::normalize_wishes(ctx, &next.input.wishes, &period_days)?;
+    next.allocations
+        .retain(|a| !days.contains(a.day_id.as_str()));
+    next.allocations.extend_from_slice(allocations);
+    next.period_results.retain(|r| r.period_id != run.period_id);
+    next.period_results.extend_from_slice(results);
+    next.allocation_runs
+        .retain(|r| r.period_id != run.period_id);
+    next.allocation_runs.push(run.clone());
+    if old_scores != new_scores {
+        changes::invalidate(
+            ctx,
+            expected,
+            &mut next,
+            &BTreeSet::from([run.period_id.clone()]),
+        )?;
+        // The new root is checked as valid; only its dependents remain stale.
+        if let Some(current) = next
+            .allocation_runs
+            .iter_mut()
+            .find(|r| r.period_id == run.period_id)
+        {
+            *current = run.clone();
+        }
+    }
+    Ok(next)
 }
 
 /// Like [`Store::prepare`] for a state that the caller has just read.

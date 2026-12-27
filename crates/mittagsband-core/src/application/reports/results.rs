@@ -1,15 +1,15 @@
 //! Saved results in several views. Only the lists and the run details name students.
 use super::{Page, PeriodIndex, Reader, StudentName, find_home_group, missing};
 use crate::{
-    application::{Error, report_coverage, result_report},
+    application::{Error, PeriodName, report_coverage, result_report},
     context::Context,
     domain::{AllocationHistory, Score},
-    model::{Student, student_sort_key},
+    model::{Period, Student, student_sort_key},
     results::{CourseList, Report, ScoreCount, StudentList},
 };
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, HashMap};
 pub struct ResultQuery {
     /// Kennung der Periode aus get_overview.
     pub period_id: String,
-    /// summary: Kennzahlen ohne Namen. course_lists: wer welchen Kurs besucht. student_lists: Kurse und Punkte je Schüler. run_details: Nachweis der Berechnung samt Ausgleichsgewicht je Schüler.
+    /// summary: Kennzahlen ohne Namen. course_lists: wer welchen Kurs besucht. student_lists: Kurse und Punkte je Schüler. run_details: Nachweis der Berechnung samt Ausgleichsgewicht je Schüler. replacement: was replace_allocation ersetzt und löscht.
     pub view: ResultView,
     /// Nur dieser Wochentag, für course_lists und student_lists: 1 = Montag bis 7 = Sonntag.
     #[cfg_attr(feature = "schema", schemars(range(min = 1, max = 7)))]
@@ -50,6 +50,7 @@ pub enum ResultView {
     CourseLists,
     StudentLists,
     RunDetails,
+    Replacement,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -77,6 +78,7 @@ pub enum ResultContent {
     CourseLists(Page<CourseMembers>),
     StudentLists(Page<StudentResult>),
     RunDetails(Box<RunDetails>),
+    Replacement(ReplacementPreview),
 }
 
 /// Incomplete results have no meaningful figures; only the offers remain.
@@ -183,6 +185,19 @@ pub struct RunDetails {
     pub history: Page<HistoryEntry>,
 }
 
+/// What a new allocation would replace.
+#[derive(Clone, Debug, Serialize)]
+pub struct ReplacementPreview {
+    pub allocations: usize,
+    /// Students that only this result still refers to; they are deleted with it.
+    pub deleted_students: usize,
+    /// Valid results of later periods; they can become stale.
+    pub later_results: Vec<PeriodName>,
+    /// The deleted students.
+    #[serde(flatten)]
+    pub students: Page<StudentName>,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct HistoryEntry {
     #[serde(flatten)]
@@ -230,6 +245,7 @@ impl Reader {
             ResultView::RunDetails => {
                 ResultContent::RunDetails(Box::new(self.run_details(&index, &report, query)?))
             }
+            ResultView::Replacement => ResultContent::Replacement(self.replacement(period, query)?),
         };
         Ok(Results {
             revision: self.revision.clone(),
@@ -412,6 +428,24 @@ impl Reader {
             stage_statuses: report.stage_statuses.clone(),
             weighted_fairness: report.value.weighted_fairness.clone(),
             history,
+        })
+    }
+}
+
+impl Reader {
+    fn replacement(&self, period: &Period, query: &ResultQuery) -> Result<ReplacementPreview> {
+        let students = &self.input().students;
+        let deleted = self.snapshot.students_only_in_run(&period.id);
+        let deleted: HashSet<_> = deleted.iter().map(String::as_str).collect();
+        let deleted = students.iter().filter(|s| deleted.contains(s.id.as_str()));
+        let mut deleted: Vec<_> = deleted.collect();
+        deleted.sort_by_key(|s| student_sort_key(s));
+        let cursor = query.cursor.as_deref();
+        Ok(ReplacementPreview {
+            allocations: self.snapshot.allocations_in(&period.id),
+            deleted_students: deleted.len(),
+            later_results: self.snapshot.later_results(period),
+            students: self.page(deleted, query, cursor, query.limit, StudentName::new)?,
         })
     }
 }

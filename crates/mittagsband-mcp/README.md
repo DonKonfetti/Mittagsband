@@ -8,7 +8,7 @@ Der Server läuft lokal und öffnet keine Netzverbindung. **Seine Antworten gehe
 
 ## Einrichten
 
-Der Agent startet den Server selbst; es gibt keinen Dienst und keinen Port. Eine Einrichtungshilfe folgt mit M5.
+Der Agent startet den Server selbst; es gibt keinen Dienst und keinen Port. Die [Anleitung](../../docs/MCP-Einrichtung.md) beschreibt die Einrichtung mit Oberfläche und CLI, die Erweiterung für Claude Desktop und einen Musterablauf. Von Hand geht es auch:
 
 ```sh
 cargo build --release --locked -p mittagsband-mcp
@@ -19,7 +19,7 @@ codex mcp add mittagsband -- /pfad/mittagsband-mcp --data-dir /pfad/planung
 
 | Option | Bedeutung |
 | --- | --- |
-| `--data-dir ORDNER` | Ordner mit der Planung. Ohne die Option gilt wie bei CLI und Oberfläche `.mittagsband` im Benutzerverzeichnis. |
+| `--data-dir ORDNER` | Ordner mit der Planung, als vollständiger Pfad: Der Agent bestimmt, in welchem Ordner der Server startet. Ohne die Option gilt wie bei CLI und Oberfläche `.mittagsband` im Benutzerverzeichnis. Auch `--data-dir=ORDNER`; ein leerer Wert bedeutet den üblichen Ordner, für die Erweiterung von Claude Desktop. |
 | `--allow-dir ORDNER` | Weiterer Ordner, in dem der Agent Dateien lesen und anlegen darf, als vollständiger Pfad. Mehrfach möglich. |
 
 Gibt es keine Planung, meldet der Server das. Er legt erst eine an, wenn der Agent `initialize_planning` aufruft oder eine Sicherung einspielt.
@@ -111,6 +111,20 @@ cargo test --locked -p mittagsband-mcp
 - `src/jobs_tests.rs` prüft jeden Zeitpunkt einer Verteilung mit jedem Ereignis, das dann eintreten kann, darunter Abbruch und Verbindungsende, während HiGHS rechnet.
 - `tests/protocol.rs` spricht mit dem fertigen Programm in den MCP-Fassungen `2025-11-25` und `2026-07-28`: gültige Nachrichten, Abbruch, Verbindungsende, Datenschutz, keine Dateien ohne Planung, zwei Schuljahre vom leeren Bestand bis zu fertigen Wünschen, kein Datenverlust ohne eigenes Werkzeug und Sicherung, Verteilen und Ersetzen mit HiGHS, Abbruch und Ende des Programms während der Berechnung.
 - `tests/stdout.rs` startet einen Server, der ununterbrochen fremde Zeilen ausgibt.
+
+### Einrichtung
+
+Erkennen, Eintragen, Stand und Entfernen stehen im Kern in `agents.rs`; CLI und Oberfläche zeigen nur an. Mittagsband ruft das Programm des Herstellers auf und liest den Eintrag danach zurück, bei Claude Code unmittelbar aus `.claude.json`. Die Tests ersetzen `claude` und `codex` durch Platzhalter. Mit den echten Programmen nur so versuchen, sonst ändert der Versuch die eigenen Einstellungen:
+
+```sh
+CLAUDE_CONFIG_DIR=/pfad/leer CODEX_HOME=/pfad/leer mittagsband --data-dir /pfad/planung mcp install --client codex
+```
+
+### Erweiterung für Claude Desktop
+
+`python3 scripts/mcpb.py target/release/mittagsband-mcp` packt den gebauten Server mit den Lizenzhinweisen nach `dist/`, entpackt die Datei wieder und startet den Server daraus so, wie Claude Desktop es tut. Die Pipeline macht das auf allen drei Plattformen, lädt die Datei aber nicht hoch.
+
+### Echte Agenten
 
 Zur Erprobung mit echten Agenten die eigenen Einstellungen nicht anfassen und erfundene Daten verwenden. Die Datei `mcp.json` enthält `{"mcpServers": {"mittagsband": {"command": "…", "args": ["--data-dir", "…"]}}}`:
 

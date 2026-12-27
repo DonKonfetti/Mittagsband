@@ -182,6 +182,17 @@ function yearsDlg(){ const list=Object.keys(S.years).map(Number).sort((a,b)=>b-a
 function backupDlg(){ dialog({title:'Daten sichern',body:`<ul class="years"><li><span class="grow"><b>Sicherung speichern</b><small>Sichert die gesamte Planung in eine Datei, am besten auf einem USB-Stick oder Netzlaufwerk. Sie enthält Schülerdaten und ist nicht verschlüsselt.</small></span><button type="button" class="main" data-act="savebackup" autofocus>Speichern …</button></li>
   <li><span class="grow"><b>Sicherung einspielen</b><small>Holt den Stand einer früheren Sicherung zurück. Vorher sehen Sie, was sie enthält.</small></span><button type="button" data-act="restore">Auswählen …</button></li></ul>`,
   init:()=>$('#dlg').addEventListener('close',()=>($('[data-act=backup]')||$('#main button'))?.focus(),{once:true}) }) }
+/* ---------- Einstellungen ---------- */
+/* Bisher nur die KI-Agenten; weitere Bereiche bekommen eine eigene <section>. */
+function settingsDlg(){ dialog({title:'Einstellungen',wide:true,body:`<section class="set" aria-labelledby="set-ag"><h3 id="set-ag">KI-Agenten</h3>${START.examples?'<p class="mut">Mit Beispieldaten lassen sich keine KI-Agenten einrichten.</p>':`
+  <p class="mut">Ein KI-Programm auf diesem Rechner kann die Planung für Sie auswerten, ändern und verteilen. Dazu muss Mittagsband dort eingetragen sein.</p><div class="note warn" id="privacy" hidden></div>
+  <ul class="years" id="agents"><li class="mut" role="status">Installierte Programme werden gesucht …</li></ul>`}</section>`,
+  init:()=>{ $('#dlg').addEventListener('close',()=>$('[data-act=settings]')?.focus(),{once:true}); if(!START.examples)core('agents').then(agentList).catch(agentFailed) } }) }
+function agentList({clients,privacy}){ const list=$('#agents'); if(!list)return; $('#privacy').textContent=privacy; $('#privacy').hidden=false;
+  const button=(c,action,text,look='')=>`<button type="button"${look} data-act="agent" data-v="${c.client}" data-do="${action}" aria-label="${text}: ${esc(c.name)}">${text}</button>`;
+  const buttons=c=>({not_found:button(c,'install','Eintrag anzeigen'),not_installed:button(c,'install','Einrichten …'),installed:button(c,'uninstall','Entfernen …',' class="del"'),differs:button(c,'install','Neu einrichten …')+button(c,'uninstall','Entfernen …',' class="del"')}[c.state]||'');
+  list.innerHTML=clients.map(c=>`<li><span class="grow"><b>${esc(c.name)}</b><small>${esc(c.text)}</small></span>${buttons(c)}</li>`).join('')+'<li><span class="grow"><b>Claude Desktop</b><small>Hat eine eigene Erweiterung: die Datei mit der Endung „.mcpb“ von der Projektseite in Claude Desktop öffnen.</small></span></li>' }
+async function agentFailed(e){ trouble(e); const list=$('#agents'); if(list)list.innerHTML=''; await box('Das hat nicht geklappt',e?.message||String(e),'') }
 /* ---------- Über Mittagsband ---------- */
 /* `back`: Rückkehr aus den Lizenzhinweisen, der Fokus steht dann wieder auf deren Schalter. */
 function aboutDlg(info,back){ dialog({title:'Über Mittagsband',body:`<div class="about">${LOGO}<span><b>Mittagsband</b><small>Version ${esc(info.version)}</small></span></div>
@@ -242,7 +253,7 @@ function start(){ const page=(title,text,button='')=>`<div class="empty"><h2>${t
   $('#main button').focus() }
 /* Schuljahre ohne Periode bleiben sichtbar, damit sich ihre Schülerdaten löschen lassen. */
 function nav(){ const years=S?Object.keys(S.years).map(Number).sort((a,b)=>b-a):[];
-  $('#nav').innerHTML=`<div class="brand">${LOGO}Mittagsband</div>`+(S&&S.periods.length?'<button class="new" data-act="newp">+ Neue Periode</button>':'')+years.map(y=>{ const l=newest().filter(p=>p.year===y); return`<h3>Schuljahr ${yl(y)}</h3>`+(l.map(q=>`<button data-act="open" data-v="${esc(q.id)}"${q.id===U.pid?' aria-current="page"':''}>${esc(q.name)}<small>${q.result?(q.result.stale?'Verteilung veraltet':'Verteilt'):'In Vorbereitung'}</small></button>`).join('')||'<p>Keine Periode</p>') }).join('')+`<div class="low">${S&&!START.examples?'<button data-act="backup">Daten sichern</button>':''}${years.length?'<button data-act="years">Schuljahre verwalten</button>':''}<button data-act="about">Über Mittagsband</button></div>` }
+  $('#nav').innerHTML=`<div class="brand">${LOGO}Mittagsband</div>`+(S&&S.periods.length?'<button class="new" data-act="newp">+ Neue Periode</button>':'')+years.map(y=>{ const l=newest().filter(p=>p.year===y); return`<h3>Schuljahr ${yl(y)}</h3>`+(l.map(q=>`<button data-act="open" data-v="${esc(q.id)}"${q.id===U.pid?' aria-current="page"':''}>${esc(q.name)}<small>${q.result?(q.result.stale?'Verteilung veraltet':'Verteilt'):'In Vorbereitung'}</small></button>`).join('')||'<p>Keine Periode</p>') }).join('')+`<div class="low">${S&&!START.examples?'<button data-act="backup">Daten sichern</button>':''}${years.length?'<button data-act="years">Schuljahre verwalten</button>':''}<button data-act="settings">Einstellungen</button><button data-act="about">Über Mittagsband</button></div>` }
 function render(){ if(S&&!P())Object.assign(U,{pid:newest()[0]?.id??'',ws:'',step:1,fail:null}); if(!S||!P())return start();
   const p=P(), st=state(p); nav();
   const old=$('#body'), top=old?.dataset.k===U.pid+U.step?old.scrollTop:0, wtop=$('.wl ul')?.scrollTop;
@@ -361,6 +372,12 @@ const A={
   newp(){ if(!busy())periodDlg() }, editp(){ if(!busy())periodDlg(P()) }, newc(){courseDlg()}, course(b){courseDlg(b.dataset.v)}, offer(b){offerDlg(b.dataset.v,+b.dataset.d,b.dataset.o)},
   years(){ if(!busy())yearsDlg() }, backup(){ if(!busy())backupDlg() },
   async about(){ if(busy())return; try{ const info=await core('about'); if(U.busy||$('dialog[open]'))return; aboutDlg(info); $('#dlg').addEventListener('close',()=>$('[data-act=about]')?.focus(),{once:true}) }catch(e){ await failed(e) } },
+  settings(){ if(!busy())settingsDlg() },
+  /* Erst zeigen, was ausgeführt wird, dann fragen. In der Warteschlange, damit das Fenster beim Schließen darauf wartet. */
+  async agent(b){ if(opening)return; opening=true; const client=b.dataset.v, install=b.dataset.do==='install', closed=()=>!b.isConnected||!$('#dlg').open; let asked=false; try{ const p=await core('plan_agent',{client,action:b.dataset.do}); if(closed())return; asked=true; const privacy=install?`<div class="note warn">${esc($('#privacy').textContent)}</div>`:'';
+      if(p.manual)return await box(`${p.name}: Eintrag von Hand`,{html:`${privacy}<p>Mittagsband findet das Programm nicht. Ist es trotzdem installiert, können Sie diesen Eintrag markieren, kopieren und selbst einfügen in:</p><p class="path">${esc(p.manual.file)}</p><pre class="path">${esc(p.manual.text)}</pre>`},'');
+      if(p.commands.length&&!await box(install?`${p.name} einrichten?`:`Aus ${p.name} entfernen?`,{html:`${privacy}${p.notes.map(n=>`<p>${esc(n)}</p>`).join('')}<p>Mittagsband führt aus:</p><pre class="path">${esc(p.commands.join('\n'))}</pre>`},install?'Einrichten':'Entfernen',install?'main':'bad'))return;
+      agentList(await serial(()=>core('apply_agent'))); toast(`${install?'Eingerichtet':'Entfernt'}. Starten Sie ${p.name} neu.`) }catch(e){ if(!asked&&closed())return trouble(e); await agentFailed(e); await core('agents').then(agentList).catch(trouble) }finally{ opening=false; if($('#dlg').open)(b.isConnected?b:$(`[data-act=agent][data-v="${client}"]`))?.focus() } },
   async project(){ if(opening)return; opening=true; try{ await core('open_project_page') }catch(e){ await failed(e) }finally{ opening=false } },
   async savebackup(){ const file=await choose('save_backup',{stamp:stamp().slice(0,10)}); if(!file)return; $('#dlg').close(); await box('Die Sicherung ist gespeichert',{html:`<p>Mittagsband hat die Datei geprüft. Sie liegt hier:</p><p class="path">${esc(file)}</p>`},''); $('[data-act=backup]')?.focus() },
   async restore(){ if(busy())return; const p=await choose('choose_backup'); if(!p)return;

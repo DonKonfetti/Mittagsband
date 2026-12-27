@@ -35,7 +35,8 @@ const HELP: &str = "Mittagsband – MCP-Server für KI-Agenten
 
 Der Agent startet dieses Programm selbst und spricht mit ihm über die Standardein- und -ausgabe.
 
-  --data-dir ORDNER  Ordner mit der Planung (Vorgabe: .mittagsband im Benutzerverzeichnis)
+  --data-dir ORDNER  Ordner mit der Planung als vollständiger Pfad
+                     (Vorgabe: .mittagsband im Benutzerverzeichnis)
   --allow-dir ORDNER weiterer Ordner, in dem der Agent Dateien lesen und anlegen darf;
                      mehrfach möglich (immer erlaubt: austausch im Ordner mit der Planung)
   --help             diese Hilfe anzeigen
@@ -100,6 +101,10 @@ fn options(mut args: impl Iterator<Item = OsString>) -> Result<Option<Options>> 
     while let Some(arg) = args.next() {
         match arg.to_str() {
             Some("help" | "--help" | "-h") => return Ok(None),
+            // So schreibt es die Erweiterung für Claude Desktop, leer ohne eigene Auswahl.
+            Some(arg) if arg.starts_with("--data-dir=") => {
+                data_dir = arg["--data-dir=".len()..].into();
+            }
             Some("--data-dir") => {
                 let value = args.next().filter(|v| !v.is_empty());
                 data_dir = value
@@ -110,7 +115,6 @@ fn options(mut args: impl Iterator<Item = OsString>) -> Result<Option<Options>> 
             Some("--allow-dir") => {
                 let value = args.next().filter(|v| !v.is_empty());
                 let value = PathBuf::from(value.context("Wert für --allow-dir fehlt.")?);
-                // Der Agent bestimmt, in welchem Ordner das Programm startet.
                 anyhow::ensure!(
                     value.is_absolute(),
                     "Für --allow-dir ist ein vollständiger Pfad nötig."
@@ -120,6 +124,11 @@ fn options(mut args: impl Iterator<Item = OsString>) -> Result<Option<Options>> 
             _ => anyhow::bail!("Unbekannte Option. Siehe --help."),
         }
     }
+    // Der Agent bestimmt, in welchem Ordner das Programm startet.
+    anyhow::ensure!(
+        data_dir.is_empty() || Path::new(&data_dir).is_absolute(),
+        "Für --data-dir ist ein vollständiger Pfad nötig."
+    );
     Ok(Some(Options {
         directory: config::directory(&data_dir)?,
         allowed,

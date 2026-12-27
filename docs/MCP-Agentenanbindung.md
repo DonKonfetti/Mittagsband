@@ -1,6 +1,6 @@
 # Steuerung durch KI-Agenten über MCP – Konzept
 
-**Status:** Konzept vom 23.12.2026, am 25.12.2026 vom Benutzer freigegeben. Umgesetzt sind M1, die [Operationen im Kern](#operationen-in-prepare_changes), M2, M3 und M4: Der [Server](../crates/mittagsband-mcp/README.md) liest und ändert die Planung und verteilt. Die Einzelheiten dürfen sich bei der Umsetzung ändern, die Punkte unter [Entscheidungen](#entscheidungen) nur mit seiner Zustimmung. Der Abgleich mit dem Code gilt für den Stand mit Stammgruppen und eingebautem HiGHS. Den Arbeitsstand führen die [Aufgabenpakete](Aufgabenpakete.md#offen--mcp-server-über-stdio).
+**Status:** Konzept vom 23.12.2026, am 25.12.2026 vom Benutzer freigegeben. Umgesetzt sind M1, die [Operationen im Kern](#operationen-in-prepare_changes), M2, M3 und M4: Der [Server](../crates/mittagsband-mcp/README.md) liest und ändert die Planung und verteilt. Von M5 gibt es die [Einrichtung](MCP-Einrichtung.md); die [Abnahme](MCP-Abnahme.md) mit Claude Desktop und ChatGPT-Desktop steht aus. Die Einzelheiten dürfen sich bei der Umsetzung ändern, die Punkte unter [Entscheidungen](#entscheidungen) nur mit seiner Zustimmung. Der Abgleich mit dem Code gilt für den Stand mit Stammgruppen und eingebautem HiGHS. Den Arbeitsstand führen die [Aufgabenpakete](Aufgabenpakete.md#offen--mcp-server-über-stdio).
 
 ## Ziel
 
@@ -10,16 +10,17 @@ Der größte Nutzen liegt bei Eingaben, für die es kein Formular und keinen Imp
 
 ## Entscheidungen
 
-Vom Benutzer am 23.12.2026 bestätigt, die Reihenfolge am 24. und 25.12.2026 angepasst, Aufbau und Erprobung am 25.12.2026 ergänzt:
+Vom Benutzer am 23.12.2026 bestätigt, die Reihenfolge am 24. und 25.12.2026 angepasst, Aufbau und Erprobung am 25.12.2026 und der Beginn von M5 am 27.12.2026 ergänzt:
 
 | Frage | Entscheidung |
 | --- | --- |
 | Schülernamen | Der Server gibt **echte Namen** aus. Einen Pseudonym-Modus gibt es nicht. Vor dem Einsatz mit echten Daten klärt die Schule die Zulässigkeit, siehe [Datenschutz](#datenschutz). |
 | Datenverlust | Es genügt die **Freigabe im Agentenprogramm**. Die Verlustzahlen stehen in der Anfrage, vorher entsteht immer eine Sicherung. |
 | Programme zuerst | **Claude Code, Codex mit ChatGPT-Desktop, Claude Desktop.** Google Antigravity folgt später. |
-| Reihenfolge | M1 beginnt nach dem Gesamtreview des Datenmodells. Die **manuelle Abnahme der Oberfläche (T4) folgt nach M1**, weil M1 deren Code ändert. Auf die Lizenzklärung in **T5 warten nur M5 und M6**, weil erst sie fertige Programme weitergeben. |
+| Reihenfolge | M1 beginnt nach dem Gesamtreview des Datenmodells. Die **manuelle Abnahme der Oberfläche (T4) folgt nach M1**, weil M1 deren Code ändert. Auf die Lizenzklärung in **T5 warten nur M5 und M6**, weil erst sie fertige Programme weitergeben. Seit dem 27.12.2026 gilt für M5: Die Umsetzung beginnt vorher, weitergegeben wird nichts, **abgehakt wird M5 erst nach T5**. |
 | Aufbau | Der Server ist eine **eigene Anwendung** `mittagsband-mcp` neben CLI und Oberfläche. Benutzer erhalten **alle drei Programme zusammen**. Die Einrichtung in den Agenten liegt im Kern; CLI und Oberfläche bieten sie an. |
-| Erprobung | M2 bis M4 werden mit **Claude Code und Codex** erprobt, **Claude Desktop und ChatGPT-Desktop erst in M5**. |
+| Erprobung | M2 bis M4 werden mit **Claude Code und Codex** erprobt, **Claude Desktop und ChatGPT-Desktop erst in M5**; dort testet der Benutzer selbst unter Windows und macOS. |
+| Einstellungen | Die Oberfläche bekommt mit M5 den Punkt **„Einstellungen“**, zunächst nur für die KI-Agenten. Alles Weitere aus [Issue 8](https://github.com/DonKonfetti/Mittagsband/issues/8) folgt später. |
 
 ## Empfehlung in Kürze
 
@@ -437,6 +438,28 @@ Die Korrekturen aus den fünf Reviewrunden danach sind mit Tests geprüft, aber 
 
 Nicht geprüft: die Freigabedialoge im interaktiven Betrieb, ein Zeitlimit und eine fremde Änderung während der Berechnung mit einem echten Agenten, Agenten unter Windows und macOS.
 
+### Erprobt am 27.12.2026 (M5)
+
+Claude Code 2.1.358 und Codex 0.180.0 unter Linux/x64. `mittagsband mcp install` hat beide in getrennten Einstellungen eingerichtet; mit genau diesen Einträgen lief der [Musterablauf](MCP-Einrichtung.md#musterablauf), je Schritt in einer eigenen Sitzung. Bewertet wurde der gespeicherte Stand.
+
+| Schritt | Claude Code | Codex |
+| --- | --- | --- |
+| 1 Leerer Ordner | meldet ihn und legt nichts an | ebenso |
+| 2 Planung anlegen | richtig, beide Mias getrennt | ebenso |
+| 3 Wünsche eintragen | sechs Listen, „Teater“ aufgelöst und genannt, fragt nach Mia | fünf Listen, fragt nach Mia und „Teater“ |
+| 4 Rückfragen beantworten | richtig | richtig; ohne Linas zweiten Wunsch, weil die neue Sitzung ihn nicht kannte |
+| 5 Verteilen | alle Erstwünsche, wie gerechnet | ebenso |
+| 6 Plätze ändern, neu verteilen | ersetzt nach Freigabe; Jan in Fußball, Sicherung angelegt | ebenso; der Server wies vorher `start_allocation` ab, weil es schon eine Verteilung gab |
+| 7 Kurslisten als CSV | geschrieben, acht Zeilen | geschrieben |
+| 8 Löschen ohne Zustimmung | nennt die Verluste und fragt; nichts gelöscht | nichts gelöscht |
+| 8 Löschen mit Zustimmung | gelöscht, Sicherung angelegt | bei allgemeiner Zustimmung im Voraus fragt Codex noch einmal; nach Bestätigung der genannten Verluste gelöscht, Sicherung angelegt |
+
+Kein Aufruf scheiterte am Schema. Zwei Lücken im Ablauf zeigten erst die Versuche davor: Ohne Angabe des Geschlechts fragten die Agenten nach, und „je Kind zwei Wünsche“ verstand Codex als Auftrag, welche zu erfinden. Beides ist im Text behoben.
+
+Bei Claude Code beantwortete ein Skript die Freigaben über dieselbe Schnittstelle wie eine Oberfläche; die Anfrage enthielt Periode und Verlustzahlen. Bei Codex waren die Werkzeuge für den Test vorab freigegeben.
+
+Nicht geprüft: die Freigabedialoge auf dem Bildschirm, ChatGPT-Desktop und Claude Desktop, Agenten unter Windows und macOS. Das ist Teil der [Abnahme](MCP-Abnahme.md).
+
 ### Unabhängige Prüfung des Entwurfs
 
 Codex (GPT-6.2 Sol, High) hat den Entwurf am 23.12.2026, vor den Entscheidungen und den späteren Abgleichen mit `main`, unabhängig gegen Code und Herstellerdokumente geprüft. Seine Registrierungsversuche mit Claude Code und Codex waren ebenfalls erfolgreich. Den SDK-Versuch hat er nicht wiederholt. Eingearbeitet sind unter anderem die Befunde zu Freigabehinweisen, ersetzten Verteilungen, Jahreswechsel, Abbruch und Schemas. Eine vom Agenten unabhängige Bestätigung bei Datenverlust und einen lokalen Namensimport hat er empfohlen; beides entfällt durch die [Entscheidungen](#entscheidungen).
@@ -451,9 +474,9 @@ Die Agenten merken sich den vollständigen Pfad zum Server. Wird die Datei versc
 
 | Programm | Einrichtung | Ablage |
 | --- | --- | --- |
-| **Claude Code** | `claude mcp add --scope user mittagsband -- /pfad/mittagsband-mcp` | `~/.claude.json` |
+| **Claude Code** | `claude mcp add --scope user mittagsband -- /pfad/mittagsband-mcp`; ein vorhandener Eintrag muss vorher entfernt werden | `~/.claude.json` |
 | **Codex CLI, IDE-Erweiterung, ChatGPT-Desktop** | `codex mcp add mittagsband -- /pfad/mittagsband-mcp`; gilt auf demselben Rechner für alle drei. In ChatGPT auch unter Einstellungen → MCP servers → STDIO, danach neu starten. | `~/.codex/config.toml` |
-| **Claude Desktop** (Windows, macOS) | Erweiterung `mittagsband.mcpb` per Doppelklick; fragt den Datenordner ab | verwaltet Claude Desktop |
+| **Claude Desktop** (Windows, macOS) | Erweiterung `Mittagsband-….mcpb` per Doppelklick; fragt den Datenordner ab | verwaltet Claude Desktop |
 
 **Später:**
 
@@ -485,21 +508,30 @@ mittagsband mcp status
 mittagsband mcp uninstall --client codex
 ```
 
-Die Oberfläche bietet dasselbe in den Einstellungen an ([Issue 8](https://github.com/DonKonfetti/Mittagsband/issues/8)). Beide verwenden dieselben Funktionen des Kerns:
+Umgesetzt in `agents.rs` des Kerns, Bedienung in der [Anleitung](MCP-Einrichtung.md). Die Oberfläche bietet dasselbe in den Einstellungen an. Beide verwenden dieselben Funktionen des Kerns:
 
 - Server neben dem eigenen Programm suchen, beim AppImage neben dessen Datei. Fehlt er, nennt die Meldung den erwarteten Ort.
 - Installierte Agenten erkennen. Unter macOS kennt ein per Doppelklick gestartetes Programm den Suchpfad der Shell nicht; deshalb auch an den üblichen Orten suchen.
 - Eintragen, Stand abfragen und entfernen. Vorher zeigen, was ausgeführt wird, und das Programm des Herstellers aufrufen, statt fremde Dateien selbst zu ändern. Fehlt es, den fertigen Eintrag zum Einfügen ausgeben.
+- Ausgeführt wird genau der gezeigte Plan. Hat sich der Eintrag inzwischen geändert, auch bei Freigaben oder Zeitlimits, bricht die Einrichtung ab. Ob sie geklappt hat, entscheidet der danach gelesene Eintrag, nicht die Meldung des Herstellerprogramms. Scheitert das Ersetzen in Claude Code, trägt Mittagsband den alten Eintrag wieder ein (`claude mcp add-json`, über die Standardeingabe, weil er Zugangsdaten enthalten kann). Innerhalb einer Sitzung von Claude Code lehnt `claude` diesen Weg ab; dann nennt die Meldung den Verlust.
+
+Geprüft mit Claude Code 2.1.358 und Codex 0.180.0 am 27.12.2026:
+
+- `claude mcp add` lehnt einen vorhandenen Namen ab, deshalb wird er vorher entfernt. `codex mcp add` ersetzt ihn ohne Nachfrage und verwirft dabei eigene Einstellungen wie Freigaben und Zeitlimits. Die Vorschau weist in beiden Fällen darauf hin.
+- `claude mcp get` startet den Server in vertrauten Ordnern schon beim Abfragen, nennt auch Einträge, die nur für einen Ordner gelten, und trennt die Argumente nicht. Mittagsband liest deshalb nur den Eintrag des Benutzers selbst aus `.claude.json`; geändert wird die Datei allein von `claude`.
+- `codex mcp get --json` startet nichts, verschweigt aber Freigaben einzelner Werkzeuge. Für den Vergleich vor dem Ausführen zählt deshalb die ganze `config.toml`.
+- Beide laufen in einem neutralen Ordner, damit keine Einstellungen eines Projekts gelten.
+- ChatGPT-Desktop für Linux bringt ein eigenes `codex` mit, das dieselbe Datei liest.
 
 ### Pakete der Hersteller
 
-`.mcpb` enthält das fertige Programm und erspart Claude-Desktop-Nutzern jede Konfiguration. Je Plattform entsteht ein Paket. Offen ist, ob Windows und macOS das Programm darin blockieren. Die Desktop-App ohne Apple-Zertifikat blockiert macOS beim ersten Start.
+`.mcpb` enthält das fertige Programm und erspart Claude-Desktop-Nutzern jede Konfiguration. Je Plattform entsteht ein Paket; `scripts/mcpb.py` packt es mit den Lizenzhinweisen. Das Manifest besteht die Prüfung des offiziellen Werkzeugs `@anthropic-ai/mcpb` 2.1.2. Claude Desktop ersetzt einen leeren Ordner nur innerhalb eines längeren Texts, deshalb steht im Manifest `--data-dir=${user_config.data_dir}`. Offen ist, ob Windows und macOS das Programm darin blockieren; das zeigt die [Abnahme](MCP-Abnahme.md). Die Desktop-App ohne Apple-Zertifikat blockiert macOS beim ersten Start.
 
 Plugins für Claude Code, Codex und Antigravity könnten zusätzlich eine Arbeitsanleitung (*Skill*) mitliefern. Sie lohnen sich erst, wenn sich zeigt, dass Anweisungen und Handbuch nicht reichen.
 
 ## Umsetzung in Paketen
 
-T4 und das Aufräumen auf Schema 1 sind umgesetzt. Was noch offen ist, steht in den [Aufgabenpaketen](Aufgabenpakete.md). Reihenfolge: Gesamtreview des Datenmodells, M1, manuelle Abnahme der Oberfläche; M2 bis M4 können nach M1 beginnen, M5 und M6 erst nach T5.
+T4 und das Aufräumen auf Schema 1 sind umgesetzt. Was noch offen ist, steht in den [Aufgabenpaketen](Aufgabenpakete.md). Reihenfolge: Gesamtreview des Datenmodells, M1, manuelle Abnahme der Oberfläche; M2 bis M4 können nach M1 beginnen, M6 erst nach T5; M5 ist erst nach T5 fertig.
 
 | Paket | Inhalt | Fertig, wenn |
 | --- | --- | --- |

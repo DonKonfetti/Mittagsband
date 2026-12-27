@@ -38,7 +38,7 @@ Den wechselnden Paketstatus ausschließlich in den dafür vorgesehenen Projektdo
 | `crates/mittagsband-mcp` | MCP-Server über stdio, Beschreibungen und Handbuch für Agenten, siehe [README](crates/mittagsband-mcp/README.md) |
 | `scripts/acceptance.py` | Unabhängige native CLI-Abnahme und exakte Rohdatenprüfung |
 | `scripts/check-cli.py` | Offline-CLI-, Backup- und SQLite-Roundtrips |
-| `scripts/rust-notices.py` | Generierte Drittanbieter-Lizenzhinweise |
+| `scripts/rust-notices.py` | Generierte Drittanbieter-Lizenzhinweise aus Cargo-Metadaten und `licenses/sources` |
 
 Fachlogik im gemeinsamen Kern halten. Dateidialoge und Darstellung gehören in den Adapter; lange Arbeiten laufen außerhalb des GUI-Threads. Kein Webserver und keine Browseroberfläche im aktuellen Umfang; ein optionaler Ausbau benötigt einen eigenen Auftrag. `crates/mittagsband-desktop` verwendet ein eingebettetes WebView; Oberfläche und Kern laufen dort in einem lokalen Programm ohne Webserver.
 

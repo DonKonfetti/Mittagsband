@@ -81,6 +81,10 @@ Gibt es keine Planung, meldet der Server das. Er legt erst eine an, wenn der Age
 - Was gespeichert ist, heißt immer `saved`, auch wenn ein Abbruch dazwischenkam. Lässt sich der Ausgang nicht feststellen, heißt er `unclear`, und jede weitere Abfrage versucht es erneut.
 - Aufträge kennt der Server nur bis zu seinem Neustart, die letzten 20. Kommt derselbe Start noch einmal, weil eine Antwort verloren ging, liefert er den schon laufenden oder gespeicherten Auftrag.
 
+## Lizenzhinweise
+
+Der Server zeigt sie nicht selbst an, weil stdout dem Protokoll gehört. Es gilt die gemeinsame Datei [rust-THIRD_PARTY_NOTICES.txt](../../licenses/rust-THIRD_PARTY_NOTICES.txt), die auch `mittagsband licenses` ausgibt. Wer den Server weitergibt, legt sie bei.
+
 ## Aufbau
 
 | Datei | Inhalt |

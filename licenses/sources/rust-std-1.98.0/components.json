@@ -1,0 +1,197 @@
+[
+  {
+    "directory": "rust-std",
+    "name": "Rust-Standardbibliothek 1.98.0",
+    "license": "(MIT OR Apache-2.0) AND Unicode-3.0",
+    "platforms": "Windows, Linux, macOS",
+    "source": "https://github.com/rust-lang/rust/tree/1.98.0/library",
+    "files": [
+      "COPYRIGHT",
+      "LICENSE-APACHE",
+      "LICENSE-MIT",
+      "LICENSE-Unicode-3.0.txt",
+      "NOTICE-core-memchr.txt",
+      "NOTICE-core-unicode.txt",
+      "NOTICE-std-mpmc.txt"
+    ]
+  },
+  {
+    "directory": "backtrace",
+    "name": "backtrace (Rust-Standardbibliothek 1.98.0)",
+    "license": "MIT OR Apache-2.0",
+    "platforms": "Windows, Linux, macOS",
+    "source": "https://github.com/rust-lang/rust/tree/1.98.0/library/backtrace",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "directory": "portable-simd",
+    "name": "portable-simd (Rust-Standardbibliothek 1.98.0)",
+    "license": "MIT OR Apache-2.0",
+    "platforms": "Windows, Linux, macOS",
+    "source": "https://github.com/rust-lang/rust/tree/1.98.0/library/portable-simd",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "directory": "stdarch",
+    "name": "stdarch (Rust-Standardbibliothek 1.98.0)",
+    "license": "MIT OR Apache-2.0",
+    "platforms": "Windows, Linux, macOS",
+    "source": "https://github.com/rust-lang/rust/tree/1.98.0/library/stdarch",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "directory": "compiler_builtins",
+    "name": "compiler_builtins 0.1.160 (Rust-Standardbibliothek 1.98.0)",
+    "license": "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)",
+    "platforms": "Windows, Linux, macOS",
+    "source": "https://github.com/rust-lang/rust/tree/1.98.0/library/compiler-builtins",
+    "files": [
+      "LICENSE.txt"
+    ]
+  },
+  {
+    "directory": "compiler-rt",
+    "name": "LLVM compiler-rt (Rust-Standardbibliothek 1.98.0)",
+    "license": "Apache-2.0 WITH LLVM-exception AND (NCSA OR MIT)",
+    "platforms": "Windows, Linux, macOS",
+    "source": "https://github.com/rust-lang/llvm-project/tree/52ed14fcd56afc30f9cccd8ca8ce237c2eef7e04/compiler-rt",
+    "files": [
+      "CREDITS.TXT",
+      "LICENSE.TXT"
+    ]
+  },
+  {
+    "directory": "libm",
+    "name": "libm 0.2.16 (Rust-Standardbibliothek 1.98.0)",
+    "license": "MIT AND BSD-2-Clause AND SunPro",
+    "platforms": "Windows, Linux, macOS",
+    "source": "https://github.com/rust-lang/rust/tree/1.98.0/library/compiler-builtins/libm",
+    "files": [
+      "LICENSE.txt",
+      "NOTICE-Dateien.txt"
+    ]
+  },
+  {
+    "directory": "addr2line-0.25.1",
+    "name": "addr2line 0.25.1 (Rust-Standardbibliothek 1.98.0)",
+    "license": "Apache-2.0 OR MIT",
+    "platforms": "Linux, macOS",
+    "source": "https://crates.io/crates/addr2line/0.25.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "directory": "adler2-2.0.1",
+    "name": "adler2 2.0.1 (Rust-Standardbibliothek 1.98.0)",
+    "license": "0BSD OR MIT OR Apache-2.0",
+    "platforms": "Linux, macOS",
+    "source": "https://crates.io/crates/adler2/2.0.1",
+    "files": [
+      "LICENSE-0BSD",
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "directory": "cfg-if-1.0.4",
+    "name": "cfg-if 1.0.4 (Rust-Standardbibliothek 1.98.0)",
+    "license": "MIT OR Apache-2.0",
+    "platforms": "Windows, Linux, macOS",
+    "source": "https://crates.io/crates/cfg-if/1.0.4",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "directory": "gimli-0.32.3",
+    "name": "gimli 0.32.3 (Rust-Standardbibliothek 1.98.0)",
+    "license": "MIT OR Apache-2.0",
+    "platforms": "Linux, macOS",
+    "source": "https://crates.io/crates/gimli/0.32.3",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "directory": "hashbrown-0.17.1",
+    "name": "hashbrown 0.17.1 (Rust-Standardbibliothek 1.98.0)",
+    "license": "MIT OR Apache-2.0",
+    "platforms": "Windows, Linux, macOS",
+    "source": "https://crates.io/crates/hashbrown/0.17.1",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "directory": "libc-0.2.185",
+    "name": "libc 0.2.185 (Rust-Standardbibliothek 1.98.0)",
+    "license": "MIT OR Apache-2.0",
+    "platforms": "Linux, macOS",
+    "source": "https://crates.io/crates/libc/0.2.185",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "directory": "memchr-2.7.6",
+    "name": "memchr 2.7.6 (Rust-Standardbibliothek 1.98.0)",
+    "license": "Unlicense OR MIT",
+    "platforms": "Linux, macOS",
+    "source": "https://crates.io/crates/memchr/2.7.6",
+    "files": [
+      "COPYING",
+      "LICENSE-MIT",
+      "UNLICENSE"
+    ]
+  },
+  {
+    "directory": "miniz_oxide-0.8.9",
+    "name": "miniz_oxide 0.8.9 (Rust-Standardbibliothek 1.98.0)",
+    "license": "MIT OR Zlib OR Apache-2.0",
+    "platforms": "Linux, macOS",
+    "source": "https://crates.io/crates/miniz_oxide/0.8.9",
+    "files": [
+      "LICENSE",
+      "LICENSE-APACHE.md",
+      "LICENSE-MIT.md",
+      "LICENSE-ZLIB.md"
+    ]
+  },
+  {
+    "directory": "object-0.37.3",
+    "name": "object 0.37.3 (Rust-Standardbibliothek 1.98.0)",
+    "license": "Apache-2.0 OR MIT",
+    "platforms": "Linux, macOS",
+    "source": "https://crates.io/crates/object/0.37.3",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  },
+  {
+    "directory": "rustc-demangle-0.1.27",
+    "name": "rustc-demangle 0.1.27 (Rust-Standardbibliothek 1.98.0)",
+    "license": "MIT/Apache-2.0",
+    "platforms": "Windows, Linux, macOS",
+    "source": "https://crates.io/crates/rustc-demangle/0.1.27",
+    "files": [
+      "LICENSE-APACHE",
+      "LICENSE-MIT"
+    ]
+  }
+]

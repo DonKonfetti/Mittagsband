@@ -1,0 +1,30 @@
+Rust-Standardbibliothek 1.98.0: Lizenztexte der Teile, die in die fertigen Programme gelinkt werden.
+
+Quellen
+- https://static.rust-lang.org/dist/2026-08-20/rust-src-1.98.0.tar.xz
+  (SHA-256 0e977492aed5ff137815bf9b4b796e8a85b80fb2367ed64e82d5c5839870f2bf, laut
+  https://static.rust-lang.org/dist/channel-rust-1.98.0.toml): backtrace, portable-simd, stdarch,
+  compiler_builtins, libm, die Crates unter library/vendor sowie die Auszüge NOTICE-*.txt.
+- https://github.com/rust-lang/rust/tree/1.98.0: COPYRIGHT, LICENSE-APACHE, LICENSE-MIT und
+  LICENSES/Unicode-3.0.txt.
+- https://www.unicode.org/Public/17.0.0/ucd/DerivedCoreProperties.txt: Vermerk der Unicode-Daten.
+- https://github.com/rust-lang/llvm-project/tree/52ed14fcd56afc30f9cccd8ca8ce237c2eef7e04/compiler-rt
+  (Stand des Untermoduls src/llvm-project in Rust 1.98.0): LICENSE.TXT und CREDITS.TXT.
+
+Auswahl
+- Grundlage sind die Bibliotheken (.rlib) in den Paketen rust-std-1.98.0 für
+  x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu und aarch64-apple-darwin und
+  library/std/Cargo.toml.
+- libcompiler_builtins enthält auf allen drei Plattformen auch übersetzte C- oder
+  Assemblerdateien aus compiler-rt.
+- Nicht aufgeführt, weil nicht Teil der fertigen Programme: test und getopts (Testprogramme),
+  proc_macro und rustc-literal-escaper (Makros beim Bauen), profiler_builtins (nur mit
+  Profilmessung), Sanitizer.
+- libunwind-*.rlib ist Rusts eigenes Crate unwind und gehört zur Standardbibliothek. Die native
+  Bibliothek libunwind von LLVM ist in keinem der drei Pakete enthalten.
+- Die mitgelieferte Übersicht share/doc/rust/COPYRIGHT-library.html reicht nicht: In Rust 1.98.0
+  fehlen ihr addr2line, adler2, miniz_oxide, object, compiler_builtins, libm und compiler-rt, und
+  sie nennt memchr 2.8.0 statt 2.7.6.
+
+Bei einem Wechsel der Toolchain ein neues Verzeichnis rust-std-<Version> nach diesem Muster anlegen:
+Versionen und Bibliotheken neu vergleichen, Texte aus rust-src übernehmen, components.json anpassen.

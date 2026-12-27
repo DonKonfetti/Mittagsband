@@ -419,7 +419,7 @@ fn discard_backup(state: State<'_, Shared>, id: String) {
     state.discard_backup(&id);
 }
 
-/// Lizenztexte aller enthaltenen Rust-Pakete. Sie stecken im Programm und gehen so mit jeder Auslieferung mit.
+/// Lizenztexte aller enthaltenen Rust-Pakete und der Standardbibliothek. Sie stecken im Programm und gehen so mit jeder Auslieferung mit.
 #[tauri::command]
 async fn licenses() -> &'static str {
     include_str!("../../../licenses/rust-THIRD_PARTY_NOTICES.txt")

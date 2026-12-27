@@ -803,7 +803,7 @@ fn hint(error: &Error) -> Option<&'static str> {
             "Nenne dem Benutzer summary und losses und hole seine Zustimmung ein, bevor du apply_destructive_plan aufrufst."
         }
         ("unclear", _) => {
-            "Denselben Aufruf mit derselben plan_id wiederholen; er speichert nichts doppelt. Oder mit get_overview nachsehen."
+            "Denselben Aufruf mit denselben Angaben wiederholen; er speichert nichts doppelt. Oder mit get_overview nachsehen."
         }
         ("not_initialized", _) => {
             "Möchte der Benutzer eine neue Planung, lege sie mit initialize_planning an; eine Sicherung prüft prepare_restore."

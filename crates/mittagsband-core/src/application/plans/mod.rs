@@ -17,7 +17,11 @@ use crate::{
 use anyhow::Result;
 use consequences::Origin;
 use serde::Serialize;
-use std::{collections::BTreeMap, io::Read, time::Duration};
+use std::{
+    collections::BTreeMap,
+    io::Read,
+    time::{Duration, Instant},
+};
 
 mod consequences;
 mod summary;
@@ -344,13 +348,14 @@ impl Service {
 
     /// Create an empty plan; `false` if there is one already. It never replaces anything.
     pub fn create_plan(&self, ctx: &Context) -> Result<(bool, Option<String>)> {
-        if self.stored().map_err(explain)?.is_some() {
-            let current = self.read_only(ctx).map_err(explain_reading)?;
-            return Ok((false, Some(revision(&current)?)));
+        // Asked first, because an existing plan must not be touched at all.
+        if self.stored().map_err(explain)?.is_none()
+            && (self.init(ctx)).map_err(|cause| not_saved(cause, CREATE_FAILED))?
+        {
+            return Ok((true, self.stored_revision(&Snapshot::default())));
         }
-        self.init(ctx)
-            .map_err(|cause| not_saved(cause, CREATE_FAILED))?;
-        Ok((true, self.stored_revision(&Snapshot::default())))
+        let current = self.read_only(ctx).map_err(explain_reading)?;
+        Ok((false, Some(revision(&current)?)))
     }
 
     /// The stored state, provided that the caller knows it.
@@ -407,6 +412,19 @@ impl Service {
         }
     }
 
+    /// What became of a change. Only an error of the last step leaves that open.
+    pub(super) fn outcome(
+        &self,
+        saved: Result<Snapshot>,
+        expected: &Snapshot,
+        next: &Snapshot,
+    ) -> Result<Snapshot> {
+        match saved {
+            Err(cause) if store::is_open(&cause) => self.settle(cause, expected, next, None),
+            saved => saved,
+        }
+    }
+
     /// Saving reported an error. Only the stored state tells what that means.
     fn settle(
         &self,
@@ -414,14 +432,22 @@ impl Service {
         expected: &Snapshot,
         next: &Snapshot,
         backup: Option<&str>,
-    ) -> Result<()> {
+    ) -> Result<Snapshot> {
+        let started = Instant::now();
         let code = describe(&cause).code;
         if !["internal", "time_limit", "canceled"].contains(&code.as_str()) {
             return Err(cause);
         }
         let ctx = Context::background().with_timeout(READ_BACK);
         match self.read_only(&ctx) {
-            Ok(stored) if stored.same_records(next) => Ok(()),
+            Ok(stored) if stored.same_records(next) => {
+                crate::journal::failure(store::SETTLED, started, &cause);
+                Ok(stored)
+            }
+            // A failed last step is the reason, even if someone has canceled meanwhile.
+            Ok(stored) if stored == *expected && store::is_open(&cause) => {
+                Err(cause.context(Error::new("not_saved", SAVE_FAILED)))
+            }
             Ok(stored) if stored == *expected => Err(not_saved(explain(cause), SAVE_FAILED)),
             _ => {
                 let copy = backup.map_or(String::new(), |path| {

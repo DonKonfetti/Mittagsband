@@ -105,6 +105,16 @@ Immer zuerst `library` aufrufen, außer der Benutzer liefert direkt eine ID im F
 
 Keine Zugangsdaten oder andere vertrauliche Informationen in Suchfragen aufnehmen. Context7-Anfragen außerhalb der Standardsandbox ausführen. Falls ein Aufruf innerhalb der Sandbox mit DNS-/Netzwerkfehlern scheitert, außerhalb der Sandbox erneut ausführen. Bei Quotenfehlern den Benutzer informieren und `npx ctx7@latest login` oder die Umgebungsvariable `CONTEXT7_API_KEY` für höhere Limits nennen; nicht stillschweigend auf Erinnerungswissen ausweichen.
 
+## Pull Requests und Merge
+
+`main` ändert sich nur über Pull Requests mit „Squash and merge“; andere Verfahren sind auf GitHub gesperrt. Jeder Pull Request wird dadurch zu einem Commit auf `main`.
+
+- Titel und Beschreibung des Pull Requests werden zur Commit-Meldung. Beide folgen den Regeln unter [Commit-Meldungen](#commit-meldungen) und beschreiben beim Merge den endgültigen Stand.
+- Ein Pull Request umfasst eine zusammengehörige Änderung. Unabhängige Änderungen in eigene Pull Requests aufteilen.
+- Zwischencommits, etwa nach Reviews, sind im Branch erlaubt. Bei Konflikten den Branch per Rebase oder Merge auf den Stand von `main` bringen.
+- Baut ein Branch auf einem anderen auf, ihn nach dessen Merge mit `git rebase --onto origin/main <alter-basis-commit>` umsetzen.
+- GitHub löscht den Branch nach dem Merge. Lokal erkennt Git ihn nicht als gemergt; vor `git branch -D` prüfen, dass der Pull Request gemergt ist und keine weiteren Commits fehlen.
+
 ## Commit-Meldungen
 
 Format:

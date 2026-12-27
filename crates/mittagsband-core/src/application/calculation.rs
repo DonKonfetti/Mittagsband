@@ -6,7 +6,7 @@ use crate::{
     feasibility,
     model::Wish,
     optimization,
-    store::Snapshot,
+    store::{self, Snapshot},
     validation::Eligibility,
 };
 use anyhow::Result;
@@ -122,6 +122,7 @@ impl Service {
     }
     /// Like [`Self::allocate_with_backend`], but also delete students that only the replaced
     /// run referred to, see [`Snapshot::students_only_in_run`]. The caller must have announced this.
+    /// An error means that nothing was saved, except for the code `unclear`.
     pub fn allocate_deleting(
         &self,
         ctx: &Context,
@@ -143,7 +144,7 @@ impl Service {
             .into());
         }
         let (run, result) = calculate(&calculation, &current, period, backend)?;
-        db.save_allocation(
+        let next = store::with_allocation(
             ctx,
             &current,
             &run,
@@ -151,8 +152,9 @@ impl Service {
             &result.period_results,
             deleted_students,
         )?;
-        // The result is saved already, so a late cancellation must not hide it.
-        db.export(&Context::background().with_timeout(Duration::from_secs(5)))
+        let saved = db.restore(ctx, &current, &next);
+        drop(db);
+        self.outcome(saved, &current, &next)
     }
 }
 

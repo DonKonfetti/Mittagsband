@@ -79,17 +79,22 @@ echo '--- Window'
 # As an ordinary user, who needs the permissions that root ignores.
 useradd --create-home tester
 as_user() { runuser -u tester -- env HOME=/home/tester "$@"; }
-as_user bash /source/scripts/check-start.sh /usr/bin "${version/\~/-}"
+# A copy, because the checkout may be readable for its owner only.
+mkdir -p /checks/crates/mittagsband-desktop
+cp -r /source/LICENSE /source/licenses /source/scripts /checks/
+cp -r /source/crates/mittagsband-desktop/tests /checks/crates/mittagsband-desktop/
+chmod -R a+rX /checks
+as_user bash /checks/scripts/check-start.sh /usr/bin "${version/\~/-}"
 # shellcheck disable=SC2086
 install_packages $tools
 for notice in LICENSE licenses/rust-THIRD_PARTY_NOTICES.txt; do
-  as_user cmp "/source/$notice" "/usr/share/licenses/mittagsband/$(basename "$notice")"
+  as_user cmp "/checks/$notice" "/usr/share/licenses/mittagsband/$(basename "$notice")"
 done
 entry=/usr/share/applications/mittagsband-desktop.desktop
 as_user desktop-file-validate "$entry"
 command=$(sed -n 's/^Exec=//p' "$entry") icon=$(sed -n 's/^Icon=//p' "$entry")
 as_user test -r "/usr/share/icons/hicolor/256x256/apps/$icon.png" || fail "The icon $icon of the menu entry is missing"
-tests=/source/crates/mittagsband-desktop/tests
+tests=/checks/crates/mittagsband-desktop/tests
 # The window opens with the command of the menu entry.
 as_user bash "$tests/xvfb.sh" bash "$tests/start.sh" "$command" /tmp/window/picture.png
 cp /tmp/window/picture.png "/pictures/$(basename "$package").png"

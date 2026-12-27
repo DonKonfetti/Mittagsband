@@ -140,7 +140,8 @@ def deb(programs, version, work, package):
         directory.chmod(0o755)
     size = sum(path.stat().st_size for path in root.rglob("*") if path.is_file())
     control = root / "DEBIAN/control"
-    control.parent.mkdir(mode=0o755)
+    control.parent.mkdir()
+    control.parent.chmod(0o755)
     control.write_text(f"""\
 Package: mittagsband
 Version: {linux_version(version)}

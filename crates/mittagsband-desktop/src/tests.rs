@@ -1043,6 +1043,9 @@ fn commands_answer_over_the_webview_bridge() {
     assert_eq!(loaded["view"]["periods"].as_array().unwrap().len(), 3);
     let error = invoke("allocate", serde_json::json!({"period": "fehlt"})).unwrap_err();
     assert_eq!(error["code"], "not_found");
+    let about = invoke("about", serde_json::json!({})).unwrap();
+    assert_eq!(about["version"], env!("CARGO_PKG_VERSION"));
+    assert!(about["page"].as_str().unwrap().starts_with("https://"));
     let licenses = invoke("licenses", serde_json::json!({})).unwrap();
     for package in ["Rust-Standardbibliothek", "rusqlite", "tauri", "wry"] {
         let heading = format!("\n{package} ");

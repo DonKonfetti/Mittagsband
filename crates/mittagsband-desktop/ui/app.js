@@ -12,6 +12,7 @@ const yl=y=>`${y}/${String((y+1)%100).padStart(2,'0')}`, de=d=>d.split('-').reve
 /* Als Grafik, weil nicht jede Systemschrift ein Häkchen enthält. */
 const BIN='<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.6 9h6.8l.6-9M6.6 7v4M9.4 7v4"/></svg>';
 const LOGO='<svg viewBox="0 0 96 96" width="26" height="26" aria-hidden="true"><rect width="96" height="96" rx="24" fill="#294cb4"/><rect x="18" y="20" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="40" y="20" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="62" y="20" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="18" y="62" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="40" y="62" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="62" y="62" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="18" y="40" width="60" height="16" rx="5" fill="#ffc94d"/></svg>'; // wie icons/icon.svg
+const EXTERN='<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5M11.5 9.5v4h-9v-9h4"/></svg>';
 const TICK='<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M3 8.5l3.3 3.3L13 5"/></svg>';
 const pl=(n,a,b)=>`${n} ${n===1?a:b}`;
 
@@ -181,10 +182,16 @@ function yearsDlg(){ const list=Object.keys(S.years).map(Number).sort((a,b)=>b-a
 function backupDlg(){ dialog({title:'Daten sichern',body:`<ul class="years"><li><span class="grow"><b>Sicherung speichern</b><small>Sichert die gesamte Planung in eine Datei, am besten auf einem USB-Stick oder Netzlaufwerk. Sie enthält Schülerdaten und ist nicht verschlüsselt.</small></span><button type="button" class="main" data-act="savebackup" autofocus>Speichern …</button></li>
   <li><span class="grow"><b>Sicherung einspielen</b><small>Holt den Stand einer früheren Sicherung zurück. Vorher sehen Sie, was sie enthält.</small></span><button type="button" data-act="restore">Auswählen …</button></li></ul>`,
   init:()=>$('#dlg').addEventListener('close',()=>($('[data-act=backup]')||$('#main button'))?.focus(),{once:true}) }) }
-/* ---------- Lizenzhinweise ---------- */
+/* ---------- Über Mittagsband ---------- */
+/* `back`: Rückkehr aus den Lizenzhinweisen, der Fokus steht dann wieder auf deren Schalter. */
+function aboutDlg(info,back){ dialog({title:'Über Mittagsband',body:`<div class="about">${LOGO}<span><b>Mittagsband</b><small>Version ${esc(info.version)}</small></span></div>
+  <p>Verteilt Schüler nach ihren Wünschen auf Kurse. Alle Daten bleiben auf diesem Rechner.</p>
+  <ul class="years"><li><span class="grow"><b>Projektseite</b><small>${esc(info.page.replace('https://',''))}</small></span><button type="button" class="ext" data-act="project">Auf GitHub öffnen${EXTERN}</button></li>
+  <li><span class="grow"><b>Lizenz</b><small>MIT, © 2026 DonKonfetti</small></span><button type="button" data-lic${back?' autofocus':''}>Lizenzhinweise</button></li></ul>`,
+  init:()=>{ const b=$('#dlg [data-lic]'); b.onclick=()=>licensesDlg(b,()=>aboutDlg(info,true)).catch(failed) } }) }
 /* Je Baustein ein Abschnitt. Sein Text entsteht erst beim Aufklappen; zusammen sind es rund 80.000 Zeilen. */
-async function licensesDlg(){ const parts=(await core('licenses')).split(/\r?\n={72}\r?\n(?=[^\n]+\nLizenzangabe: )/).slice(1).map(t=>t.trim().split(/\r?\n/)); if($('#dlg').open)return;
-  dialog({title:'Lizenzhinweise',wide:true,body:`<p>Mittagsband enthält ${parts.length} Bausteine anderer Autoren. Die Liste gilt für Windows, Linux und macOS gemeinsam. Klicken Sie auf einen Namen, um den Lizenztext zu lesen.</p>
+async function licensesDlg(from,back){ const parts=(await core('licenses')).split(/\r?\n={72}\r?\n(?=[^\n]+\nLizenzangabe: )/).slice(1).map(t=>t.trim().split(/\r?\n/)); if(!from.isConnected||!$('#dlg').open)return; // inzwischen geschlossen
+  dialog({title:'Lizenzhinweise',wide:true,back,body:`<p>Mittagsband enthält ${parts.length} Bausteine anderer Autoren. Die Liste gilt für Windows, Linux und macOS gemeinsam. Klicken Sie auf einen Namen, um den Lizenztext zu lesen.</p>
   <div class="lic">${parts.map(([name,license],i)=>`<details data-i="${i}"><summary><b>${esc(name)}</b> <span class="mut">${esc(license.replace('Lizenzangabe: ',''))}</span></summary></details>`).join('')}</div>`,
   init:f=>{ for(const d of $$('.lic details',f))d.ontoggle=()=>{ if(!d.open||$('pre',d))return; const text=document.createElement('pre'); text.textContent=parts[d.dataset.i].slice(2).join('\n').trim(); d.append(text) } } }) }
 const stamp=()=>{ const d=new Date(), n=x=>String(x).padStart(2,'0'); return [d.getFullYear(),n(d.getMonth()+1),n(d.getDate()),n(d.getHours())+n(d.getMinutes())+n(d.getSeconds())].join('-') };
@@ -235,7 +242,7 @@ function start(){ const page=(title,text,button='')=>`<div class="empty"><h2>${t
   $('#main button').focus() }
 /* Schuljahre ohne Periode bleiben sichtbar, damit sich ihre Schülerdaten löschen lassen. */
 function nav(){ const years=S?Object.keys(S.years).map(Number).sort((a,b)=>b-a):[];
-  $('#nav').innerHTML=`<div class="brand">${LOGO}Mittagsband</div>`+(S&&S.periods.length?'<button class="new" data-act="newp">+ Neue Periode</button>':'')+years.map(y=>{ const l=newest().filter(p=>p.year===y); return`<h3>Schuljahr ${yl(y)}</h3>`+(l.map(q=>`<button data-act="open" data-v="${esc(q.id)}"${q.id===U.pid?' aria-current="page"':''}>${esc(q.name)}<small>${q.result?(q.result.stale?'Verteilung veraltet':'Verteilt'):'In Vorbereitung'}</small></button>`).join('')||'<p>Keine Periode</p>') }).join('')+`<div class="low">${S&&!START.examples?'<button data-act="backup">Daten sichern</button>':''}${years.length?'<button data-act="years">Schuljahre verwalten</button>':''}<button data-act="licenses">Lizenzhinweise</button></div>` }
+  $('#nav').innerHTML=`<div class="brand">${LOGO}Mittagsband</div>`+(S&&S.periods.length?'<button class="new" data-act="newp">+ Neue Periode</button>':'')+years.map(y=>{ const l=newest().filter(p=>p.year===y); return`<h3>Schuljahr ${yl(y)}</h3>`+(l.map(q=>`<button data-act="open" data-v="${esc(q.id)}"${q.id===U.pid?' aria-current="page"':''}>${esc(q.name)}<small>${q.result?(q.result.stale?'Verteilung veraltet':'Verteilt'):'In Vorbereitung'}</small></button>`).join('')||'<p>Keine Periode</p>') }).join('')+`<div class="low">${S&&!START.examples?'<button data-act="backup">Daten sichern</button>':''}${years.length?'<button data-act="years">Schuljahre verwalten</button>':''}<button data-act="about">Über Mittagsband</button></div>` }
 function render(){ if(S&&!P())Object.assign(U,{pid:newest()[0]?.id??'',ws:'',step:1,fail:null}); if(!S||!P())return start();
   const p=P(), st=state(p); nav();
   const old=$('#body'), top=old?.dataset.k===U.pid+U.step?old.scrollTop:0, wtop=$('.wl ul')?.scrollTop;
@@ -345,14 +352,16 @@ function printPages(){ const p=P(),r=p.result,ks=byName(assigned(r)),grade=k=>S.
 /* Laufendes im Kern abbrechen; wiederholen, falls er den Auftrag gerade erst annimmt. */
 function halt(){ U.stop=true; const again=()=>{ if(U.busy&&U.stop){ core('cancel'); setTimeout(again,100) } }; again() }
 const busy=()=>U.busy&&(toast(`Bitte warten Sie, bis die Verteilung fertig ist.`),true);
-let deleting=false; // gegen doppelte Klicks
+let deleting=false, opening=false; // gegen doppelte Klicks
 const A={
   async again(b){ b.disabled=true; await boot() },
   async create(b){ b.disabled=true; try{ await core('create'); await boot() }catch(e){ await failed(e); await boot() } },
   open(b){ if(busy())return; const p=S.periods.find(p=>p.id===b.dataset.v); Object.assign(U,{pid:p.id,step:p.result&&!p.result.stale?5:1,q:'',fg:'',fh:'',ws:'',fail:null}); render() },
   step(b){ if(busy())return; U.step=+b.dataset.v; render(); if(U.step===3)$$('.wf input').find(i=>!i.disabled&&!i.value)?.focus({preventScroll:true}) },
   newp(){ if(!busy())periodDlg() }, editp(){ if(!busy())periodDlg(P()) }, newc(){courseDlg()}, course(b){courseDlg(b.dataset.v)}, offer(b){offerDlg(b.dataset.v,+b.dataset.d,b.dataset.o)},
-  years(){ if(!busy())yearsDlg() }, backup(){ if(!busy())backupDlg() }, async licenses(){ if(!busy())await licensesDlg().catch(failed) },
+  years(){ if(!busy())yearsDlg() }, backup(){ if(!busy())backupDlg() },
+  async about(){ if(busy())return; try{ const info=await core('about'); if(U.busy||$('dialog[open]'))return; aboutDlg(info); $('#dlg').addEventListener('close',()=>$('[data-act=about]')?.focus(),{once:true}) }catch(e){ await failed(e) } },
+  async project(){ if(opening)return; opening=true; try{ await core('open_project_page') }catch(e){ await failed(e) }finally{ opening=false } },
   async savebackup(){ const file=await choose('save_backup',{stamp:stamp().slice(0,10)}); if(!file)return; $('#dlg').close(); await box('Die Sicherung ist gespeichert',{html:`<p>Mittagsband hat die Datei geprüft. Sie liegt hier:</p><p class="path">${esc(file)}</p>`},''); $('[data-act=backup]')?.focus() },
   async restore(){ if(busy())return; const p=await choose('choose_backup'); if(!p)return;
     const plan=p.replaces==='plan', broken=p.replaces==='unreadable';

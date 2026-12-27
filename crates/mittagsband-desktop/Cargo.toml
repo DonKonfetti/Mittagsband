@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+repository.workspace = true
 publish = false
 description = "Desktop-Oberfläche der lokalen Mittagsband-Kursplanung"
 
@@ -28,6 +29,8 @@ rfd = { version = "0.17", default-features = false }
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 rfd = { version = "0.17", default-features = false, features = ["xdg-portal", "wayland"] }
 log = "0.4"
+# Dieselbe Version wie in Tauri, denn dieses initialisiert GTK.
+gtk = "0.19"
 
 [dev-dependencies]
 serde_json.workspace = true

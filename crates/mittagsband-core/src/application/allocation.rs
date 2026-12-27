@@ -270,10 +270,8 @@ impl Service {
         let saved = database
             .and_then(|database| database.restore(ctx, &calculated.expected, &calculated.next));
         match saved {
-            Ok(()) => Ok(self.saved(calculated)),
-            Err(cause) if cause.downcast_ref::<store::CommitFailed>().is_some() => {
-                self.settle_allocation(calculated, cause)
-            }
+            Ok(_) => Ok(self.saved(calculated)),
+            Err(cause) if store::is_open(&cause) => self.settle_allocation(calculated, cause),
             Err(cause) if describe(&cause).code == "conflict" => {
                 Err(cause.context(Error::new("conflict", CHANGED_MEANWHILE)))
             }

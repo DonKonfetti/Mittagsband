@@ -34,6 +34,10 @@ impl std::fmt::Display for CommitFailed {
 
 /// Like `Transaction::commit`, but tells whether a failure leaves the outcome open.
 pub(super) fn commit(tx: rusqlite::Transaction<'_>) -> Result<()> {
+    #[cfg(test)]
+    if let Some(fault) = faults::take() {
+        return fault(tx);
+    }
     let Err(error) = tx.execute_batch("COMMIT") else {
         return Ok(());
     };
@@ -47,6 +51,14 @@ pub(super) fn commit(tx: rusqlite::Transaction<'_>) -> Result<()> {
     })
 }
 
+/// Whether only the stored state can tell if the change was saved.
+pub(crate) fn is_open(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<CommitFailed>().is_some()
+}
+
+/// Entry in the log for a change that was saved although its last step reported an error.
+pub(crate) const SETTLED: &str = "commit_settled";
+
 pub(super) fn context_result<T>(ctx: &Context, result: Result<T>) -> Result<T> {
     result.map_err(|error| {
         if ctx.is_cancelled() {
@@ -57,6 +69,35 @@ pub(super) fn context_result<T>(ctx: &Context, result: Result<T>) -> Result<T> {
             error
         }
     })
+}
+
+/// Failures of the last step that cannot be caused from outside on every platform.
+#[cfg(test)]
+pub(crate) mod faults {
+    use super::*;
+    use rusqlite::Transaction;
+    use std::cell::RefCell;
+
+    type Fault = Box<dyn FnOnce(Transaction<'_>) -> Result<()>>;
+    thread_local!(static NEXT: RefCell<Option<Fault>> = const { RefCell::new(None) });
+
+    pub(super) fn take() -> Option<Fault> {
+        NEXT.take()
+    }
+
+    /// The next [`commit`] of this thread reports a failure, but is `stored` or rolled back.
+    /// `then` happens before anyone can look at the outcome.
+    pub(crate) fn fail_next_commit(stored: bool, then: impl FnOnce() + 'static) {
+        NEXT.set(Some(Box::new(move |tx| {
+            if stored {
+                tx.commit()?;
+            } else {
+                tx.rollback()?;
+            }
+            then();
+            Err(anyhow::anyhow!("Ein-/Ausgabefehler").context(CommitFailed))
+        })));
+    }
 }
 
 #[cfg(test)]
@@ -76,7 +117,7 @@ mod tests {
         let tx = db.transaction().unwrap();
         tx.execute_batch("INSERT INTO b VALUES (1)").unwrap();
         let error = commit(tx).unwrap_err();
-        assert!(error.downcast_ref::<CommitFailed>().is_none());
+        assert!(!is_open(&error));
         let rows: i64 = db
             .query_row("SELECT count(*) FROM b", [], |r| r.get(0))
             .unwrap();
@@ -85,7 +126,7 @@ mod tests {
         let tx = db.transaction().unwrap();
         tx.execute_batch("ROLLBACK").unwrap();
         let error = commit(tx).unwrap_err();
-        assert!(error.downcast_ref::<CommitFailed>().is_some());
+        assert!(is_open(&error));
         let tx = db.transaction().unwrap();
         tx.execute_batch("INSERT INTO a VALUES (1)").unwrap();
         commit(tx).unwrap();

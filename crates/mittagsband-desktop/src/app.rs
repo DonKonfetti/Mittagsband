@@ -195,14 +195,13 @@ impl App {
         self.reload().map(Some)
     }
 
-    /// Leere Planung anlegen, nachdem der Benutzer zugestimmt hat.
-    pub fn create(&self) -> Result<view::View> {
+    /// Leere Planung anlegen, nachdem der Benutzer zugestimmt hat. Danach lädt die Oberfläche
+    /// neu; ein Fehler dabei heißt nicht, dass nichts angelegt ist.
+    pub fn create(&self) -> Result<()> {
         logging::allow();
-        {
-            let _writing = lock(&self.writing);
-            self.service.init(&Context::background())?;
-        }
-        self.reload()
+        let _writing = lock(&self.writing);
+        self.service.init(&Context::background())?;
+        Ok(())
     }
 
     fn backend(&self) -> Box<dyn Backend> {
@@ -362,10 +361,9 @@ impl App {
         let expected = self.current()?;
         // Bereits entfernte Schüler verschwinden mit dem alten Laufnachweis; die Ansicht nennt sie.
         let leftover = expected.students_only_in_run(period);
-        let result = self
+        let next = self
             .service
-            .allocate_deleting(ctx, &expected, period, budget, &*backend, &leftover);
-        let next = self.outcome(result, |s| s.allocation_runs != expected.allocation_runs)?;
+            .allocate_deleting(ctx, &expected, period, budget, &*backend, &leftover)?;
         Ok(self.replace(next))
     }
 
@@ -430,43 +428,8 @@ impl App {
         if ask == Ask::Always || ask == Ask::OnLoss && lossy {
             return Ok(Reply::Confirm(losses));
         }
-        let result = self.service.commit(&ctx, &review);
-        let next = self.outcome(result, |s| s.same_records(review.snapshot()))?;
+        let next = self.service.commit(&ctx, &review)?;
         Ok(Reply::Saved(Box::new(self.replace(next))))
-    }
-
-    /// Der Kern speichert zuerst und liest danach neu. Scheitert nur das Lesen, darf eine
-    /// gespeicherte Änderung nicht als fehlgeschlagen gelten; sonst entstehen Dubletten.
-    pub fn outcome(
-        &self,
-        result: Result<Snapshot>,
-        applied: impl FnOnce(&Snapshot) -> bool,
-    ) -> Result<Snapshot> {
-        let error = match result {
-            Ok(snapshot) => return Ok(snapshot),
-            Err(error) => error,
-        };
-        let code = application::describe(&error).code;
-        if !matches!(code.as_str(), "internal" | "time_limit") {
-            return Err(error);
-        }
-        let started = Instant::now();
-        let ctx = Context::background().with_timeout(Duration::from_secs(20));
-        match self.service.snapshot(&ctx) {
-            Ok(snapshot) if applied(&snapshot) => {
-                // Für den Benutzer ist alles gut gegangen, der Fehler ist trotzdem auffällig.
-                logging::failure("reread_after_commit", started, &error);
-                Ok(snapshot)
-            }
-            Ok(_) => Err(error),
-            Err(unreadable) => {
-                logging::failure("reread_after_failure", started, &unreadable);
-                Err(error.context(Error::new(
-                "unclear",
-                "Ob die letzte Änderung gespeichert wurde, ist unklar. Bitte prüfen Sie den angezeigten Stand.",
-            )))
-            }
-        }
     }
 }
 

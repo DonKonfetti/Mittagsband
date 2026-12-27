@@ -36,6 +36,8 @@ Vorher andere Programme schließen und eine Sicherung anlegen. Das geschieht in 
 
 Nur der angemeldete Benutzer darf Datenbank und Begleitdateien lesen; bestehende Datenbanken erhalten diesen Schutz beim Öffnen. Für `config.json` gilt das nur unter Linux und macOS und nur, wenn das Programm sie angelegt hat; sonst gelten die Rechte der Datei oder des Ordners. Ist die Datenbank gerade belegt, wartet ein Befehl bis zu fünf Sekunden.
 
+Meldet das Betriebssystem erst beim letzten Schritt des Speicherns einen Fehler, liest der Befehl den gespeicherten Stand nach. Ist die Änderung gespeichert, endet er wie sonst mit Exitcode 0. Sonst nennt die Meldung, dass nichts geändert wurde oder dass der Ausgang unklar ist; dann den Stand prüfen, etwa mit `export`, bevor der Befehl wiederholt wird. Das gilt auch für `init --force`.
+
 ## Vorschauen, Bestätigung und Revision
 
 Alle Änderungsbefehle unterstützen `--dry-run`, `--yes`, `--json` und `--revision HASH`. Vorschauen sind immer JSON und verändern keine Daten. Eine interaktive Bestätigung steht auf stderr und benötigt eine vollständige affirmative Antwort mit Enter. Ohne Terminal ist `--yes` erforderlich. Ein normaler Import benötigt nur dann eine zusätzliche Bestätigung, wenn gespeicherte Datensätze oder Werte entfernt werden. Warnungen, Prioritätsanpassungen und Veraltungshinweise stehen ebenfalls auf stderr. JSON-Berichte, Exporte und Vorschauen enthalten keine Terminaldekoration oder zusätzlichen Statuszeilen.

@@ -8,12 +8,13 @@ use anyhow::{Context as _, Result};
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    time::Duration,
 };
 
 mod allocation;
 mod backup;
 mod calculation;
+#[cfg(test)]
+mod commit_tests;
 mod drafts;
 mod error;
 mod exchange;
@@ -203,25 +204,49 @@ impl Service {
         Ok(target)
     }
 
-    pub fn init(&self, ctx: &Context) -> Result<()> {
+    /// Create an empty plan; `false` if there is one already.
+    pub fn init(&self, ctx: &Context) -> Result<bool> {
         ctx.check()?;
         self.base()?;
         crate::config::init(&self.directory)?;
-        // A backup may be about to appear here.
-        let _lock = if self.has_database()? {
-            None
-        } else {
-            Some(acquire_creation_lock(&self.db_path)?)
-        };
+        if !self.has_database()? {
+            // Someone else may be about to create a plan here.
+            let _lock = acquire_creation_lock(&self.db_path)?;
+            if self.stored()?.is_none() {
+                self.create_database(ctx, &self.active_path()?)?;
+                return Ok(true);
+            }
+        }
         Store::open(ctx, &self.active_path()?)?;
-        Ok(())
+        Ok(false)
     }
+    /// The caller holds the lock. A file that has appeared at `path` meanwhile stays untouched.
+    fn create_database(&self, ctx: &Context, path: &Path) -> Result<()> {
+        std::fs::File::create_new(path).map_err(|cause| match cause.kind() {
+            std::io::ErrorKind::AlreadyExists => Error::new(
+                "conflict",
+                "Die Planung wurde inzwischen an anderer Stelle angelegt.",
+            )
+            .into(),
+            _ => anyhow::Error::new(cause),
+        })?;
+        let created = crate::store::reinitialize(ctx, path);
+        // The empty file of a failed attempt would be rejected from now on.
+        if created.is_err() && path.metadata().is_ok_and(|meta| meta.len() == 0) {
+            let _ = std::fs::remove_file(path);
+        }
+        created
+    }
+    /// Delete all data. An error means that nothing was deleted, except for the code `unclear`.
     pub fn reinitialize(&self, ctx: &Context) -> Result<()> {
         ctx.check()?;
         self.base()?;
         crate::config::init(&self.directory)?;
         let _lock = acquire_creation_lock(&self.db_path)?;
-        crate::store::reinitialize(ctx, &self.active_path()?)
+        match self.stored()? {
+            Some(path) => crate::store::reinitialize(ctx, &path),
+            None => self.create_database(ctx, &self.active_path()?),
+        }
     }
     pub fn configuration(&self) -> Result<crate::config::Config> {
         crate::config::load(&self.directory)
@@ -279,11 +304,11 @@ impl Service {
             .map_err(invalid)?;
         Ok(Review::new(expected, change))
     }
-    /// A committed change remains committed if cancellation arrives during readback.
+    /// Returns the stored state. An error means that nothing was saved, except for the code
+    /// `unclear`.
     pub fn commit(&self, ctx: &Context, review: &Review) -> Result<Snapshot> {
-        let db = self.open(ctx)?;
-        db.commit(ctx, &review.change)?;
-        db.export(&Context::background().with_timeout(Duration::from_secs(5)))
+        let saved = self.open(ctx)?.commit(ctx, &review.change);
+        self.outcome(saved, review.change.expected(), review.snapshot())
     }
     pub fn prepare_participation(
         &self,

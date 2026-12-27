@@ -116,7 +116,7 @@ async fn load(state: State<'_, Shared>, closing: State<'_, Closing>) -> Answer<S
     work(state, "load", |app| Ok(app.start())).await
 }
 #[tauri::command]
-async fn create(state: State<'_, Shared>) -> Answer<view::View> {
+async fn create(state: State<'_, Shared>) -> Answer<()> {
     work(state, "create", App::create).await
 }
 #[tauri::command]

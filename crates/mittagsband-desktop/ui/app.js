@@ -351,7 +351,7 @@ function printPages(){ const p=P(),r=p.result,ks=byName(assigned(r)),grade=k=>S.
 /* Laufendes im Kern abbrechen; wiederholen, falls er den Auftrag gerade erst annimmt. */
 function halt(){ U.stop=true; const again=()=>{ if(U.busy&&U.stop){ core('cancel'); setTimeout(again,100) } }; again() }
 const busy=()=>U.busy&&(toast(`Bitte warten Sie, bis die Verteilung fertig ist.`),true);
-let deleting=false; // gegen doppelte Klicks
+let deleting=false, opening=false; // gegen doppelte Klicks
 const A={
   async again(b){ b.disabled=true; await boot() },
   async create(b){ b.disabled=true; try{ await core('create'); await boot() }catch(e){ await failed(e); await boot() } },
@@ -359,8 +359,8 @@ const A={
   step(b){ if(busy())return; U.step=+b.dataset.v; render(); if(U.step===3)$$('.wf input').find(i=>!i.disabled&&!i.value)?.focus({preventScroll:true}) },
   newp(){ if(!busy())periodDlg() }, editp(){ if(!busy())periodDlg(P()) }, newc(){courseDlg()}, course(b){courseDlg(b.dataset.v)}, offer(b){offerDlg(b.dataset.v,+b.dataset.d,b.dataset.o)},
   years(){ if(!busy())yearsDlg() }, backup(){ if(!busy())backupDlg() },
-  async about(){ if(busy())return; try{ const info=await core('about'); if($('dialog[open]'))return; aboutDlg(info); $('#dlg').addEventListener('close',()=>$('[data-act=about]')?.focus(),{once:true}) }catch(e){ await failed(e) } },
-  async project(){ try{ await core('open_project_page') }catch(e){ await failed(e) } },
+  async about(){ if(busy())return; try{ const info=await core('about'); if(U.busy||$('dialog[open]'))return; aboutDlg(info); $('#dlg').addEventListener('close',()=>$('[data-act=about]')?.focus(),{once:true}) }catch(e){ await failed(e) } },
+  async project(){ if(opening)return; opening=true; try{ await core('open_project_page') }catch(e){ await failed(e) }finally{ opening=false } },
   async savebackup(){ const file=await choose('save_backup',{stamp:stamp().slice(0,10)}); if(!file)return; $('#dlg').close(); await box('Die Sicherung ist gespeichert',{html:`<p>Mittagsband hat die Datei geprüft. Sie liegt hier:</p><p class="path">${esc(file)}</p>`},''); $('[data-act=backup]')?.focus() },
   async restore(){ if(busy())return; const p=await choose('choose_backup'); if(!p)return;
     const plan=p.replaces==='plan', broken=p.replaces==='unreadable';

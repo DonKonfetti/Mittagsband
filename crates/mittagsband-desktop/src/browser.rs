@@ -5,17 +5,27 @@ use tauri::WebviewWindow;
 
 pub const PROJECT_PAGE: &str = env!("CARGO_PKG_REPOSITORY");
 
-/// GTK verlangt den Fensterthread. Mit übergebenem Fenster meldete es unter Wayland immer Erfolg,
-/// auch ohne Browser; deshalb `None`.
+/// GTK verlangt den Fensterthread; der asynchrone Aufruf blockiert ihn nicht und kennt auch das
+/// Ergebnis des Desktop-Portals. `gtk::show_uri_on_window` meldet unter Wayland mit Fenster immer
+/// Erfolg, auch ohne Browser.
 #[cfg(all(unix, not(target_os = "macos")))]
 pub async fn open_project_page<R: tauri::Runtime>(window: &WebviewWindow<R>) -> Result<()> {
+    use gtk::{gdk, gio};
     let (sender, mut receiver) = tauri::async_runtime::channel(1);
     window.run_on_main_thread(move || {
-        let shown = gtk::show_uri_on_window(None::<&gtk::Window>, PROJECT_PAGE, 0);
-        let _ = sender.try_send(shown);
+        // Der Kontext erlaubt dem Browser, sich in den Vordergrund zu holen.
+        let context = gdk::Display::default().and_then(|display| display.app_launch_context());
+        gio::AppInfo::launch_default_for_uri_async(
+            PROJECT_PAGE,
+            context.as_ref(),
+            gio::Cancellable::NONE,
+            move |result| {
+                let _ = sender.try_send(result);
+            },
+        );
     })?;
-    let shown = receiver.recv().await;
-    Ok(shown.context("Der Fensterthread antwortet nicht.")??)
+    let result = receiver.recv().await;
+    Ok(result.context("Der Fensterthread antwortet nicht.")??)
 }
 
 #[cfg(any(windows, target_os = "macos"))]

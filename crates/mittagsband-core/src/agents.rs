@@ -390,25 +390,34 @@ impl Setup {
         if !lost {
             return Err(error);
         }
-        let message = if self.restore(plan) {
-            "Der neue Eintrag ließ sich nicht anlegen, der bisherige ist wiederhergestellt."
-        } else {
-            "Der bisherige Eintrag ist entfernt, der neue ließ sich aber nicht anlegen. Bitte noch einmal einrichten."
+        let message = match self.restore(plan) {
+            Some(source) if source == plan.source => {
+                "Der neue Eintrag ließ sich nicht anlegen, der bisherige ist wiederhergestellt."
+            }
+            // Ein anderer Aufruf kam dazwischen, oder der Agent hat Angaben verworfen.
+            Some(_) => {
+                "Der neue Eintrag ließ sich nicht anlegen, und der jetzige entspricht nicht ganz dem bisherigen. Bitte den Eintrag im Agenten prüfen."
+            }
+            None => {
+                "Der bisherige Eintrag ist entfernt, der neue ließ sich aber nicht anlegen. Bitte noch einmal einrichten."
+            }
         };
         Err(error.context(Error::new("agent_failed", message)))
     }
 
-    /// Trägt den bisherigen Eintrag mit allen Angaben wieder ein, auch nach einem Abbruch.
-    fn restore(&self, plan: &Plan) -> bool {
+    /// Trägt den bisherigen Eintrag mit allen Angaben wieder ein, auch nach einem Abbruch, und
+    /// nennt den Eintrag, der danach dort steht.
+    fn restore(&self, plan: &Plan) -> Option<String> {
         if plan.client != Client::ClaudeCode {
-            return false;
+            return None;
         }
         let ctx = Context::background();
         // Über die Eingabe, denn ein Eintrag kann Zugangsdaten enthalten.
         let add = words(&["mcp", "add-json", "--scope", "user", NAME, "-"]);
-        let answer = self.run(&ctx, plan.client, &plan.program, &add, &plan.source);
-        let now = self.state(&ctx, plan.client);
-        answer.is_ok() && now.is_ok_and(|(now, _)| now == plan.before)
+        // Ob es geklappt hat, zeigt der Eintrag und nicht die Antwort.
+        let _ = self.run(&ctx, plan.client, &plan.program, &add, &plan.source);
+        let (_, source) = self.state(&ctx, plan.client).ok()?;
+        Some(source).filter(|source| !source.is_empty())
     }
 
     fn execute(&self, ctx: &Context, plan: &Plan) -> Result<()> {
@@ -794,8 +803,10 @@ fn claude_entry(file: &Path) -> Result<Option<Found>> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error).context("Einstellungen von Claude Code lesen"),
     };
+    // Claude Code versteht auch eine Datei, die ein Editor mit einer Kennung am Anfang gespeichert hat.
+    let text = text.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&text);
     let settings: serde_json::Value =
-        serde_json::from_slice(&text).context("Einstellungen von Claude Code lesen")?;
+        serde_json::from_slice(text).context("Einstellungen von Claude Code lesen")?;
     let Some(server) = settings.get("mcpServers").and_then(|list| list.get(NAME)) else {
         return Ok(None);
     };
@@ -896,6 +907,7 @@ mod tests {
         assert_eq!(entry.command, "/x");
         assert_eq!(entry.args, ["--data-dir", "/a b"]);
         assert!(source.contains(r#""env":{"A":"b"}"#), "{source}");
+        assert!(read(&format!("\u{feff}{own}")).unwrap().is_some());
         let remote =
             r#"{"mcpServers":{"mittagsband":{"type":"http","url":"https://example.org"}}}"#;
         assert_eq!(read(remote).unwrap().unwrap().0, None);
@@ -998,6 +1010,52 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(20));
         std::thread::sleep(Duration::from_millis(1500));
         assert!(!late.exists());
+    }
+
+    /// Beim Beenden bricht die Oberfläche eine laufende Einrichtung ab.
+    #[cfg(unix)]
+    #[test]
+    fn a_cancelled_replacement_restores_the_whole_entry() {
+        let root = tempfile::tempdir().unwrap();
+        let setup = setup(root.path());
+        std::fs::write(&setup.server, "").unwrap();
+        let (file, adding) = (setup.claude.display(), root.path().join("laeuft"));
+        let wrap = |server: &str| format!(r#"{{"mcpServers":{{"mittagsband":{server}}}}}"#);
+        let old = r#"{"args":[],"command":"/alt","env":{"A":"b"}}"#;
+        let other = wrap(r#"{"args":[],"command":"/alt"}"#);
+        for (restore, message) in [
+            ("$(/bin/cat)", "ist wiederhergestellt"),
+            (
+                r#"{"args":[],"command":"/alt"}"#,
+                "nicht ganz dem bisherigen",
+            ),
+        ] {
+            let restored = if restore.starts_with('$') {
+                format!(r#"echo "{{\"mcpServers\":{{\"mittagsband\":{restore}}}}}" > '{file}'"#)
+            } else {
+                format!("echo '{other}' > '{file}'; exit 1")
+            };
+            let text = format!(
+                "case $2 in\nremove) /bin/rm '{file}';;\nadd) echo > '{}'; exec /bin/sleep 60;;\nadd-json) {restored};;\nesac",
+                adding.display()
+            );
+            script(&setup, "claude", &text);
+            std::fs::write(&setup.claude, wrap(old)).unwrap();
+            let ctx = Context::background();
+            let plan = setup.prepare(&ctx, Client::ClaudeCode, Action::Install, None);
+            let plan = plan.unwrap();
+            let error = std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    while !adding.exists() {
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                    ctx.cancel();
+                });
+                setup.apply(&ctx, &plan).unwrap_err()
+            });
+            assert!(error.to_string().contains(message), "{error:#}");
+            std::fs::remove_file(&adding).unwrap();
+        }
     }
 
     /// Freigaben und Zeitlimits verschwinden beim Ersetzen; die Zustimmung galt dem gezeigten Stand.

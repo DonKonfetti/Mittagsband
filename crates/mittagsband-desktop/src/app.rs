@@ -345,7 +345,7 @@ impl App {
     }
 
     /// Langer Vorgang, den `cancel` abbricht. Es läuft immer nur einer.
-    fn exclusively<T>(&self, work: impl FnOnce(&Context) -> Result<T>) -> Result<T> {
+    pub fn exclusively<T>(&self, work: impl FnOnce(&Context) -> Result<T>) -> Result<T> {
         let ctx = Context::background();
         {
             let mut job = lock(&self.job);
@@ -379,7 +379,8 @@ impl App {
     }
 
     /// Beim Beenden: abbrechen und dem Solver Zeit zum Aufhören geben. Eine angefangene
-    /// Sicherung darf länger dauern, etwa auf einem langsamen USB-Stick.
+    /// Sicherung darf länger dauern, etwa auf einem langsamen USB-Stick, und ein KI-Agent bekommt
+    /// 30 Sekunden, um seinen bisherigen Eintrag wiederherzustellen.
     pub fn shut_down(&self) {
         self.cancel();
         let wait = |seconds, busy: &dyn Fn() -> bool| {
@@ -389,7 +390,7 @@ impl App {
             }
         };
         wait(3, &|| self.is_busy());
-        wait(30, &|| self.is_writing());
+        wait(40, &|| self.is_writing());
     }
 
     /// Ob eine Verteilung läuft; erst dann lässt sie sich abbrechen.

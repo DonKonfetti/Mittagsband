@@ -50,9 +50,9 @@ impl App {
         let plan = lock(&self.agent_plan).take();
         let plan = plan.ok_or_else(|| Error::new("conflict", "Bitte noch einmal beginnen."))?;
         {
-            // Beim Beenden wartet das Programm darauf, damit kein Eintrag halb ersetzt bleibt.
+            // Beim Beenden bricht das Programm ab und wartet, bis der Eintrag wieder vollständig ist.
             let _writing = lock(&self.writing);
-            setup.apply(&Context::background(), &plan)?;
+            self.exclusively(|ctx| setup.apply(ctx, &plan))?;
         }
         self.agents()
     }

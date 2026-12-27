@@ -94,7 +94,7 @@ Acht erfundene Kinder, drei Kurse, ein Ergebnis zum Nachrechnen. Vorher einen le
 
 8. > Lösche in Mittagsband die Periode „Probe“.
 
-   Das KI-Programm fragt nach und nennt die Verluste. **Einmal ablehnen:** Die Periode bleibt. Danach zustimmen: Sie ist weg, und unter `sicherungen` liegt der Stand davor.
+   Der Agent nennt die Verluste und fragt, im Chat oder gleich mit der Freigabe. **Einmal ablehnen:** Die Periode bleibt. Danach im Chat und bei der Freigabe zustimmen: Sie ist weg, und unter `sicherungen` liegt der Stand davor.
 
 ## Wenn etwas nicht klappt
 

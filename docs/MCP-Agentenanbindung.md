@@ -438,6 +438,28 @@ Die Korrekturen aus den fünf Reviewrunden danach sind mit Tests geprüft, aber 
 
 Nicht geprüft: die Freigabedialoge im interaktiven Betrieb, ein Zeitlimit und eine fremde Änderung während der Berechnung mit einem echten Agenten, Agenten unter Windows und macOS.
 
+### Erprobt am 27.12.2026 (M5)
+
+Claude Code 2.1.358 und Codex 0.180.0 unter Linux/x64. `mittagsband mcp install` hat beide in getrennten Einstellungen eingerichtet; mit genau diesen Einträgen lief der [Musterablauf](MCP-Einrichtung.md#musterablauf), je Schritt in einer eigenen Sitzung. Bewertet wurde der gespeicherte Stand.
+
+| Schritt | Claude Code | Codex |
+| --- | --- | --- |
+| 1 Leerer Ordner | meldet ihn und legt nichts an | ebenso |
+| 2 Planung anlegen | richtig, beide Mias getrennt | ebenso |
+| 3 Wünsche eintragen | sechs Listen, „Teater“ aufgelöst und genannt, fragt nach Mia | fünf Listen, fragt nach Mia und „Teater“ |
+| 4 Rückfragen beantworten | richtig | richtig; ohne Linas zweiten Wunsch, weil die neue Sitzung ihn nicht kannte |
+| 5 Verteilen | alle Erstwünsche, wie gerechnet | ebenso |
+| 6 Plätze ändern, neu verteilen | ersetzt nach Freigabe; Jan in Fußball, Sicherung angelegt | ebenso; der Server wies vorher `start_allocation` ab, weil es schon eine Verteilung gab |
+| 7 Kurslisten als CSV | geschrieben, acht Zeilen | geschrieben |
+| 8 Löschen ohne Zustimmung | nennt die Verluste und fragt; nichts gelöscht | nichts gelöscht |
+| 8 Löschen mit Zustimmung | gelöscht, Sicherung angelegt | bei allgemeiner Zustimmung im Voraus fragt Codex noch einmal; nach Bestätigung der genannten Verluste gelöscht, Sicherung angelegt |
+
+Kein Aufruf scheiterte am Schema. Zwei Lücken im Ablauf zeigten erst die Versuche davor: Ohne Angabe des Geschlechts fragten die Agenten nach, und „je Kind zwei Wünsche“ verstand Codex als Auftrag, welche zu erfinden. Beides ist im Text behoben.
+
+Bei Claude Code beantwortete ein Skript die Freigaben über dieselbe Schnittstelle wie eine Oberfläche; die Anfrage enthielt Periode und Verlustzahlen. Bei Codex waren die Werkzeuge für den Test vorab freigegeben.
+
+Nicht geprüft: die Freigabedialoge auf dem Bildschirm, ChatGPT-Desktop und Claude Desktop, Agenten unter Windows und macOS. Das ist Teil der [Abnahme](MCP-Abnahme.md).
+
 ### Unabhängige Prüfung des Entwurfs
 
 Codex (GPT-6.2 Sol, High) hat den Entwurf am 23.12.2026, vor den Entscheidungen und den späteren Abgleichen mit `main`, unabhängig gegen Code und Herstellerdokumente geprüft. Seine Registrierungsversuche mit Claude Code und Codex waren ebenfalls erfolgreich. Den SDK-Versuch hat er nicht wiederholt. Eingearbeitet sind unter anderem die Befunde zu Freigabehinweisen, ersetzten Verteilungen, Jahreswechsel, Abbruch und Schemas. Eine vom Agenten unabhängige Bestätigung bei Datenverlust und einen lokalen Namensimport hat er empfohlen; beides entfällt durch die [Entscheidungen](#entscheidungen).

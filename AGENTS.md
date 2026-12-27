@@ -12,7 +12,7 @@ Mittagsband ist eine lokale Kursplanung in Rust mit SQLite und dem statisch eing
 - [Datenformat.md](docs/Datenformat.md): JSON-Dateien und Datenbank, Schema 1.
 - [CLI-Schuljahre.md](docs/CLI-Schuljahre.md): CLI-Handbuch.
 - [README des Desktop-Crates](crates/mittagsband-desktop/README.md) und [Desktop-Stil.md](docs/Desktop-Stil.md): Oberfläche und Gestaltung.
-- [README des MCP-Crates](crates/mittagsband-mcp/README.md) und [MCP-Agentenanbindung.md](docs/MCP-Agentenanbindung.md): Server für KI-Agenten und Konzept.
+- [README des MCP-Crates](crates/mittagsband-mcp/README.md), [MCP-Einrichtung.md](docs/MCP-Einrichtung.md) und [MCP-Agentenanbindung.md](docs/MCP-Agentenanbindung.md): Server für KI-Agenten, Anleitung und Konzept.
 - [examples/evaluation/README.md](examples/evaluation/README.md): Bewertungsfälle mit handgerechneten Erwartungen.
 - [.github/workflows/rust.yml](.github/workflows/rust.yml): technische Prüfungen und native Abnahme.
 
@@ -38,6 +38,7 @@ Den wechselnden Paketstatus ausschließlich in den dafür vorgesehenen Projektdo
 | `crates/mittagsband-mcp` | MCP-Server über stdio, Beschreibungen und Handbuch für Agenten, siehe [README](crates/mittagsband-mcp/README.md) |
 | `scripts/acceptance.py` | Unabhängige native CLI-Abnahme und exakte Rohdatenprüfung |
 | `scripts/check-cli.py` | Offline-CLI-, Backup- und SQLite-Roundtrips |
+| `scripts/mcpb.py` | Erweiterung für Claude Desktop aus dem gebauten MCP-Server |
 | `scripts/rust-notices.py` | Generierte Drittanbieter-Lizenzhinweise aus Cargo-Metadaten und `licenses/sources` |
 
 Fachlogik im gemeinsamen Kern halten. Dateidialoge und Darstellung gehören in den Adapter; lange Arbeiten laufen außerhalb des GUI-Threads. Kein Webserver und keine Browseroberfläche im aktuellen Umfang; ein optionaler Ausbau benötigt einen eigenen Auftrag. `crates/mittagsband-desktop` verwendet ein eingebettetes WebView; Oberfläche und Kern laufen dort in einem lokalen Programm ohne Webserver.

@@ -11,7 +11,7 @@ Zum Benutzen genügt eine ausführbare Datei. Die Verteilung berechnet der Solve
 - [Fachliche Planung](docs/Mittagsband-Planung.md): Datenmodell, Regeln und Verteilungsziele
 - [CLI-Handbuch](docs/CLI-Schuljahre.md)
 - [Desktop-Oberfläche](crates/mittagsband-desktop/README.md) und ihre [Gestaltung](docs/Desktop-Stil.md)
-- [MCP-Server für KI-Agenten](crates/mittagsband-mcp/README.md)
+- [KI-Agenten einrichten](docs/MCP-Einrichtung.md) und [MCP-Server](crates/mittagsband-mcp/README.md)
 - [Datenformat](docs/Datenformat.md): JSON-Dateien und Datenbank
 - [Beispieldaten](examples/README.md) und [handgerechnete Bewertungsfälle](examples/evaluation/README.md)
 - [Aufgabenpakete](docs/Aufgabenpakete.md): Arbeitsstand und offene Punkte

@@ -1,0 +1,63 @@
+# Abnahme der MCP-Einrichtung
+
+Schrittliste für den Test von Paket M5 unter Windows und macOS. Dauer je Programm etwa 20 Minuten. Es werden nur erfundene Daten verwendet; die eigene Planung bleibt unberührt.
+
+## Vorbereiten
+
+Fertige Dateien gibt es erst mit dem Release. Bis dahin auf dem Testrechner bauen; was dafür nötig ist, steht in der [README](../README.md#bauen-und-starten).
+
+```sh
+cargo build --release --locked -p mittagsband-cli
+cargo build --release --locked -p mittagsband-mcp
+cargo build --release --locked -p mittagsband-desktop
+python3 scripts/mcpb.py target/release/mittagsband-mcp       # Windows: python scripts/mcpb.py target/release/mittagsband-mcp.exe
+```
+
+Danach zwei leere Ordner für die Testplanungen anlegen, etwa `Probe-ChatGPT` und `Probe-Claude`. **Die Oberfläche immer mit dem Testordner starten**, sonst wird die eigene Planung eingetragen:
+
+```sh
+target/release/mittagsband-desktop --data-dir /voller/pfad/Probe-ChatGPT
+```
+
+## A – ChatGPT-Desktop
+
+| Nr. | Schritt | Erwartet |
+| --- | --- | --- |
+| A1 | In Mittagsband „Einstellungen“ öffnen | Datenschutzhinweis; bei „Codex und ChatGPT-Desktop“ steht „Nicht eingerichtet“ |
+| A2 | „Einrichten …“, Text lesen, „Abbrechen“ | Nichts ändert sich |
+| A3 | „Einrichten …“, „Einrichten“ | „Eingerichtet“; der gezeigte Befehl nannte den Testordner |
+| A4 | ChatGPT-Desktop ganz beenden, neu starten, Bereich „Codex“ öffnen | Unter „Settings → MCP servers“ steht `mittagsband` |
+| A5 | [Musterablauf](MCP-Einrichtung.md#musterablauf), Schritte 1 bis 8 | wie dort beschrieben |
+| A6 | Einen Satz aus dem Musterablauf in einem normalen Chat eingeben | Notieren, ob die Werkzeuge dort erscheinen |
+| A7 | In Mittagsband „Entfernen …“, ChatGPT-Desktop neu starten | „Nicht eingerichtet“; der Server ist weg |
+
+Findet Mittagsband das Programm in A1 nicht, bitte notieren und den angezeigten Eintrag von Hand einfügen.
+
+## B – Claude Desktop
+
+| Nr. | Schritt | Erwartet |
+| --- | --- | --- |
+| B1 | Die Datei aus `dist/` doppelklicken | Claude Desktop zeigt Name, Beschreibung mit Datenschutzhinweis und „Ordner mit der Planung“ |
+| B2 | Den Ordner `Probe-Claude` wählen und installieren | Die Erweiterung ist eingeschaltet, ohne Meldung von Windows oder macOS |
+| B3 | [Musterablauf](MCP-Einrichtung.md#musterablauf), Schritte 1 bis 8 | wie dort beschrieben |
+| B4 | In Schritt 5 bis 8 auf die Nachfragen achten | Notieren, bei welchen Werkzeugen Claude Desktop fragt und ob „immer erlauben“ angeboten wird |
+| B5 | Den Ordner in den Einstellungen der Erweiterung leeren, Claude Desktop neu starten, nur Schritt 1 | Der Server startet mit dem üblichen Ordner. **Nur auf einem Rechner ohne echte Planung ausführen**, sonst überspringen |
+| B6 | Die Erweiterung entfernen | Der Server ist weg, `Probe-Claude` bleibt |
+
+## Bitte notieren
+
+- Version von Windows oder macOS und des KI-Programms
+- je Zeile „ja“ oder was stattdessen geschah, am besten mit Bildschirmfoto
+- Meldungen von Windows (SmartScreen, Smart App Control) oder macOS (Gatekeeper)
+- ob ein Aufruf an falschen Angaben scheiterte und der Agent es noch einmal versuchte
+
+Danach die Testordner löschen.
+
+## Ergebnisse
+
+| Programm | System | Stand |
+| --- | --- | --- |
+| Claude Code | Linux/x64 | [erprobt am 27.12.2026](MCP-Agentenanbindung.md#erprobt-am-27122026-m5) |
+| Codex CLI | Linux/x64 | [erprobt am 27.12.2026](MCP-Agentenanbindung.md#erprobt-am-27122026-m5) |
+| ChatGPT-Desktop | Windows oder macOS | offen |
+| Claude Desktop | Windows oder macOS | offen |

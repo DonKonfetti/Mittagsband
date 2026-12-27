@@ -11,6 +11,7 @@ Gestaltungsregeln der Tauri-Oberfläche. Alle Farben und Maße stehen in [`ui/st
 ## Farben und Schrift
 
 - Farben sind als Variablen unter `:root` festgelegt. Blau kennzeichnet Hauptaktion, Auswahl und Fokus, Grün Erledigtes, Ocker Warnungen und Rot Fehler und Löschen.
+- Das Gelb `#ffc94d` des Mittagsbands kommt nur im Logo vor, weil Ocker in der Oberfläche für Warnungen steht.
 - Je Dialog gibt es höchstens eine blaue Hauptaktion. In den Ansichten ist zusätzlich der Schalter zum nächsten Schritt blau. Lösch-Schalter haben dieselbe Form wie andere Schalter, dazu eine hellrote Fläche und in Dialogen einen Papierkorb; kräftiges Rot bestätigt das Löschen erst in der Rückfrage.
 - Die Oberfläche verwendet installierte Schriften: Liberation Sans, sonst Arial oder Helvetica. Eine Schriftdatei wird nicht mitgeliefert.
 - Es gibt nur die helle Darstellung.
@@ -19,5 +20,8 @@ Gestaltungsregeln der Tauri-Oberfläche. Alle Farben und Maße stehen in [`ui/st
 
 - Beschriftungen stehen dicht über ihrer Eingabe. Ein roter Stern markiert Pflichtfelder. Einzeilige Felder sind 38 Pixel hoch und richten Text, Platzhalter und Cursor vertikal mittig aus.
 - Neue Eingaben verwenden `field`, `group` und `dialog` aus `ui/app.js`. Damit stehen Fehler am Feld, das erste fehlerhafte Feld erhält den Fokus, und die Meldung verschwindet bei der nächsten Eingabe.
+- Mehrfachauswahlen verwenden `chips`: einzelne Tasten ohne Kästchen, Ausgewähltes ist blau gefüllt, die Breite ändert sich beim Anklicken nicht. Die Klassen 1 bis 10 bilden mit `chips(…,'bar')` eine zusammenhängende, immer einzeilige Leiste mit dünnen Trennlinien.
+- Jede Taste enthält ein echtes, nur optisch verstecktes Kontrollkästchen. Es darf nicht mit `display:none` entfallen, sonst fehlen Tabulator, Leertaste und die Ansage durch Vorlesehilfen. Der Fokusrahmen liegt um die Taste; `overflow:hidden` würde ihn in der Leiste abschneiden.
+- Einzelne Kästchen (`ck` und in Tabellen) zeichnet `style.css` selbst: 18 Pixel, abgerundet, ausgewählt blau mit dünnem weißem Haken. Gesperrtes ist blasser. Bei erzwungenen Farben (Windows-Kontrastmodus) gelten Systemfarben.
 - Die Oberfläche prüft nur, was ohne Datenbestand erkennbar ist, etwa leere Pflichtfelder. Fachregeln, Folgen und Revisionsschutz prüft der Kern. Schlägt das Speichern fehl, bleiben Datenbestand und Eingaben erhalten. Nur wenn der Stand inzwischen an anderer Stelle geändert wurde oder unklar ist, ob gespeichert wurde, lädt die Oberfläche neu und schließt das veraltete Formular.
 - Rückmeldungen gehören zur auslösenden Aktion. Vor Verlusten nennt eine Rückfrage die Folgen; der Fokus liegt dabei zuerst auf „Abbrechen“.

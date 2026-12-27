@@ -11,7 +11,7 @@ const collator=new Intl.Collator('de'), cmp=collator.compare;
 const yl=y=>`${y}/${String((y+1)%100).padStart(2,'0')}`, de=d=>d.split('-').reverse().join('.');
 /* Als Grafik, weil nicht jede Systemschrift ein Häkchen enthält. */
 const BIN='<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5h11M6 4.5v-2h4v2M4 4.5l.6 9h6.8l.6-9M6.6 7v4M9.4 7v4"/></svg>';
-const LOGO='<svg viewBox="0 0 96 96" width="26" height="26" aria-hidden="true"><rect width="96" height="96" rx="29" fill="#294cb4"/><path d="M23 30.9H73M23 65.4H57.6" stroke="#fff" stroke-width="7.8" stroke-linecap="round"/></svg>'; // wie icons/icon.svg
+const LOGO='<svg viewBox="0 0 96 96" width="26" height="26" aria-hidden="true"><rect width="96" height="96" rx="24" fill="#294cb4"/><rect x="18" y="20" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="40" y="20" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="62" y="20" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="18" y="62" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="40" y="62" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="62" y="62" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="18" y="40" width="60" height="16" rx="5" fill="#ffc94d"/></svg>'; // wie icons/icon.svg
 const EXTERN='<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5M11.5 9.5v4h-9v-9h4"/></svg>';
 const TICK='<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M3 8.5l3.3 3.3L13 5"/></svg>';
 const pl=(n,a,b)=>`${n} ${n===1?a:b}`;
@@ -78,7 +78,8 @@ const REQ=' <b style="color:var(--bad)" title="Pflichtfeld">*</b>';
 const field=(n,l,inp,req=1)=>`<label class="f"><span>${l}${req?REQ:''}</span>${inp}<div class="err" role="alert" data-e="${n}"></div></label>`;
 const opts=(o,v)=>Object.entries(o).map(([k,t])=>`<option value="${esc(k)}"${String(v)===k?' selected':''}>${esc(t)}</option>`).join('');
 const chip=(n,v,t,on)=>`<label><input type="checkbox" name="${n}" value="${esc(v)}"${on?' checked':''}>${esc(t)}</label>`;
-const chips=(n,list,on)=>`<div class="chips" id="c-${n}">${list.map(([v,t])=>chip(n,v,t,on.includes(v))).join('')}</div>`;
+/* `look` 'bar' reiht alle Tasten zu einer einzeiligen Leiste. */
+const chips=(n,list,on,look='')=>`<div class="chips ${look}" id="c-${n}">${list.map(([v,t])=>chip(n,v,t,on.includes(v))).join('')}</div>`;
 const group=(l,body)=>`<div class="f" role="group" aria-label="${l.replace(/<.*/,'').trim()}"><span>${l}</span>${body}</div>`;
 /* Ein Formular im Dialog. `save` und `del` melden mit true, dass der Dialog fertig ist. Ohne `save` gibt es nur „Schließen“. */
 function dialog({title,body,save,yes='Speichern',more,del,delText,back,init,wide}){ const d=$('#dlg'); let running=false;
@@ -140,7 +141,7 @@ function courseDlg(c){ const p=P(),v=c?S.courses[c]:{name:'',lead:''};
 function offerDlg(c,day,id){ const p=P(),o=p.offers.find(o=>o.id===id),t=o||p.offers.find(o=>o.course===c),v={cap:t?t.cap:20,grades:t?.grades||[],genders:t?.genders||[],marks:t?.marks||[]},name=o?cname(o):S.courses[c].name,title=`${name} am ${DAY[day]}`;
   const FOR={'':'Alle',female:'Nur Schülerinnen (weiblich)',male:'Nur Schüler (männlich)'}, key=v.genders.length===1&&FOR[v.genders[0]]?v.genders[0]:v.genders.length?'*':''; if(key==='*')FOR['*']='Nur '+v.genders.map(g=>GEN[g]||g).join(', ');
   dialog({title,yes:o?'Speichern':'Anbieten',body:`${field('cap','Plätze',`<input name="cap" inputmode="numeric" autocomplete="off" autofocus value="${v.cap??''}" placeholder="unbegrenzt" style="width:130px">`,0)}
-  ${group('Für welche Klassen? <span class="mut">Ohne Auswahl für alle.</span>',chips('grades',Object.keys(GRADES).map(g=>[+g,g]),v.grades))}
+  ${group('Für welche Klassen? <span class="mut">Ohne Auswahl für alle.</span>',chips('grades',Object.keys(GRADES).map(g=>[+g,g]),v.grades,'bar'))}
   ${field('gender','Für wen?',`<select name="gender">${opts(FOR,key)}</select>`,0)}
   ${marksField('Nur mit diesen Merkmalen',v.marks,[],o?.other.length?`<p class="mut">Außerdem gilt unverändert: ${esc(o.other.join(', '))}</p>`:'')}`,
   init:marksInit,

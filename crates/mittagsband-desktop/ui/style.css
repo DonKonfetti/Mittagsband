@@ -17,8 +17,14 @@ button.del svg{vertical-align:-3px;margin-right:7px}
 button:disabled{cursor:not-allowed;opacity:.45}
 :focus-visible{outline:3px solid #8fa8f0;outline-offset:1px}
 input:not([type=checkbox]):not([type=radio]),select{height:38px;width:100%;border:1px solid var(--edge);border-radius:7px;background:#fff;padding:0 11px}
-select:disabled,input:disabled{background:var(--side)!important;color:var(--mut);opacity:1;cursor:not-allowed}
+select:disabled,input:disabled:not([type=checkbox]){background:var(--side)!important;color:var(--mut);opacity:1;cursor:not-allowed}
 input[type=checkbox],input[type=radio]{width:18px;height:18px;margin:0;accent-color:var(--blue);flex:none}
+/* Kästchen selbst zeichnen, damit sie in jedem WebView gleich aussehen */
+input[type=checkbox]{appearance:none;border:1.5px solid var(--edge);border-radius:5px;background:#fff center/14px no-repeat;cursor:pointer}
+input[type=checkbox]:checked{border-color:var(--blue);background-color:var(--blue);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='white' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 7.4l2.7 2.7L11 4.4'/%3E%3C/svg%3E")}
+input[type=checkbox]:hover:not(:disabled,:checked),.ck:hover input:not(:disabled,:checked){border-color:var(--blue);background-color:var(--soft)}
+input[type=checkbox]:hover:not(:disabled):checked,.ck:hover input:not(:disabled):checked{border-color:#1f3c94;background-color:#1f3c94}
+input[type=checkbox]:disabled{opacity:.45;cursor:not-allowed}.ck:has(:disabled){color:var(--mut);cursor:not-allowed}
 td input[type=checkbox]{vertical-align:middle}#twin:empty,#drop:empty,#yr:empty,#known:empty{display:none}#twin .note{margin:0 0 6px}.take td small{display:block}
 .mut{color:var(--mut)}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.grow{flex:1}
 /* Hinweisleiste für Beispieldaten */
@@ -111,7 +117,23 @@ dialog h2{padding:20px 24px 0}.dc{padding:16px 24px;overflow:auto;display:grid;g
 .df{padding:14px 24px;border-top:1px solid var(--line);display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .err{color:var(--bad);font-size:14px;margin-top:4px}.err:empty{display:none}
-.chips{display:flex;gap:6px;flex-wrap:wrap}.chips label{display:flex;gap:7px;align-items:center;border:1px solid #b8c2d3;border-radius:7px;padding:6px 10px;cursor:pointer}.chips label:has(:checked){background:var(--soft);border-color:var(--blue)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+/* Das echte Kontrollkästchen liegt unsichtbar über der ganzen Taste: Tastatur und Vorlesehilfen brauchen es.
+   Mausklicks nimmt die Beschriftung an, damit ein Rechtsklick kein Kontextmenü für Eingabefelder öffnet. */
+.chips label{position:relative;display:flex;justify-content:center;min-width:40px;border:1px solid #b8c2d3;border-radius:7px;padding:6px 10px;cursor:pointer;overflow-wrap:anywhere}
+.chips input[type=checkbox]{position:absolute;inset:0;width:100%;height:100%;opacity:0;pointer-events:none}
+.chips label:hover{background:var(--soft)}.chips label:has(:checked){background:var(--blue);border-color:var(--blue);color:#fff}.chips label:hover:has(:checked){background:#1f3c94}
+.chips label:has(:focus-visible){outline:3px solid #8fa8f0;outline-offset:1px;box-shadow:0 0 0 1px #fff;z-index:1}
+.chips label:has(:disabled){opacity:.45;cursor:not-allowed}.chips label:has(:disabled:not(:checked)){background:var(--side)}.chips label:has(:disabled:checked){background:var(--blue)}
+/* Zusammenhängende Leiste. Ohne overflow:hidden, das den Fokusrahmen abschneiden würde. */
+.chips.bar{flex-wrap:nowrap;gap:0;border:1px solid var(--edge);border-radius:7px}
+.chips.bar label{flex:1;min-width:0;padding:6px 0;border-width:0;border-radius:0}.chips.bar label+label{border-left:1px solid var(--line)}
+.chips.bar label:first-child{border-radius:6px 0 0 6px}.chips.bar label:last-child{border-radius:0 6px 6px 0}
+/* Erzwungene Farben (Windows-Kontrastmodus) ersetzen Flächen; die Auswahl braucht dort Systemfarben. */
+@media(forced-colors:active){input[type=checkbox]{appearance:auto;background:none!important}
+.chips label:has(:checked){forced-color-adjust:none;background:Highlight!important;border-color:HighlightText!important;color:HighlightText}
+.chips label:hover:not(:has(:disabled)){text-decoration:underline}
+.chips label:has(:checked:focus-visible){outline-color:CanvasText;box-shadow:0 0 0 1px Canvas}.chips label:has(:disabled:not(:checked)){color:GrayText}}
 .ck{display:flex;gap:10px;align-items:center;cursor:pointer}
 #ask{width:min(440px,calc(100vw - 32px))}#ask p{overflow-wrap:anywhere}
 #toast,.toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:#1b2940;color:#fff;padding:10px 18px;border-radius:8px;z-index:20}

@@ -1325,6 +1325,38 @@ fn a_running_backup_keeps_the_window_open_but_not_forever() {
 }
 
 #[test]
+fn only_a_loaded_page_delays_closing() {
+    let closing = crate::Closing::default();
+    assert!(!closing.wait(|| panic!("Noch niemand da, der antwortet")));
+    closing.page_loaded();
+    assert!(closing.wait(|| true));
+    // Solange die Antwort aussteht, wird nicht erneut gefragt.
+    assert!(closing.wait(|| panic!("Schon gefragt")));
+    closing.answered();
+    assert!(closing.wait(|| true));
+    let Some(long_ago) = Instant::now().checked_sub(Duration::from_secs(4)) else {
+        return;
+    };
+    closing.page().asked = Some(long_ago);
+    assert!(!closing.wait(|| panic!("Schon gefragt")));
+}
+
+#[test]
+fn loading_makes_closing_wait_for_the_page() {
+    let directory = tempfile::tempdir().unwrap();
+    let tauri = configure(
+        tauri::test::mock_builder(),
+        Arc::new(App::own(directory.path())),
+    )
+    .build(tauri::generate_context!())
+    .unwrap();
+    let wait = || tauri.state::<crate::Closing>().wait(|| true);
+    assert!(!wait());
+    tauri::async_runtime::block_on(crate::load(tauri.state(), tauri.state())).unwrap();
+    assert!(wait());
+}
+
+#[test]
 fn backups_open_a_new_computer() {
     let source = tempfile::tempdir().unwrap();
     let app = App::own(source.path());

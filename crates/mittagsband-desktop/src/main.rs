@@ -111,7 +111,8 @@ async fn work<T: Send + 'static>(
 }
 
 #[tauri::command]
-async fn load(state: State<'_, Shared>) -> Answer<Start> {
+async fn load(state: State<'_, Shared>, closing: State<'_, Closing>) -> Answer<Start> {
+    closing.page_loaded();
     work(state, "load", |app| Ok(app.start())).await
 }
 #[tauri::command]
@@ -468,13 +469,50 @@ fn is_own_page(url: &tauri::Url) -> bool {
     (url.scheme(), url.host_str()) == own && url.port().is_none()
 }
 
-/// Seit wann das Fenster auf ausstehende Speichervorgänge der Oberfläche wartet.
+/// Stand beim Schließen: Das Fenster wartet auf ausstehende Speichervorgänge der Oberfläche.
 #[derive(Default)]
-struct Closing(Mutex<Option<Instant>>);
+struct Closing(Mutex<Page>);
+
+#[derive(Default)]
+struct Page {
+    /// Vorher gibt es `closing()` noch nicht; eine Frage bliebe unbeantwortet.
+    loaded: bool,
+    /// Seit wann eine Antwort aussteht.
+    asked: Option<Instant>,
+}
 
 impl Closing {
     /// Antwortet die Oberfläche nicht, schließt ein weiterer Klick nach dieser Zeit trotzdem.
     const PATIENCE: Duration = Duration::from_secs(3);
+
+    fn page(&self) -> std::sync::MutexGuard<'_, Page> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `load` ist der erste Aufruf der Oberfläche, sobald ihr Skript ganz ausgeführt ist.
+    fn page_loaded(&self) {
+        self.page().loaded = true;
+    }
+
+    /// Ob das Fenster auf die Oberfläche warten muss. `ask` fragt sie und meldet, ob das gelang.
+    /// Eine noch nicht geladene Oberfläche hat nichts zu speichern.
+    fn wait(&self, ask: impl FnOnce() -> bool) -> bool {
+        let mut page = self.page();
+        if !page.loaded {
+            return false;
+        }
+        match page.asked {
+            Some(since) => since.elapsed() < Self::PATIENCE,
+            None => {
+                page.asked = Some(Instant::now());
+                ask()
+            }
+        }
+    }
+
+    fn answered(&self) {
+        self.page().asked = None;
+    }
 }
 
 fn on_window_event<R: tauri::Runtime>(window: &Window<R>, event: &WindowEvent) {
@@ -488,17 +526,11 @@ fn on_window_event<R: tauri::Runtime>(window: &Window<R>, event: &WindowEvent) {
         }
         return api.prevent_close();
     }
-    let closing = window.state::<Closing>();
-    let mut since = closing.0.lock().unwrap_or_else(PoisonError::into_inner);
-    let wait = match *since {
-        Some(start) => start.elapsed() < Closing::PATIENCE,
-        None => {
-            *since = Some(Instant::now());
-            window
-                .get_webview_window(window.label())
-                .is_some_and(|w| w.eval("closing()").is_ok())
-        }
-    };
+    let wait = window.state::<Closing>().wait(|| {
+        window
+            .get_webview_window(window.label())
+            .is_some_and(|w| w.eval("closing()").is_ok())
+    });
     if wait || !backups.close() {
         api.prevent_close();
     } else {
@@ -515,7 +547,7 @@ fn close<R: tauri::Runtime>(
     closing: State<'_, Closing>,
     ready: bool,
 ) {
-    *closing.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    closing.answered();
     if ready
         && backups.close()
         && let Err(error) = window.destroy()

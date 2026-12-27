@@ -445,7 +445,7 @@ Codex (GPT-6.2 Sol, High) hat den Entwurf am 23.12.2026, vor den Entscheidungen 
 
 CLI, Oberfläche und Server werden zusammen und in derselben Version ausgeliefert, denn sie teilen sich die Datenbank. Die Erweiterung für Claude Desktop enthält den Server zusätzlich; weicht dessen Stand ab, weist er eine unpassende Datenbank wie jedes der Programme unverändert ab.
 
-Die Agenten merken sich den vollständigen Pfad zum Server. Wird die Datei verschoben, muss sie neu eingetragen werden. Unter Linux liegt der Server deshalb als eigene Datei neben dem AppImage: Dessen Inhalt hat bei jedem Start einen anderen Pfad.
+Die Agenten merken sich den vollständigen Pfad zum Server. Wird die Datei verschoben, muss sie neu eingetragen werden. Fest ist er unter Linux mit `/usr/bin/mittagsband-mcp`; unter macOS liegt der Server in der App, unter Windows im entpackten Ordner.
 
 **Zuerst unterstützt:**
 
@@ -487,7 +487,7 @@ mittagsband mcp uninstall --client codex
 
 Die Oberfläche bietet dasselbe in den Einstellungen an ([Issue 8](https://github.com/DonKonfetti/Mittagsband/issues/8)). Beide verwenden dieselben Funktionen des Kerns:
 
-- Server neben dem eigenen Programm suchen, beim AppImage neben dessen Datei. Fehlt er, nennt die Meldung den erwarteten Ort.
+- Server neben dem eigenen Programm suchen; in jedem Paket liegen alle drei Programme im selben Ordner. Fehlt er, nennt die Meldung den erwarteten Ort.
 - Installierte Agenten erkennen. Unter macOS kennt ein per Doppelklick gestartetes Programm den Suchpfad der Shell nicht; deshalb auch an den üblichen Orten suchen.
 - Eintragen, Stand abfragen und entfernen. Vorher zeigen, was ausgeführt wird, und das Programm des Herstellers aufrufen, statt fremde Dateien selbst zu ändern. Fehlt es, den fertigen Eintrag zum Einfügen ausgeben.
 

@@ -10,15 +10,11 @@ mkdir -p "$(dirname "$picture")"
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; rm -rf "$data"' EXIT
 
-# Nur ein Fenster dieses Programms zählt; ein AppImage startet es als Kindprozess.
+# Nur ein Fenster dieses Programms zählt.
 window_shown() {
-  local window owner
+  local window
   for window in $(xdotool search --onlyvisible --name '^Mittagsband$' 2>/dev/null); do
-    owner=$(xdotool getwindowpid "$window" 2>/dev/null) || continue
-    while [ "${owner:-0}" -gt 1 ]; do
-      [ "$owner" = "$pid" ] && return 0
-      owner=$(ps -o ppid= -p "$owner" | tr -d ' ')
-    done
+    [ "$(xdotool getwindowpid "$window" 2>/dev/null)" = "$pid" ] && return 0
   done
   return 1
 }

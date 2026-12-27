@@ -38,6 +38,7 @@ Den wechselnden Paketstatus ausschließlich in den dafür vorgesehenen Projektdo
 | `crates/mittagsband-mcp` | MCP-Server über stdio, Beschreibungen und Handbuch für Agenten, siehe [README](crates/mittagsband-mcp/README.md) |
 | `scripts/acceptance.py` | Unabhängige native CLI-Abnahme und exakte Rohdatenprüfung |
 | `scripts/check-cli.py` | Offline-CLI-, Backup- und SQLite-Roundtrips |
+| `scripts/package.py`, `packaging/` | Gemeinsame Pakete aus CLI, MCP-Server und Oberfläche; geprüft mit `scripts/check-linux-package.sh` und `scripts/check-zip.sh` |
 | `scripts/rust-notices.py` | Generierte Drittanbieter-Lizenzhinweise aus Cargo-Metadaten und `licenses/sources` |
 
 Fachlogik im gemeinsamen Kern halten. Dateidialoge und Darstellung gehören in den Adapter; lange Arbeiten laufen außerhalb des GUI-Threads. Kein Webserver und keine Browseroberfläche im aktuellen Umfang; ein optionaler Ausbau benötigt einen eigenen Auftrag. `crates/mittagsband-desktop` verwendet ein eingebettetes WebView; Oberfläche und Kern laufen dort in einem lokalen Programm ohne Webserver.
@@ -86,7 +87,7 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 python3 scripts/check-cli.py --binary target/release/mittagsband
 ```
 
-Unter Windows `target/release/mittagsband.exe` verwenden. `--workspace` schließt die Desktop-Oberfläche ein; dafür benötigt Linux die Entwicklungspakete von WebKitGTK 4.1. Fehlen sie, `cargo test` und `cargo clippy` mit `--exclude mittagsband-desktop` ausführen und die Einschränkung nennen. Alle Builds brauchen für HiGHS einen C++-Compiler, CMake und libclang. Änderungen an Solver oder Optimierung zusätzlich mit `scripts/acceptance.py` gemäß README prüfen. Änderungen an der Oberfläche zusätzlich mit den [Fenstertests](crates/mittagsband-desktop/README.md#prüfen) prüfen; Linux benötigt eine grafische Sitzung oder Xvfb.
+Unter Windows `target/release/mittagsband.exe` verwenden. `--workspace` schließt die Desktop-Oberfläche ein; dafür benötigt Linux die Entwicklungspakete von WebKitGTK 4.1. Fehlen sie, `cargo test` und `cargo clippy` mit `--exclude mittagsband-desktop` ausführen und die Einschränkung nennen. Alle Builds brauchen für HiGHS einen C++-Compiler, CMake und libclang. Änderungen an Solver oder Optimierung zusätzlich mit `scripts/acceptance.py` gemäß README prüfen. Änderungen an der Oberfläche zusätzlich mit den [Fenstertests](crates/mittagsband-desktop/README.md#prüfen) prüfen; Linux benötigt eine grafische Sitzung oder Xvfb. Änderungen am Paketbau zusätzlich mit den [Paketprüfungen](README.md#pakete) prüfen.
 
 Aufgabenpakete erst abschließen, wenn Teilaufgaben und Abnahmekriterien erfüllt sind. Vorgeschriebene dedizierte Reviews durchführen, Findings beheben und native CI-Ergebnisse für alle Zielplattformen nachvollziehbar dokumentieren. Ein lokaler Cross-Build ersetzt keine native Abnahme. Commit/Push nur im Rahmen des Auftrags; diese Datei allein ist kein Auftrag zur Veröffentlichung.
 

@@ -34,20 +34,6 @@ fn launch(done: impl FnOnce(Result<()>) + 'static) -> Result<()> {
     let context = gdk::Display::default()
         .and_then(|display| display.app_launch_context())
         .context("Kein Bildschirm.")?;
-    // Mit den Bibliotheken aus dem AppImage startet ein Browser des Systems womöglich nicht.
-    if let Some(bundle) = std::env::var_os("APPDIR").filter(|path| !path.is_empty()) {
-        for (name, value) in std::env::vars_os() {
-            let (bundled, own): (Vec<_>, Vec<_>) =
-                std::env::split_paths(&value).partition(|path| path.starts_with(&bundle));
-            if bundled.is_empty() {
-                continue;
-            }
-            match std::env::join_paths(own) {
-                Ok(own) if !own.is_empty() => context.setenv(name, own),
-                _ => context.unsetenv(name),
-            }
-        }
-    }
     browser.launch_uris_async(
         &[PROJECT_PAGE],
         Some(&context),

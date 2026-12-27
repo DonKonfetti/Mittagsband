@@ -17,6 +17,8 @@ claude mcp add --scope user mittagsband -- /pfad/mittagsband-mcp --data-dir /pfa
 codex mcp add mittagsband -- /pfad/mittagsband-mcp --data-dir /pfad/planung
 ```
 
+Der Server liegt auch in den [Paketen](../../README.md#pakete) mit CLI und Oberfläche: unter Linux als `/usr/bin/mittagsband-mcp`, unter macOS als `Mittagsband.app/Contents/MacOS/mittagsband-mcp`, unter Windows neben den anderen EXE-Dateien.
+
 | Option | Bedeutung |
 | --- | --- |
 | `--data-dir ORDNER` | Ordner mit der Planung. Ohne die Option gilt wie bei CLI und Oberfläche `.mittagsband` im Benutzerverzeichnis. |
@@ -83,7 +85,7 @@ Gibt es keine Planung, meldet der Server das. Er legt erst eine an, wenn der Age
 
 ## Lizenzhinweise
 
-Der Server zeigt sie nicht selbst an, weil stdout dem Protokoll gehört. Es gilt die gemeinsame Datei [rust-THIRD_PARTY_NOTICES.txt](../../licenses/rust-THIRD_PARTY_NOTICES.txt), die auch `mittagsband licenses` ausgibt. Wer den Server weitergibt, legt sie bei.
+Der Server zeigt sie nicht selbst an, weil stdout dem Protokoll gehört. Es gilt die gemeinsame Datei [rust-THIRD_PARTY_NOTICES.txt](../../licenses/rust-THIRD_PARTY_NOTICES.txt), die auch `mittagsband licenses` ausgibt. Sie liegt jedem Paket bei; wer den Server einzeln weitergibt, legt sie dazu.
 
 ## Aufbau
 

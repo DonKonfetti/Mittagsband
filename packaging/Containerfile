@@ -1,0 +1,13 @@
+# Build environment for the Linux packages, the same system as in the pipeline. See README.md.
+FROM docker.io/library/ubuntu:22.04
+COPY ubuntu-packages.txt /
+RUN apt-get update \
+ && xargs apt-get install -y --no-install-recommends ca-certificates curl < /ubuntu-packages.txt
+ADD --chmod=755 https://static.rust-lang.org/rustup/archive/1.29.0/x86_64-unknown-linux-gnu/rustup-init /rustup-init
+RUN echo '4acc9acc76d5079515b46346a485974457b5a79893cfb01112423c89aeb5aa10  /rustup-init' | sha256sum --check \
+ && /rustup-init -y --profile minimal --default-toolchain none
+ENV PATH=/root/.cargo/bin:$PATH
+# Never reuse programs that a newer system has built: they would need its glibc.
+ENV CARGO_TARGET_DIR=/source/target/ubuntu
+WORKDIR /source
+CMD ["python3", "scripts/package.py"]

@@ -10,7 +10,7 @@ Die Desktop-Oberfläche mit [Tauri](https://tauri.app/) führt in fünf Schritte
 - HiGHS ist eingebaut; zum Verteilen sind weder Download noch Netz nötig.
 - „Daten sichern“ speichert die gesamte Planung in eine Datei und spielt sie wieder ein.
 - „Über Mittagsband“ unten links nennt Version und Lizenz und öffnet auf Klick die Projektseite bei GitHub im Standardbrowser, auch ohne Planung. Lässt sich kein Browser öffnen, nennt eine Meldung die Adresse; unter Windows ist das nur eingeschränkt erkennbar.
-- „Lizenzhinweise“ in diesem Dialog zeigt die Lizenztexte aller enthaltenen Rust-Pakete, der Rust-Standardbibliothek und weiterer eingebauter Teile. Systembibliotheken, die das AppImage mitbringt (etwa WebKitGTK), stehen dort nicht.
+- „Lizenzhinweise“ in diesem Dialog zeigt die Lizenztexte aller enthaltenen Rust-Pakete, der Rust-Standardbibliothek und weiterer eingebauter Teile. Systembibliotheken wie WebKitGTK stehen dort nicht, weil Mittagsband sie nicht mitliefert.
 - Nicht enthalten: Einstellungen, Import und Export.
 
 ## Starten
@@ -21,7 +21,7 @@ Die Desktop-Oberfläche mit [Tauri](https://tauri.app/) führt in fünf Schritte
 | `--data-dir ORDNER` | dauerhafte Planung in diesem Ordner |
 | `--beispiele 200` | 200 erfundene Schüler in einem temporären Ordner, der beim Schließen gelöscht wird |
 
-Unter Linux legt `mittagsband-desktop --menueintrag` einmalig einen Eintrag mit Symbol im Anwendungsmenü an. Ohne ihn zeigt GNOME unter Wayland beim Fensterwechsel nur ein allgemeines Symbol. Der Aufruf schreibt zwei Dateien nach `~/.local/share` und nennt sie.
+RPM und DEB bringen einen Eintrag im Anwendungsmenü mit. Für ein selbst gebautes Programm legt ihn unter Linux `mittagsband-desktop --menueintrag` einmalig an. Ohne ihn zeigt GNOME unter Wayland beim Fensterwechsel nur ein allgemeines Symbol. Der Aufruf schreibt zwei Dateien nach `~/.local/share` und nennt sie. Sie gehen dem Eintrag aus einem Paket vor; nach dessen Installation deshalb löschen.
 
 Beim ersten Start wird erst nach einem Klick auf „Neue Planung beginnen“ etwas angelegt. Eine beschädigte oder inkompatible Datei wird gemeldet und nicht verändert.
 
@@ -74,13 +74,13 @@ cargo run --release --locked -p mittagsband-desktop -- --beispiele 200
 
 Das Crate gehört zum gemeinsamen Cargo-Workspace; das Programm liegt danach unter `target/release` im Hauptverzeichnis. Die CLI lässt sich ohne WebKitGTK bauen: `cargo build -p mittagsband-cli`.
 
-AppImage mit installiertem `tauri-cli` 2, am besten auf einem alten System wie Ubuntu 22.04: in diesem Ordner `cargo tauri build --bundles appimage -- --locked`.
+Fertige Pakete mit allen drei Programmen baut `scripts/package.py`, siehe [Pakete](../../README.md#pakete).
 
-Der Job „Desktop“ in der [Pipeline](../../.github/workflows/rust.yml) baut nativ unter Windows/x64, Linux/x64 (Ubuntu 22.04) und macOS/ARM64, verteilt mit dem eingebauten HiGHS und bricht eine Berechnung ab. Formatprüfung, Clippy und die übrigen Tests laufen im gemeinsamen Job für den ganzen Workspace; die Tests des Desktop-Crates laufen zusätzlich unter Ubuntu 22.04. Die Fenstertests laufen nur unter Linux. Unter macOS und Windows prüft er, ob sich ein Fenster öffnet und dabei nichts ohne Zustimmung entsteht, unter Windows auch das Schließen, kurz nach dem Öffnen wie bei geladener Oberfläche. Dateidialoge und Drucken prüft er nirgends.
+Der Job „Desktop“ in der [Pipeline](../../.github/workflows/rust.yml) baut nativ unter Windows/x64, Linux/x64 (Ubuntu 22.04) und macOS/ARM64, verteilt mit dem eingebauten HiGHS und bricht eine Berechnung ab. Formatprüfung, Clippy und die übrigen Tests laufen im gemeinsamen Job für den ganzen Workspace; die Tests des Desktop-Crates laufen zusätzlich unter Ubuntu 22.04. Die Fenstertests laufen nur unter Linux. Unter macOS und Windows prüft er, ob sich ein Fenster öffnet und dabei nichts ohne Zustimmung entsteht, unter Windows auch das Schließen, kurz nach dem Öffnen wie bei geladener Oberfläche. Dafür verwendet er die Programme aus dem fertigen [Paket](../../README.md#pakete). Dateidialoge und Drucken prüft er nirgends.
 
-Die Pipeline bietet nur Bildschirmfotos zum Herunterladen an, nicht die Programme selbst: Dafür fehlen noch die Pakete ([T5](../../docs/Aufgabenpakete.md#desktop-oberfläche)). Bis dahin selbst bauen: Unter Windows entsteht eine einzelne EXE ohne weitere DLL, unter Linux ein AppImage und unter macOS mit `cargo tauri build --bundles app -- --locked` eine nur ad hoc signierte `Mittagsband.app`.
+Die Pipeline bietet nur Bildschirmfotos zum Herunterladen an, weder Programme noch Pakete: Die gibt es erst mit einem Release ([T5](../../docs/Aufgabenpakete.md#desktop-oberfläche)). Bis dahin selbst bauen.
 
-macOS blockiert eine von einem anderen Rechner geladene App beim ersten Start, weil sie nicht mit einem Apple-Zertifikat signiert ist. Zum Testen lässt sie sich unter „Systemeinstellungen → Datenschutz & Sicherheit“ freigeben.
+macOS blockiert eine von einem anderen Rechner geladene App beim ersten Start, weil sie nur ad hoc und nicht mit einem Apple-Zertifikat signiert ist. Zum Testen lässt sie sich unter „Systemeinstellungen → Datenschutz & Sicherheit“ freigeben.
 
 ## Prüfen
 
@@ -98,7 +98,7 @@ cargo test --release --locked eingebautes_highs -- --ignored --nocapture
 cargo test --release --locked zeiten -- --ignored --nocapture
 ```
 
-`ablauf.mjs` bedient das echte Fenster nur mit der Tastatur, `planung.mjs` legt ab leerem Bestand eine Planung über zwei Schuljahre an und löscht sie wieder, `erststart.mjs` prüft Anlegen, Neustart, Konflikte mit der CLI, Schließen während des Speicherns, ungültige Einstellungen, das Verteilen mit eingebautem HiGHS ohne Netz, das Betriebsprotokoll, eine beschädigte Datei und den Link zur Projektseite; ein Platzhalter ersetzt dabei den Browser. `sicherung.mjs` speichert und spielt ein, auch auf einem leeren Rechner und nach einer Beschädigung; ein Platzhalter ersetzt dabei den Dateidialog. Geprüft wird auch, dass ein fehlender Dateidialog gemeldet wird, dass ein offener das Schließen nicht verhindert und dass das Fenster offen bleibt, solange eine Sicherung läuft. `highs.mjs` und `eingebautes_highs` verteilen größere erfundene Bestände mit dem eingebauten HiGHS und brechen eine laufende Berechnung ab. Keine Prüfung lädt etwas herunter. Unter Linux benötigen die Skripte `WebKitWebDriver` und `xdotool`, unter Windows `tauri-driver` und `msedgedriver`; der Windows-Weg ist noch nicht ausprobiert. `start.sh` prüft unter Linux und macOS nur, dass sich das Fenster öffnet und ohne Zustimmung nichts entsteht. Ohne grafische Sitzung hilft unter Linux `bash tests/xvfb.sh` vor dem Aufruf.
+`ablauf.mjs` bedient das echte Fenster nur mit der Tastatur, `planung.mjs` legt ab leerem Bestand eine Planung über zwei Schuljahre an und löscht sie wieder, `erststart.mjs` prüft Anlegen, Neustart, Konflikte mit der CLI, Schließen während des Speicherns, ungültige Einstellungen, das Verteilen mit eingebautem HiGHS ohne Netz, das Betriebsprotokoll, eine beschädigte Datei und den Link zur Projektseite; ein Platzhalter ersetzt dabei den Browser. `sicherung.mjs` speichert und spielt ein, auch auf einem leeren Rechner und nach einer Beschädigung; ein Platzhalter ersetzt dabei den Dateidialog. Geprüft wird auch, dass ein fehlender Dateidialog gemeldet wird, dass ein offener das Schließen nicht verhindert und dass das Fenster offen bleibt, solange eine Sicherung läuft. `highs.mjs` und `eingebautes_highs` verteilen größere erfundene Bestände mit dem eingebauten HiGHS und brechen eine laufende Berechnung ab. Keine Prüfung lädt etwas herunter. Unter Linux benötigen die Skripte `WebKitWebDriver` und `xdotool`, unter Windows `tauri-driver` und `msedgedriver`; der Windows-Weg ist noch nicht ausprobiert. `start.sh` prüft unter Linux und macOS nur, dass sich das Fenster öffnet und ohne Zustimmung nichts entsteht, `start.ps1` unter Windows auch das Schließen. Ohne grafische Sitzung hilft unter Linux `bash tests/xvfb.sh` vor dem Aufruf.
 
 ## Hinweise zur Umsetzung
 

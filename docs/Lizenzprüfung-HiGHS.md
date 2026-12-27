@@ -26,7 +26,7 @@ Die Texte liegen unter `licenses/sources/highs-sys-1.16.1/` und stehen in den Dr
 
 ### Laufzeitbibliotheken
 
-- **Linux:** glibc, libstdc++ und libgcc bleiben dynamisch gelinkt und kommen vom System, ebenso WebKitGTK und GTK der Oberfläche. Ein AppImage, das sie mitbrächte, wird nicht weitergegeben.
+- **Linux:** glibc, libstdc++ und libgcc bleiben dynamisch gelinkt und kommen vom System, ebenso WebKitGTK und GTK der Oberfläche. RPM und DEB fordern sie als Pakete der Distribution an und bringen keine Bibliothek mit; die Pipeline prüft den Inhalt. Ein AppImage gibt es deshalb nicht.
 - **macOS:** libc++ gehört zum System.
 - **Windows:** Die Visual-C++-Laufzeit wird statisch gelinkt, damit die EXE ohne mitgelieferte DLL startet. Die Oberfläche nutzt nur die Universal CRT dynamisch, die zu Windows gehört. Bedingungen: [unten](#statische-visual-c-laufzeit).
 
@@ -65,9 +65,17 @@ Zwei Einstellungen binden Code von Microsoft in die EXE-Dateien ein: `+crt-stati
 
 ## Zugang zu den Hinweisen
 
-Die CLI zeigt sie mit `licenses`, die Oberfläche unter „Über Mittagsband“ → „Lizenzhinweise“. **Der MCP-Server bekommt keine eigene Ausgabe:** Ihn startet der Agent und kein Mensch, stdout gehört dem Protokoll, und im gemeinsamen Paket liegen die Datei und die CLI daneben. Wer den Server allein weitergibt, muss die Datei beilegen.
+Die CLI zeigt sie mit `licenses`, die Oberfläche unter „Über Mittagsband“ → „Lizenzhinweise“. **Der MCP-Server bekommt keine eigene Ausgabe:** Ihn startet der Agent und kein Mensch, stdout gehört dem Protokoll, und im gemeinsamen Paket liegen die Datei und die CLI bei. Wer den Server allein weitergibt, muss die Datei beilegen.
+
+**Pakete:** `scripts/package.py` legt jedem Paket `LICENSE` und `rust-THIRD_PARTY_NOTICES.txt` bei, und die Pipeline vergleicht beide mit dem Repository.
+
+| Paket | Ort der Dateien |
+| --- | --- |
+| RPM und DEB | `/usr/share/licenses/mittagsband`; im DEB zusätzlich `/usr/share/doc/mittagsband/copyright` |
+| ZIP für Windows | neben den Programmen |
+| ZIP für macOS | neben der App und in ihr unter `Contents/Resources`, damit sie beim Verschieben dabeibleiben |
 
 ## Offen
 
 - [Statische Visual-C++-Laufzeit](#statische-visual-c-laufzeit): beim Bauen der Pakete SDK-Version und gelinkte Bibliotheken der Windows-Programme festhalten.
-- Die Datei mit den Hinweisen und die MIT-Lizenz von Mittagsband jedem Paket beilegen, siehe Paket [T5](Aufgabenpakete.md#desktop-oberfläche). Bis dahin lädt die Pipeline keines der Programme hoch.
+- Release-Workflow, siehe Paket [T5](Aufgabenpakete.md#desktop-oberfläche). Bis dahin gibt es keine Programme zum Herunterladen; auch danach lädt die Pipeline sie nur bei Releases hoch.

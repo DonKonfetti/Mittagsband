@@ -117,9 +117,10 @@ dialog h2{padding:20px 24px 0}.dc{padding:16px 24px;overflow:auto;display:grid;g
 .two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .err{color:var(--bad);font-size:14px;margin-top:4px}.err:empty{display:none}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
-/* Das echte Kontrollkästchen liegt unsichtbar über der ganzen Taste: Tastatur und Vorlesehilfen brauchen es. */
+/* Das echte Kontrollkästchen liegt unsichtbar über der ganzen Taste: Tastatur und Vorlesehilfen brauchen es.
+   Mausklicks nimmt die Beschriftung an, damit ein Rechtsklick kein Kontextmenü für Eingabefelder öffnet. */
 .chips label{position:relative;display:flex;justify-content:center;min-width:40px;border:1px solid #b8c2d3;border-radius:7px;padding:6px 10px;cursor:pointer;overflow-wrap:anywhere}
-.chips input[type=checkbox]{position:absolute;inset:0;width:100%;height:100%;opacity:0}
+.chips input[type=checkbox]{position:absolute;inset:0;width:100%;height:100%;opacity:0;pointer-events:none}
 .chips label:hover{background:var(--soft)}.chips label:has(:checked){background:var(--blue);border-color:var(--blue);color:#fff}.chips label:hover:has(:checked){background:#1f3c94}
 .chips label:has(:focus-visible){outline:3px solid #8fa8f0;outline-offset:1px;box-shadow:0 0 0 1px #fff;z-index:1}
 .chips label:has(:disabled){opacity:.45;cursor:not-allowed}.chips label:has(:disabled:not(:checked)){background:var(--side)}.chips label:has(:disabled:checked){background:var(--blue)}

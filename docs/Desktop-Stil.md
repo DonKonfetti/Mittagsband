@@ -11,6 +11,7 @@ Gestaltungsregeln der Tauri-Oberfläche. Alle Farben und Maße stehen in [`ui/st
 ## Farben und Schrift
 
 - Farben sind als Variablen unter `:root` festgelegt. Blau kennzeichnet Hauptaktion, Auswahl und Fokus, Grün Erledigtes, Ocker Warnungen und Rot Fehler und Löschen.
+- Das Gelb `#ffc94d` des Mittagsbands kommt nur im Logo vor, weil Ocker in der Oberfläche für Warnungen steht.
 - Je Dialog gibt es höchstens eine blaue Hauptaktion. In den Ansichten ist zusätzlich der Schalter zum nächsten Schritt blau. Lösch-Schalter haben dieselbe Form wie andere Schalter, dazu eine hellrote Fläche und in Dialogen einen Papierkorb; kräftiges Rot bestätigt das Löschen erst in der Rückfrage.
 - Die Oberfläche verwendet installierte Schriften: Liberation Sans, sonst Arial oder Helvetica. Eine Schriftdatei wird nicht mitgeliefert.
 - Es gibt nur die helle Darstellung.

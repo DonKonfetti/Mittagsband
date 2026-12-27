@@ -3,6 +3,7 @@
 
 mod app;
 mod backup;
+mod browser;
 mod demo;
 #[cfg(target_os = "linux")]
 mod dialog;
@@ -425,6 +426,38 @@ async fn licenses() -> &'static str {
     include_str!("../../../licenses/rust-THIRD_PARTY_NOTICES.txt")
 }
 
+#[derive(serde::Serialize)]
+struct About {
+    version: &'static str,
+    page: &'static str,
+}
+
+#[tauri::command]
+fn about() -> About {
+    About {
+        version: env!("CARGO_PKG_VERSION"),
+        page: browser::PROJECT_PAGE,
+    }
+}
+
+/// Bewusst ohne Adresse als Parameter: Die Oberfläche kann nur diese eine Seite öffnen.
+#[tauri::command]
+async fn open_project_page<R: tauri::Runtime>(window: WebviewWindow<R>) -> Answer<()> {
+    let started = Instant::now();
+    let result = browser::open_project_page(&window).await;
+    logging::finished("open_project_page", started, &result);
+    result.map_err(|error| {
+        eprintln!("Browser: {error:#}");
+        let page = browser::PROJECT_PAGE;
+        Error::new(
+            "browser_unavailable",
+            &format!(
+                "Der Browser ließ sich nicht öffnen. Die Adresse der Projektseite lautet: {page}"
+            ),
+        )
+    })
+}
+
 /// Nur die mitgelieferte Oberfläche; Windows spricht sie über eine eigene Adresse an.
 fn is_own_page(url: &tauri::Url) -> bool {
     let own = if cfg!(windows) {
@@ -526,6 +559,8 @@ fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>, app: Shared) -> taur
         allocate,
         cancel,
         licenses,
+        about,
+        open_project_page,
         save_backup,
         choose_backup,
         restore_backup,

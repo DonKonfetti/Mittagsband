@@ -65,7 +65,7 @@ Zwei Einstellungen binden Code von Microsoft in die EXE-Dateien ein: `+crt-stati
 
 ## Zugang zu den Hinweisen
 
-Die CLI zeigt sie mit `licenses`, die Oberfläche unter „Lizenzhinweise“. **Der MCP-Server bekommt keine eigene Ausgabe:** Ihn startet der Agent und kein Mensch, stdout gehört dem Protokoll, und im gemeinsamen Paket liegen die Datei und die CLI daneben. Wer den Server allein weitergibt, muss die Datei beilegen.
+Die CLI zeigt sie mit `licenses`, die Oberfläche unter „Über Mittagsband“ → „Lizenzhinweise“. **Der MCP-Server bekommt keine eigene Ausgabe:** Ihn startet der Agent und kein Mensch, stdout gehört dem Protokoll, und im gemeinsamen Paket liegen die Datei und die CLI daneben. Wer den Server allein weitergibt, muss die Datei beilegen.
 
 ## Offen
 

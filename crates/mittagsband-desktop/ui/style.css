@@ -105,6 +105,7 @@ dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#1b2
 dialog.wide{width:min(720px,calc(100vw - 32px))}
 .take{max-height:46vh;overflow:auto}.take th{top:0}.take select{width:80px;height:32px!important}#d-hint:empty{display:none}
 .lic{min-width:0}.lic summary{list-style:"+  " inside;padding:6px 4px;border-top:1px solid var(--line);cursor:pointer;overflow-wrap:anywhere}.lic [open]>summary{list-style-type:"–  "}.lic pre{margin:0 0 10px;padding:10px 14px;background:var(--side);border-radius:8px;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+.about{display:flex;gap:14px;align-items:center}.about svg{width:52px;height:52px}.about b{display:block;font-size:19px}.about small{color:var(--mut);font-size:14px}.ext svg{vertical-align:-2px;margin-left:6px}
 dialog form{display:flex;flex-direction:column;min-height:0}
 dialog h2{padding:20px 24px 0}.dc{padding:16px 24px;overflow:auto;display:grid;gap:14px}
 .df{padding:14px 24px;border-top:1px solid var(--line);display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}

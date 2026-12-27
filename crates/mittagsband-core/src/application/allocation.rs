@@ -282,8 +282,8 @@ impl Service {
     }
 
     /// The last step of saving reported the error `cause`, so only the stored state can tell
-    /// whether it succeeded. Must not be asked after the next allocation was saved here, because
-    /// that one can have the same result.
+    /// whether it succeeded. Saved means that the plan contains this result, no matter which
+    /// attempt stored it.
     pub fn settle_allocation(
         &self,
         calculated: &CalculatedAllocation,
@@ -291,9 +291,9 @@ impl Service {
     ) -> Result<SavedAllocation> {
         let ctx = Context::background().with_timeout(READ_BACK);
         let stored = match self.read_only(&ctx) {
-            // First, because a new result can equal the old one. Then nothing has changed either.
-            Ok(stored) if stored == *calculated.expected => Some(false),
+            // First, because a new result can equal the old one. Then the plan contains it anyway.
             Ok(stored) if stored.same_records(&calculated.next) => Some(true),
+            Ok(stored) if stored == *calculated.expected => Some(false),
             // Another program has changed the plan before or after saving.
             Ok(stored) => calculated.is_in(&stored),
             Err(_) => None,
@@ -346,8 +346,8 @@ impl CalculatedAllocation {
             (true, true) => match [previous, new, stored].map(|s| s.is_valid(period)) {
                 // Only a new calculation makes a stale result valid again.
                 [false, true, true] => Some(true),
-                // Whoever replaces a result with the same one has changed nothing.
-                [true, true, _] if previous.seats(period) == new.seats(period) => Some(false),
+                // The new result equals the previous one, so the plan contains it anyway.
+                [true, true, _] if previous.seats(period) == new.seats(period) => Some(true),
                 _ => None,
             },
             (false, false) => None,

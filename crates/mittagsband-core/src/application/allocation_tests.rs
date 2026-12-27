@@ -342,6 +342,9 @@ fn an_earlier_error_never_means_saved() {
     let late = ctx().with_timeout(std::time::Duration::ZERO);
     assert_eq!(error(f.app.save_allocation(&late, &same)).0, "time_limit");
     assert!(f.app.save_allocation(&ctx(), &same).unwrap().unchanged);
+    // After a failed last step the plan contains the result either way.
+    let failed = anyhow::anyhow!("Datenträger voll").context(store::CommitFailed);
+    assert!(f.app.settle_allocation(&same, failed).is_ok());
 }
 
 /// Old and new results that are hard to tell apart, after another program has changed the plan.
@@ -352,7 +355,7 @@ fn a_replaced_result_is_not_taken_for_the_previous_one() {
     let name = f.stored().input.periods[0].name.clone();
     let same = f.calculate(Some((&name, 1, 0)));
     let renamed = f.rename("Anders");
-    assert_eq!(same.is_in(&renamed), Some(false));
+    assert_eq!(same.is_in(&renamed), Some(true));
 
     // The same run with other seats.
     let mut other = same.clone();

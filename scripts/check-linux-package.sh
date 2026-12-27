@@ -4,7 +4,8 @@
 # The container needs the network for the packages of the distribution. Nothing is installed outside it.
 set -euo pipefail
 
-if [ "$1" != --inside ]; then
+if [ "${1:-}" != --inside ]; then
+  [ $# = 3 ] || { echo "Expected one package, an image and a folder: $*"; exit 1; }
   package=$(realpath "$1") image=$2
   mkdir -p "$3"
   pictures=$(realpath "$3")
@@ -82,10 +83,10 @@ as_user bash /source/scripts/check-start.sh /usr/bin "${version/\~/-}"
 # shellcheck disable=SC2086
 install_packages $tools
 for notice in LICENSE licenses/rust-THIRD_PARTY_NOTICES.txt; do
-  cmp "/source/$notice" "/usr/share/licenses/mittagsband/$(basename "$notice")"
+  as_user cmp "/source/$notice" "/usr/share/licenses/mittagsband/$(basename "$notice")"
 done
 entry=/usr/share/applications/mittagsband-desktop.desktop
-desktop-file-validate "$entry"
+as_user desktop-file-validate "$entry"
 command=$(sed -n 's/^Exec=//p' "$entry") icon=$(sed -n 's/^Icon=//p' "$entry")
 as_user test -r "/usr/share/icons/hicolor/256x256/apps/$icon.png" || fail "The icon $icon of the menu entry is missing"
 tests=/source/crates/mittagsband-desktop/tests

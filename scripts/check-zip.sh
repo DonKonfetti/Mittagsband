@@ -2,6 +2,7 @@
 # Unpacks the package for Windows or macOS into a new folder and checks contents, signature and start:
 # bash scripts/check-zip.sh <package> <new folder>
 set -euo pipefail
+[ $# = 2 ] || { echo "Expected one package and a new folder: $*"; exit 1; }
 package=$1 folder=$2
 root=$(cd "$(dirname "$0")/.." && pwd)
 [ ! -e "$folder" ] || { echo "$folder already exists"; exit 1; }

@@ -38,9 +38,9 @@ Die Programme heißen `mittagsband`, `mittagsband-desktop` und `mittagsband-mcp`
 
 ### Pakete
 
-`python3 scripts/package.py` baut die drei Programme einzeln und legt sie mit den Lizenzhinweisen als Paket für das eigene System in `dist/` ab. Die Pipeline verwendet denselben Aufruf.
+`python3 scripts/package.py` baut die drei Programme einzeln und legt sie mit den Lizenzhinweisen als Paket für das eigene System in `dist/` ab. Unter Linux entstehen ohne Angabe beide Formate, mit `rpm` oder `deb` dahinter nur das eine. Die Pipeline verwendet denselben Aufruf.
 
-| System | Paket | Zusätzlich nötig |
+| System | Paket | Zusätzlich nötig für dieses Format |
 | --- | --- | --- |
 | Fedora/x64 | `.rpm` mit Menüeintrag | `rpm-build` |
 | Debian, Ubuntu/x64 | `.deb` mit Menüeintrag | `dpkg-dev` |
@@ -54,7 +54,7 @@ podman build -t mittagsband-paketbau packaging
 podman run --rm --security-opt label=disable -v "$PWD:/source" mittagsband-paketbau
 ```
 
-Die fertigen Pakete prüfen, unter Linux in einem neuen Container und ohne etwas auf dem eigenen Rechner zu installieren:
+Die fertigen Pakete prüfen, unter Linux in einem neuen Container und ohne etwas auf dem eigenen Rechner zu installieren. `dist/` behält Pakete früherer Versionen; dann den genauen Namen angeben:
 
 ```sh
 bash scripts/check-linux-package.sh dist/Mittagsband-*.rpm registry.fedoraproject.org/fedora:45 /tmp/bilder

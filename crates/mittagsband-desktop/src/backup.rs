@@ -218,17 +218,14 @@ impl App {
                 }
             })?
             .map(shown);
-        if let Err(cause) = self.service.restore(&ctx, &old, &backup) {
-            self.outcome(Err(cause), |s| s.same_records(&backup))
-                .map_err(|cause| match (&kept, describe(&cause)) {
-                    (Some(kept), known) if known.code == "unclear" => {
-                        let message =
-                            format!("{} Die vorherige Planung liegt hier: {kept}", known.message);
-                        cause.context(Error::new("unclear", &message))
-                    }
-                    _ => cause,
-                })?;
-        }
+        let restored = self.service.restore(&ctx, &old, &backup);
+        restored.map_err(|cause| match (&kept, describe(&cause)) {
+            (Some(kept), known) if known.code == "unclear" => {
+                let message = format!("{} Die vorherige Planung liegt hier: {kept}", known.message);
+                cause.context(Error::new("unclear", &message))
+            }
+            _ => cause,
+        })?;
         self.clear();
         Ok(Restored { kept })
     }

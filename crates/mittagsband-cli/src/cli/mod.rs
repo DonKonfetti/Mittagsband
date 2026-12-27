@@ -150,7 +150,11 @@ pub fn run_presented(
                 app.active_path()?.display()
             )?;
         } else {
-            app.init(ctx).context("Vorhandene Datei bleibt unverändert. Für neue Planungsdaten eine eigene Datei mit --db wählen")?;
+            app.init(ctx).map_err(|cause| match application::describe(&cause).code.as_str() {
+                // Sie sagen selbst, was aus der Datei geworden ist.
+                "not_saved" | "unclear" => cause,
+                _ => cause.context("Vorhandene Datei bleibt unverändert. Für neue Planungsdaten eine eigene Datei mit --db wählen"),
+            })?;
             writeln!(out, "Initialisiert: {}", app.active_path()?.display())?;
         }
         return Ok(());
@@ -306,9 +310,7 @@ pub fn run_presented(
                 snapshot.input.students.len()
             )?;
             confirm(ctx, &flags, input, diagnostics, interactive)?;
-            app.restore(ctx, &old, snapshot)?;
-            let readback = Context::background().with_timeout(std::time::Duration::from_secs(5));
-            let next = app.snapshot(&readback)?;
+            let next = app.restore(ctx, &old, snapshot)?;
             finish(out, &flags, &old, &next, "restore")?;
         }
     }

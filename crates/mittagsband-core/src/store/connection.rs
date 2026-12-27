@@ -1,5 +1,8 @@
 //! Private database files with cancellation and time limits.
-use super::permissions;
+use super::{
+    error::{commit_schema, schema_cookie},
+    permissions,
+};
 use crate::context::Context;
 use anyhow::{Context as _, Result, bail};
 use rusqlite::{Connection, TransactionBehavior};
@@ -70,26 +73,24 @@ pub fn recreate(ctx: &Context, path: &Path, schema: &str) -> Result<()> {
     let database = Database::open(ctx, path)?;
     let mut db = database.lock(ctx)?;
     db.execute_batch("PRAGMA foreign_keys=OFF")?;
-    let result = (|| -> Result<()> {
-        Database::configure(&mut db, ctx)?;
-        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let objects = {
-            let mut q=tx.prepare("SELECT type,name FROM sqlite_schema WHERE type IN ('view','table') AND name NOT GLOB 'sqlite_*' ORDER BY CASE WHEN type='view' THEN 0 WHEN rootpage=0 THEN 1 ELSE 2 END")?;
-            let rows = q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
-            rows.collect::<std::result::Result<Vec<_>, _>>()?
-        };
-        for (kind, name) in objects {
-            ctx.check()?;
-            tx.execute_batch(&format!(
-                "DROP {kind} IF EXISTS \"{}\"",
-                name.replace('"', "\"\"")
-            ))?;
-        }
-        tx.execute_batch(schema)?;
+    Database::configure(&mut db, ctx)?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let before = schema_cookie(&tx)?;
+    let objects = {
+        let mut q=tx.prepare("SELECT type,name FROM sqlite_schema WHERE type IN ('view','table') AND name NOT GLOB 'sqlite_*' ORDER BY CASE WHEN type='view' THEN 0 WHEN rootpage=0 THEN 1 ELSE 2 END")?;
+        let rows = q.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        rows.collect::<std::result::Result<Vec<_>, _>>()?
+    };
+    for (kind, name) in objects {
         ctx.check()?;
-        tx.commit()?;
-        Ok(())
-    })();
-    db.execute_batch("PRAGMA foreign_keys=ON")?;
-    result
+        tx.execute_batch(&format!(
+            "DROP {kind} IF EXISTS \"{}\"",
+            name.replace('"', "\"\"")
+        ))?;
+    }
+    tx.execute_batch(schema)?;
+    ctx.check()?;
+    commit_schema(tx, path, before, UNCLEAR)
 }
+
+const UNCLEAR: &str = "Ob die Planung neu angelegt wurde, ist unklar. Die bisherigen Daten sind möglicherweise gelöscht. Bitte den Stand prüfen.";

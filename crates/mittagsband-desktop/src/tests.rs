@@ -315,28 +315,6 @@ fn a_new_home_group_alone_does_not_store_a_required_no() {
     }
 }
 
-#[test]
-fn saved_change_is_not_reported_as_failed_when_rereading_fails() {
-    let (directory, app) = app(20, Duration::ZERO);
-    let before = app.snapshot_input();
-    saved(app.save_student(mia("p3"), false).unwrap());
-    let after = app.snapshot_input();
-    let failed = || Err(anyhow::anyhow!("Lesen gescheitert"));
-    assert!(app.outcome(failed(), |s| s.input == after).is_ok());
-    let error = app.outcome(failed(), |s| s.input == before).unwrap_err();
-    assert_eq!(code(error), "internal");
-    let conflict = Err(Error::new("conflict", "").into());
-    assert_eq!(
-        code(app.outcome(conflict, |_| true).unwrap_err()),
-        "conflict"
-    );
-    std::fs::remove_file(directory.path().join("mittagsband.sqlite")).unwrap();
-    assert_eq!(
-        code(app.outcome(failed(), |_| true).unwrap_err()),
-        "unclear"
-    );
-}
-
 fn autumn() -> PeriodInput {
     PeriodInput {
         id: None,

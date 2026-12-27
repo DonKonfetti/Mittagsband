@@ -30,8 +30,10 @@ pub use changes::{
 pub(crate) use changes::{check_depth, delete_blocks};
 use connection::Database;
 pub use error::ChangeError;
-pub(crate) use error::CommitFailed;
-use error::{change_error, commit, context_result};
+#[cfg(test)]
+pub(crate) use error::{CommitFailed, faults};
+pub(crate) use error::{SETTLED, is_open};
+use error::{change_error, commit, commit_schema, context_result, schema_cookie};
 pub(crate) use permissions::{private_directory, private_file};
 pub use validation::RejectedWish;
 
@@ -153,12 +155,16 @@ impl Store {
                 |r| r.get(0),
             )?;
             if tables == 0 {
+                let before = schema_cookie(&tx)?;
                 tx.execute_batch(include_str!("schema.sql"))?;
+                ctx.check()?;
+                commit_schema(tx, path, before, UNCLEAR)?;
             } else {
                 check_schema(&tx)?;
+                ctx.check()?;
+                // Nothing was written, so a failure leaves nothing open.
+                tx.commit()?;
             }
-            ctx.check()?;
-            tx.commit()?;
         }
         Ok(Self { database })
     }
@@ -239,7 +245,8 @@ impl Store {
     }
 
     /// The prepared value binds confirmation to its original revision and effects.
-    pub fn commit(&self, ctx: &Context, prepared: &PreparedChange) -> Result<()> {
+    /// Returns the stored state, like all functions that replace it.
+    pub fn commit(&self, ctx: &Context, prepared: &PreparedChange) -> Result<Snapshot> {
         // `changes::prepare` has validated this immutable state completely.
         self.replace_validated(ctx, &prepared.expected, &prepared.next)
     }
@@ -255,22 +262,32 @@ impl Store {
         allocations: &[Allocation],
         results: &[PeriodResult],
         deleted_students: &[String],
-    ) -> Result<()> {
+    ) -> Result<Snapshot> {
         let next = with_allocation(ctx, expected, run, allocations, results, deleted_students)?;
         self.replace(ctx, expected, &next)
     }
 
     /// Explicit full backup restoration; it does not merge anything.
-    pub fn restore(&self, ctx: &Context, expected: &Snapshot, snapshot: &Snapshot) -> Result<()> {
+    pub fn restore(
+        &self,
+        ctx: &Context,
+        expected: &Snapshot,
+        snapshot: &Snapshot,
+    ) -> Result<Snapshot> {
         self.replace(ctx, expected, snapshot)
     }
 
-    fn replace(&self, ctx: &Context, expected: &Snapshot, next: &Snapshot) -> Result<()> {
+    fn replace(&self, ctx: &Context, expected: &Snapshot, next: &Snapshot) -> Result<Snapshot> {
         context_result(ctx, next.validate(ctx))?;
         self.replace_validated(ctx, expected, next)
     }
 
-    fn replace_validated(&self, ctx: &Context, expected: &Snapshot, next: &Snapshot) -> Result<()> {
+    fn replace_validated(
+        &self,
+        ctx: &Context,
+        expected: &Snapshot,
+        next: &Snapshot,
+    ) -> Result<Snapshot> {
         context_result(
             ctx,
             (|| {
@@ -281,8 +298,11 @@ impl Store {
                     return Err(conflict());
                 }
                 persistence::save(ctx, &tx, next)?;
+                // Read before the last step: afterwards a failure would hide that it is saved.
+                let stored = persistence::load(ctx, &tx)?;
                 ctx.check()?;
-                commit(tx)
+                commit(tx)?;
+                Ok(stored)
             })(),
         )
     }
@@ -406,6 +426,8 @@ pub(crate) fn prepare_import(
     }
     Ok(prepared)
 }
+
+const UNCLEAR: &str = "Ob die Planung angelegt wurde, ist unklar. Bitte noch einmal nachsehen.";
 
 fn conflict() -> anyhow::Error {
     change_error(

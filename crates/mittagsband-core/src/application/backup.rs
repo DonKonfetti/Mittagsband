@@ -69,11 +69,17 @@ impl Service {
         look().map_err(explain)
     }
 
-    /// Replace all current data; `expected` protects against concurrent changes. Success means
-    /// that the data is stored; reading it again is up to the caller.
-    pub fn restore(&self, ctx: &Context, expected: &Snapshot, backup: &Snapshot) -> Result<()> {
+    /// Replace all current data; `expected` protects against concurrent changes. Returns the
+    /// stored state. An error means that nothing was saved, except for the code `unclear`.
+    pub fn restore(
+        &self,
+        ctx: &Context,
+        expected: &Snapshot,
+        backup: &Snapshot,
+    ) -> Result<Snapshot> {
         let _lock = self.lock_for_restore()?;
-        self.restore_locked(ctx, expected, backup)
+        let saved = self.restore_locked(ctx, expected, backup);
+        self.outcome(saved, expected, backup)
     }
 
     pub(super) fn lock_for_restore(&self) -> Result<File> {
@@ -81,13 +87,13 @@ impl Service {
         crate::application::acquire_allocation_lock(&self.db_path)
     }
 
-    /// Like [`Service::restore`] for a caller that holds the lock.
+    /// Like [`Service::restore`] for a caller that holds the lock and settles the outcome.
     pub(super) fn restore_locked(
         &self,
         ctx: &Context,
         expected: &Snapshot,
         backup: &Snapshot,
-    ) -> Result<()> {
+    ) -> Result<Snapshot> {
         self.open(ctx)?.restore(ctx, expected, backup)
     }
 

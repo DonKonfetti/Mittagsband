@@ -103,7 +103,8 @@ jobs:
           if-no-files-found: warn
 
   desktop:
-    name: Desktop and package ${{ matrix.target }}
+    # The protection of main requires this name.
+    name: Desktop ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:

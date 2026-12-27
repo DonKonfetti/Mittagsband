@@ -6,6 +6,7 @@ use mittagsband_core::{
 };
 use serde::{Deserialize, Serialize};
 use std::{fs::File, io::Read};
+mod agents;
 mod commands;
 mod output;
 use output::*;
@@ -61,12 +62,20 @@ pub fn run_presented(
         "participant",
         "replace-input",
         "apply",
+        "mcp",
     ]
     .contains(&command)
     {
         bail!("unbekannter Befehl {command:?}; Hilfe: mittagsband help");
     }
     let directory = config::directory(global.text("data-dir"))?;
+    if command == "mcp" {
+        if !global.text("db").is_empty() {
+            bail!("Der MCP-Server kennt keine abweichende Datenbankdatei; --data-dir verwenden");
+        }
+        let rest = &global.rest[1..];
+        return agents::run(ctx, &directory, rest, input, out, diagnostics, interactive);
+    }
     let app = Service::new(
         directory,
         (!global.text("db").is_empty()).then(|| PathBuf::from(global.text("db"))),

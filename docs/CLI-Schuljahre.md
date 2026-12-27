@@ -115,6 +115,10 @@ Stammgruppen lassen sich so für viele Schüler auf einmal eintragen. `grade` un
 
 Mit `--json` enthält der Bericht `schema_version`, Kurs- und Schülerlisten, Kennzahlen, Zuteilungen, Periodenmittel und unter `allocation_run` den Laufnachweis. Die Schülerlisten nennen unter `home_group` die Stammgruppe im Schuljahr der Periode; ohne Stammgruppe fehlt das Feld. Scores sind exakte Zeichenketten. In `statistics` zählt `participants` die Teilnehmerliste, `students` die vorhandenen Periodenmittel und `missing_period_scores` die fehlenden. `students_without_fulfilled_wish` teilt sich auf in `students_without_valid_wishes` und `students_with_valid_wishes_but_none_fulfilled`; bei veralteten Ergebnissen sind diese beiden `null`. `partial` kennzeichnet unvollständige veraltete Bestände; dann sind auch die drei Zielwerte in `value` und die Wunschkennzahlen `null`. Fehlende Mittel sind `null`, nicht 0.
 
+## KI-Agenten
+
+`mcp install`, `mcp status` und `mcp uninstall` tragen den MCP-Server in Claude Code und Codex ein, zeigen den Stand und entfernen ihn. Hinweise und Befehle stehen auf stderr. Fehlt das Programm des Agenten, gibt `install` den fertigen Eintrag auf stdout aus und endet mit einem Fehler. `--db` gilt hier nicht. Mehr in der [Anleitung](MCP-Einrichtung.md).
+
 ## Ausgabe
 
 Farben und Animationen gibt es nur, wenn stdout und stderr Terminals sind. JSON, Exporte und Umleitungen bleiben frei davon. `--no-color` oder eine nicht leere Umgebungsvariable `NO_COLOR` schaltet Farben aus, `--no-progress` die Animation. Warnungen, Hinweise und Fortschritt stehen auf stderr.

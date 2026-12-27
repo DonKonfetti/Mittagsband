@@ -48,6 +48,15 @@ Zwei Einstellungen binden Code von Microsoft in die EXE-Dateien ein: `+crt-stati
 **Belegt:**
 
 - **Was eingebunden ist:** CLI und MCP-Server importieren keine DLL der Universal CRT, die Oberfläche importiert sie als `api-ms-win-crt-….dll` ([Lauf 51947643696](https://github.com/DonKonfetti/Mittagsband/actions/runs/51947643696), Schritte „needs no Visual C++ runtime“). Die ersten beiden enthalten sie also statisch. Keines der drei importiert die Visual-C++-Laufzeit als DLL.
+- **Woraus die Programme gelinkt sind:** Visual C++ 14.44.35207 und das Windows SDK 10.0.26100.0. `scripts/package.py` schreibt beides und die Zahl der übernommenen Objektdateien in das Protokoll jedes Paketbaus ([Lauf 52165273027](https://github.com/DonKonfetti/Mittagsband/actions/runs/52165273027), Schritt „Build programs and packages“):
+
+  | Bibliothek | CLI | MCP-Server | Oberfläche |
+  | --- | --- | --- | --- |
+  | `libcmt.lib` | 49 | 49 | 51 |
+  | `libvcruntime.lib` | 30 | 30 | 28 |
+  | `libcpmt.lib` | 32 | 32 | 32 |
+  | `libucrt.lib` | 225 | 226 | – |
+
 - **Universal CRT (`libucrt.lib`, CLI und MCP-Server):** Die [Liste zum Windows SDK](https://learn.microsoft.com/en-us/legal/windows-sdk/redist) erlaubt ausdrücklich, die `.lib`-Dateien unter `Lib\<version>\ucrt\x64` als Teil des eigenen Programms weiterzugeben. Die [SDK-Bedingungen](https://learn.microsoft.com/en-us/legal/windows-sdk/license) verlangen unter anderem: nur das gelinkte Ergebnis weitergeben, einen eigenen Copyright-Vermerk anzeigen, Weiterverteiler und Endnutzer auf Bedingungen verpflichten, die den Code mindestens ebenso schützen, und Microsoft von Ansprüchen freistellen.
 - **Visual Studio:** Die Lizenzen für [Enterprise und Professional](https://visualstudio.microsoft.com/license-terms/vs2022-ga-proenterprise/) und für [Community](https://visualstudio.microsoft.com/license-terms/vs2022-ga-community/) erlauben im Abschnitt „Distributable Code“ die Weitergabe von Code aus der [Liste für 2022](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution). Auch sie verlangen Bedingungen für Weiterverteiler und Endnutzer, Enterprise und Professional zusätzlich die Freistellung.
 - Die [Dokumentation der Laufzeit](https://learn.microsoft.com/en-us/cpp/c-runtime-library/crt-library-features) beschreibt das statische Linken als vorgesehenen Weg und nennt nur die Debug-Fassungen „Not redistributable“.
@@ -56,8 +65,7 @@ Zwei Einstellungen binden Code von Microsoft in die EXE-Dateien ein: `+crt-stati
 
 - Die Liste für Visual Studio 2022 nennt DLLs, Merge-Module und Installationspakete, aber **keine der statischen Bibliotheken** `libcmt.lib`, `libvcruntime.lib` und `libcpmt.lib`. Eine ausdrückliche Erlaubnis für sie wurde nicht gefunden. In einer [Anfrage dazu](https://learn.microsoft.com/en-us/answers/questions/949795/distributing-application-statically-linked-to-vc-r) fand auch ein Mitarbeiter von Microsoft keine Regelung.
 - **C++-Standardbibliothek (`libcpmt.lib`):** Microsoft veröffentlicht ihren [Quellcode](https://github.com/microsoft/STL) unter [Apache 2.0 mit LLVM-Ausnahme](https://github.com/microsoft/STL/blob/main/LICENSE.txt); einzelne Dateien tragen [weitere Vermerke](https://github.com/microsoft/STL/blob/main/NOTICE.txt). Die Ausnahme befreit Code, der beim Übersetzen in das Programm gelangt, etwa aus Headern, von der Pflicht zum Beilegen. Ob diese Lizenz auch für die mit Visual Studio gelieferte fertige Bibliothek gilt, ist nicht belegt.
-- **SDK-Version:** Die geprüften SDK-Bedingungen nennen das SDK für Windows 10. Welches installierte SDK der Runner beim Linken benutzt und ob dafür andere Bedingungen gelten, ist nicht geprüft.
-- **Umfang:** Welche Teile der statischen Bibliotheken der Linker tatsächlich übernimmt, ist nicht einzeln erfasst.
+- **SDK-Version:** Die geprüften SDK-Bedingungen nennen das SDK für Windows 10. Der Runner linkt mit 10.0.26100.0, dem SDK für Windows 11. Ob dafür andere Bedingungen gelten, ist nicht geprüft.
 - Mittagsband steht unter MIT und verpflichtet Endnutzer zu nichts. Ob das der Forderung nach schützenden Bedingungen genügt, ist offen. Sie gälte auch für mitgelieferte DLLs.
 - Die Programme baut ein GitHub-Runner mit Visual Studio Enterprise. Ob dessen Lizenz das Recht zur Weitergabe einschließt, ist nicht geprüft.
 
@@ -77,5 +85,4 @@ Die CLI zeigt sie mit `licenses`, die Oberfläche unter „Über Mittagsband“ 
 
 ## Offen
 
-- [Statische Visual-C++-Laufzeit](#statische-visual-c-laufzeit): beim Bauen der Pakete SDK-Version und gelinkte Bibliotheken der Windows-Programme festhalten.
 - Release-Workflow, siehe Paket [T5](Aufgabenpakete.md#desktop-oberfläche). Bis dahin gibt es keine Programme zum Herunterladen; auch danach lädt die Pipeline sie nur bei Releases hoch.

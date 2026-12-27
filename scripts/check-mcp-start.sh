@@ -8,11 +8,12 @@ request='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersio
 # Once with the default folder, once with an explicit one.
 for options in '' "--data-dir $folder/data"; do
   # shellcheck disable=SC2086
-  answer=$(echo "$request" | "$1" $options)
+  answer=$(echo "$request" | "$1" $options && echo end)
   echo "$answer"
   # Exactly one line, a result for this request. Without Python, which small containers lack.
-  expected='^\{"jsonrpc":"2\.0","id":1,"result":\{.*"serverInfo":\{"name":"mittagsband"[^}]*"version":"'"${2//./\\.}"'"\}.*\}\}$'
-  [[ $answer != *$'\n'* && $answer =~ $expected ]] ||
+  expected='^\{"jsonrpc":"2\.0","id":1,"result":\{"protocolVersion":"2025-11-25","capabilities":\{("[a-z]+":\{[^{}]*\},?)*\},'
+  expected+='"serverInfo":\{"name":"mittagsband",[^{}]*"version":"'"${2//./\\.}"'"\}.*\}\}'$'\n''end$'
+  [[ ${answer//[!$'\n']/} = $'\n' && $answer =~ $expected ]] ||
     { echo "Not the expected answer of version $2"; exit 1; }
 done
 test ! -e "$folder/data"

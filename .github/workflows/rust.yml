@@ -159,6 +159,12 @@ jobs:
         env:
           CARGO_NET_OFFLINE: 'true'
         run: python3 ../../scripts/package.py
+      # Cargo links nothing the second time; the record of the linked libraries has to remain.
+      - name: Build the package again without changes
+        if: runner.os == 'Windows'
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        run: python3 ../../scripts/package.py
       - name: Desktop tests on the oldest supported system
         if: runner.os == 'Linux'
         run: cargo test --release --locked --offline --no-fail-fast

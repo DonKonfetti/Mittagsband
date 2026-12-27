@@ -64,7 +64,7 @@ def linked_objects(text):
     return sorted(Counter(library for library, _ in objects).items())
 
 
-def build(target, work):
+def build(target):
     environment = dict(os.environ)
     if sys.platform == "darwin":
         # Also for HiGHS and SQLite, which otherwise require the system of the build machine.
@@ -76,8 +76,9 @@ def build(target, work):
         if sys.platform == "win32":
             # Record what the license review needs: VERBOSE names the versions of SDK and compiler,
             # the map lists what the linker takes from Microsoft's static libraries.
-            maps = work / "maps"
-            maps.mkdir(exist_ok=True)
+            # They stay next to the programs, because Cargo does not link an unchanged program again.
+            maps = target / "release/maps"
+            maps.mkdir(parents=True, exist_ok=True)
             command[1] = "rustc"
             command += ["--bin", name, "--", "-C", f"link-arg=/MAP:{maps / name}.map",
                         "-C", "link-arg=/VERBOSE:LIB", "-W", "linker-messages"]
@@ -200,9 +201,11 @@ def main():
 
     metadata = json.loads(output("cargo", "metadata", "--no-deps", "--locked", "--format-version", "1", cwd=ROOT))
     version, target = common_version(metadata["packages"]), Path(metadata["target_directory"])
+    if "rpm" in chosen and re.search(r"\s", str(target)):
+        parser.error(f"rpmbuild cannot handle the spaces in {target}; choose another folder with CARGO_TARGET_DIR")
     work, dist = fresh(target / "package"), ROOT / "dist"
     dist.mkdir(exist_ok=True)
-    programs = build(target, work)
+    programs = build(target)
     pack = {"rpm": rpm, "deb": deb, "zip": windows_zip if sys.platform == "win32" else macos_zip}
     for name in chosen:
         package = dist / f"Mittagsband-{version}-{system}.{name}"

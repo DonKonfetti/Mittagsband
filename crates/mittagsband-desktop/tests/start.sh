@@ -6,6 +6,7 @@ program=$1 picture=$2
 here=$(cd "$(dirname "$0")" && pwd)
 data=$(mktemp -d)
 mkdir -p "$(dirname "$picture")"
+rm -f "$picture"
 # Ohne --data-dir, damit der übliche Ordner im Benutzerverzeichnis geprüft wird. Der Zugang zum
 # Bildschirm liegt womöglich im echten.
 export XAUTHORITY=${XAUTHORITY:-$HOME/.Xauthority}

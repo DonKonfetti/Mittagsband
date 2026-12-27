@@ -43,6 +43,8 @@ pub struct App {
     job: Mutex<Option<Context>>,
     /// Geprüfte Sicherung bis zur Entscheidung des Benutzers.
     pub pending: Mutex<Option<crate::backup::Pending>>,
+    /// Gezeigte Einrichtung eines Agenten bis zur Entscheidung des Benutzers.
+    pub agent_plan: Mutex<Option<mittagsband_core::agents::Plan>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -146,6 +148,7 @@ impl App {
             writing: Mutex::new(()),
             job: Mutex::new(None),
             pending: Mutex::new(None),
+            agent_plan: Mutex::new(None),
         }
     }
 

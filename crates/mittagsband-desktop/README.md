@@ -11,7 +11,8 @@ Die Desktop-Oberfläche mit [Tauri](https://tauri.app/) führt in fünf Schritte
 - „Daten sichern“ speichert die gesamte Planung in eine Datei und spielt sie wieder ein.
 - „Über Mittagsband“ unten links nennt Version und Lizenz und öffnet auf Klick die Projektseite bei GitHub im Standardbrowser, auch ohne Planung. Lässt sich kein Browser öffnen, nennt eine Meldung die Adresse; unter Windows ist das nur eingeschränkt erkennbar.
 - „Lizenzhinweise“ in diesem Dialog zeigt die Lizenztexte aller enthaltenen Rust-Pakete, der Rust-Standardbibliothek und weiterer eingebauter Teile. Systembibliotheken, die das AppImage mitbringt (etwa WebKitGTK), stehen dort nicht.
-- Nicht enthalten: Einstellungen, Import und Export.
+- „Einstellungen“ unten links trägt den [MCP-Server](../mittagsband-mcp/README.md) in Claude Code und Codex mit ChatGPT-Desktop ein, zeigt den Stand und entfernt ihn wieder, auch ohne Planung. Vorher stehen dort der Datenschutzhinweis und der Befehl, den Mittagsband ausführt; siehe [Anleitung](../../docs/MCP-Einrichtung.md).
+- Nicht enthalten: weitere Einstellungen, Import und Export.
 
 ## Starten
 
@@ -89,6 +90,7 @@ Die [gemeinsamen Prüfungen](../../README.md#tests) schließen dieses Crate ein.
 ```sh
 node tests/ablauf.mjs ../../target/release/mittagsband-desktop /tmp/bilder
 node tests/planung.mjs ../../target/release/mittagsband-desktop /tmp/bilder
+node tests/einstellungen.mjs ../../target/release/mittagsband-desktop /tmp/bilder
 node tests/erststart.mjs ../../target/release/mittagsband-desktop ../../target/release/mittagsband /tmp/bilder
 node tests/sicherung.mjs ../../target/release/mittagsband-desktop ../../target/release/mittagsband /tmp/bilder
 bash tests/start.sh ../../target/release/mittagsband-desktop /tmp/bilder/start.png
@@ -98,7 +100,7 @@ cargo test --release --locked eingebautes_highs -- --ignored --nocapture
 cargo test --release --locked zeiten -- --ignored --nocapture
 ```
 
-`ablauf.mjs` bedient das echte Fenster nur mit der Tastatur, `planung.mjs` legt ab leerem Bestand eine Planung über zwei Schuljahre an und löscht sie wieder, `erststart.mjs` prüft Anlegen, Neustart, Konflikte mit der CLI, Schließen während des Speicherns, ungültige Einstellungen, das Verteilen mit eingebautem HiGHS ohne Netz, das Betriebsprotokoll, eine beschädigte Datei und den Link zur Projektseite; ein Platzhalter ersetzt dabei den Browser. `sicherung.mjs` speichert und spielt ein, auch auf einem leeren Rechner und nach einer Beschädigung; ein Platzhalter ersetzt dabei den Dateidialog. Geprüft wird auch, dass ein fehlender Dateidialog gemeldet wird, dass ein offener das Schließen nicht verhindert und dass das Fenster offen bleibt, solange eine Sicherung läuft. `highs.mjs` und `eingebautes_highs` verteilen größere erfundene Bestände mit dem eingebauten HiGHS und brechen eine laufende Berechnung ab. Keine Prüfung lädt etwas herunter. Unter Linux benötigen die Skripte `WebKitWebDriver` und `xdotool`, unter Windows `tauri-driver` und `msedgedriver`; der Windows-Weg ist noch nicht ausprobiert. `start.sh` prüft unter Linux und macOS nur, dass sich das Fenster öffnet und ohne Zustimmung nichts entsteht. Ohne grafische Sitzung hilft unter Linux `bash tests/xvfb.sh` vor dem Aufruf.
+`ablauf.mjs` bedient das echte Fenster nur mit der Tastatur, `planung.mjs` legt ab leerem Bestand eine Planung über zwei Schuljahre an und löscht sie wieder, `erststart.mjs` prüft Anlegen, Neustart, Konflikte mit der CLI, Schließen während des Speicherns, ungültige Einstellungen, das Verteilen mit eingebautem HiGHS ohne Netz, das Betriebsprotokoll, eine beschädigte Datei und den Link zur Projektseite; ein Platzhalter ersetzt dabei den Browser. `einstellungen.mjs` richtet die KI-Agenten ein und entfernt sie wieder; Platzhalter ersetzen dabei `claude` und `codex`. `sicherung.mjs` speichert und spielt ein, auch auf einem leeren Rechner und nach einer Beschädigung; ein Platzhalter ersetzt dabei den Dateidialog. Geprüft wird auch, dass ein fehlender Dateidialog gemeldet wird, dass ein offener das Schließen nicht verhindert und dass das Fenster offen bleibt, solange eine Sicherung läuft. `highs.mjs` und `eingebautes_highs` verteilen größere erfundene Bestände mit dem eingebauten HiGHS und brechen eine laufende Berechnung ab. Keine Prüfung lädt etwas herunter. Unter Linux benötigen die Skripte `WebKitWebDriver` und `xdotool`, unter Windows `tauri-driver` und `msedgedriver`; der Windows-Weg ist noch nicht ausprobiert. `start.sh` prüft unter Linux und macOS nur, dass sich das Fenster öffnet und ohne Zustimmung nichts entsteht. Ohne grafische Sitzung hilft unter Linux `bash tests/xvfb.sh` vor dem Aufruf.
 
 ## Hinweise zur Umsetzung
 
@@ -108,7 +110,7 @@ cargo test --release --locked zeiten -- --ignored --nocapture
 - **Merkmale:** Attribute mit anderen Werten als Ja oder Nein werden angezeigt, aber nie geändert. Verlangt ein Kurs ein Nein, speichert das Schülerformular ein abgewähltes Merkmal ausdrücklich als Nein. Wird nur die Stammgruppe geändert, unterbleibt das, damit Verteilungen gültig bleiben.
 - **HiGHS:** Es rechnet in einem Hintergrund-Thread desselben Prozesses. „Abbrechen“ wirkt erst beim nächsten Prüfpunkt des Solvers, meist sofort. Beim Schließen des Fensters wartet das Programm darauf nur begrenzt.
 - **Protokoll:** Neue Einträge nur mit festen Texten, Zahlen und Fehlercodes schreiben, nie mit Meldungstexten oder Eingaben. Für Fehler `logging::failure` verwenden; neue Fehlerarten in `journal::causes` des Kerns aufnehmen; dort stehen auch die gemeinsamen Einträge. Laufzeittexte nie mit `leak` zu festen Texten machen, denn feste Texte gelten als unbedenklich. In `app.js` meldet `trouble(e)` aufgefangene Fehler ohne `code`.
-- **Rechte:** Die Oberfläche darf nur die eigenen Befehle des Programms aufrufen. Sie hat keinen direkten Zugriff auf Dateien, Prozesse oder Netz; einen Webserver gibt es nicht. Der Befehl für die Projektseite nimmt keine Adresse entgegen: Sie steht als `repository` in der `Cargo.toml` des Workspace. Das Programm übergibt sie nur dem Betriebssystem; ins Netz geht der Browser.
+- **Rechte:** Die Oberfläche darf nur die eigenen Befehle des Programms aufrufen. Sie hat keinen direkten Zugriff auf Dateien, Prozesse oder Netz; einen Webserver gibt es nicht. Der Befehl zum Einrichten der KI-Agenten nimmt nichts entgegen, er führt nur den zuletzt angezeigten Plan aus. Der Befehl für die Projektseite nimmt keine Adresse entgegen: Sie steht als `repository` in der `Cargo.toml` des Workspace. Das Programm übergibt sie nur dem Betriebssystem; ins Netz geht der Browser.
 - **WebView2:** Autofill ist abgeschaltet und das Fenster läuft im privaten Modus, damit Windows keine eingegebenen Namen speichert.
 - **Drucken:** WebKitGTK beachtet Seitenränder, wiederholte Tabellenköpfe und Spalten nicht zuverlässig und druckt rund 16 % größer als angegeben. Das Programm setzt die Seiten deshalb selbst zusammen. Unter Windows ist das Drucken nicht geprüft.
 - **`serde_json`:** Der Kern verwendet `Number::from_string_unchecked`. In `serde_json` 1.0.157 fehlt diese Funktion; `Cargo.lock` im Hauptverzeichnis bleibt deshalb bei 1.0.154.

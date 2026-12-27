@@ -1389,6 +1389,23 @@ fn examples_have_no_backups() {
 }
 
 #[test]
+fn agents_are_only_set_up_with_an_own_plan_and_after_a_preview() {
+    let (_directory, app) = app(5, Duration::ZERO);
+    let invoke = bridge(app);
+    let arguments = serde_json::json!({"client": "claude-code", "action": "install"});
+    for (command, arguments) in [
+        ("agents", serde_json::json!({})),
+        ("plan_agent", arguments),
+        ("apply_agent", serde_json::json!({})),
+    ] {
+        assert_eq!(invoke(command, arguments).unwrap_err()["code"], "invalid");
+    }
+    // Ohne gezeigten Plan gibt es nichts auszuführen; es startet auch kein fremdes Programm.
+    let (_directory, app) = empty();
+    assert_eq!(code(app.apply_agent().unwrap_err()), "conflict");
+}
+
+#[test]
 fn an_imported_course_disappears_with_its_last_offer() {
     let (directory, app) = empty();
     let mut data: serde_json::Value = serde_json::from_str(OWN).unwrap();

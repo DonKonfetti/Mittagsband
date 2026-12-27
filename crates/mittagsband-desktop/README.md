@@ -9,7 +9,7 @@ Die Desktop-Oberfläche mit [Tauri](https://tauri.app/) führt in fünf Schritte
 - Enthalten: Perioden und Schuljahre anlegen, Schüler ins nächste Schuljahr übernehmen, Kurse als Matrix aus Kurs und Tag, Schüler und Teilnahme, Wünsche per Formular, Verteilen mit Abbruch, Listen nach Kurs, Schüler und Stammgruppe, Drucken.
 - HiGHS ist eingebaut; zum Verteilen sind weder Download noch Netz nötig.
 - „Daten sichern“ speichert die gesamte Planung in eine Datei und spielt sie wieder ein.
-- „Lizenzhinweise“ unten links zeigt die Lizenztexte aller enthaltenen Rust-Pakete, auch ohne Planung. Systembibliotheken, die das AppImage mitbringt (etwa WebKitGTK), stehen dort nicht.
+- „Lizenzhinweise“ unten links zeigt die Lizenztexte aller enthaltenen Rust-Pakete, der Rust-Standardbibliothek und weiterer eingebauter Teile, auch ohne Planung. Systembibliotheken, die das AppImage mitbringt (etwa WebKitGTK), stehen dort nicht.
 - Nicht enthalten: Einstellungen, Import und Export.
 
 ## Starten
@@ -77,7 +77,7 @@ AppImage mit installiertem `tauri-cli` 2, am besten auf einem alten System wie U
 
 Der Job „Desktop“ in der [Pipeline](../../.github/workflows/rust.yml) baut nativ unter Windows/x64, Linux/x64 (Ubuntu 22.04) und macOS/ARM64, verteilt mit dem eingebauten HiGHS und bricht eine Berechnung ab. Formatprüfung, Clippy und die übrigen Tests laufen im gemeinsamen Job für den ganzen Workspace; die Tests des Desktop-Crates laufen zusätzlich unter Ubuntu 22.04. Die Fenstertests laufen nur unter Linux. Unter macOS und Windows prüft er, ob sich ein Fenster öffnet und dabei nichts ohne Zustimmung entsteht, unter Windows auch das Schließen. Dateidialoge und Drucken prüft er nirgends.
 
-Die Pipeline bietet nur Bildschirmfotos zum Herunterladen an, nicht die Programme selbst: Dafür sind noch [Lizenzfragen](../../docs/Aufgabenpakete.md#desktop-oberfläche) offen (T5). Bis dahin selbst bauen: Unter Windows entsteht eine einzelne EXE ohne weitere DLL, unter Linux ein AppImage und unter macOS mit `cargo tauri build --bundles app -- --locked` eine nur ad hoc signierte `Mittagsband.app`.
+Die Pipeline bietet nur Bildschirmfotos zum Herunterladen an, nicht die Programme selbst: Dafür fehlen noch Pakete und eine Entscheidung zur Lizenz der Visual-C++-Laufzeit ([T5](../../docs/Aufgabenpakete.md#desktop-oberfläche)). Bis dahin selbst bauen: Unter Windows entsteht eine einzelne EXE ohne weitere DLL, unter Linux ein AppImage und unter macOS mit `cargo tauri build --bundles app -- --locked` eine nur ad hoc signierte `Mittagsband.app`.
 
 macOS blockiert eine von einem anderen Rechner geladene App beim ersten Start, weil sie nicht mit einem Apple-Zertifikat signiert ist. Zum Testen lässt sie sich unter „Systemeinstellungen → Datenschutz & Sicherheit“ freigeben.
 

@@ -1044,7 +1044,7 @@ fn commands_answer_over_the_webview_bridge() {
     let error = invoke("allocate", serde_json::json!({"period": "fehlt"})).unwrap_err();
     assert_eq!(error["code"], "not_found");
     let licenses = invoke("licenses", serde_json::json!({})).unwrap();
-    for package in ["rusqlite", "tauri", "wry"] {
+    for package in ["Rust-Standardbibliothek", "rusqlite", "tauri", "wry"] {
         let heading = format!("\n{package} ");
         assert!(licenses.as_str().unwrap().contains(&heading), "{package}");
     }

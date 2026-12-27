@@ -23,7 +23,10 @@ Entscheidung vom 23.12.2026: Es gibt noch keine Benutzer und keine alten Dateien
 
 - [ ] **T4 – Datensicherung, manuelle Abnahme** (erst nach M1 der MCP-Anbindung, weil M1 den Code der Oberfläche ändert)**:** Screenreader, echte Dateidialoge und Bedienung unter Windows und macOS, dort auch „Beenden“ während einer Sicherung. Die letzten Korrekturen an der Sicherung hat niemand unabhängig geprüft.
 - [ ] **T2 – Schuljahresplanung:** Test durch den Benutzer (Schuljahre, Perioden, Übernahme, Löschen).
-- [ ] **T5 – Weitergabe der Programme:** Lizenzpflichten klären, bevor die Pipeline Oberfläche und CLI wieder als Artefakte anbietet; die CLI ist seit dem eingebauten HiGHS ausgenommen. Offen sind Hinweise und Quellen zu den Systembibliotheken im AppImage (etwa WebKitGTK unter LGPL), die Bedingungen des WebView2-Loaders in der Windows-EXE und der Hinweis auf die Quellen der MPL-Pakete. Hinweise zur Rust-Standardbibliothek fehlen auch bei der CLI. Die offenen Punkte zu HiGHS nennt dessen [Lizenzprüfung](Lizenzprüfung-HiGHS.md#enthaltene-bestandteile).
+- [ ] **T5 – Weitergabe der Programme** ([Issue 20](https://github.com/DonKonfetti/Mittagsband/issues/20))**:** CLI, MCP-Server und Oberfläche als ein Paket je System bei Releases anbieten, ohne AppImage. Bis dahin lädt die Pipeline keines der Programme hoch.
+  - Erledigt: Lizenzhinweise für Rust-Standardbibliothek, MPL-Quellen, WebView2-Loader, `highs-sys` und SQLite; Bedingungen der statischen Visual-C++-Laufzeit geprüft. Ergebnis und Belege: [Lizenzprüfung](Lizenzprüfung-HiGHS.md).
+  - Vor dem ersten Windows-Release zu entscheiden: [statische Visual-C++-Laufzeit](Lizenzprüfung-HiGHS.md#statische-visual-c-laufzeit). Microsofts Liste nennt einen Teil der eingebundenen Bibliotheken nicht.
+  - Offen: Pakete bauen und Hinweise beilegen, Pakete testen, Release-Workflow, Anleitung.
 - [ ] Klären, ob das Programm auf den verwalteten Schulrechnern starten darf.
 
 Nicht enthalten sind Import und Export in der Oberfläche, eine dunkle Darstellung und weitere Einstellungen. Drucken ist unter Windows und macOS ungeprüft. Eine Verschlüsselung der Sicherungen mit Kennwort ist eine Idee; zu klären wären vergessene Kennwörter und die Verträglichkeit mit der CLI.

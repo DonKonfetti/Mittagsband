@@ -1,0 +1,10 @@
+Das Crate enthält den Quellcode von SQLite 3.54.1, der in Mittagsband eingebaut wird.
+SQLite ist gemeinfrei (Public Domain): https://sqlite.org/copyright.html
+Vermerk im Quellcode:
+
+The author disclaims copyright to this source code.  In place of
+a legal notice, here is a blessing:
+
+   May you do good and not evil.
+   May you find forgiveness for yourself and forgive others.
+   May you share freely, never taking more than you give.

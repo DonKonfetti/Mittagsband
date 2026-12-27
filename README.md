@@ -16,7 +16,7 @@ Zum Benutzen genügt eine ausführbare Datei. Die Verteilung berechnet der Solve
 - [Beispieldaten](examples/README.md) und [handgerechnete Bewertungsfälle](examples/evaluation/README.md)
 - [Aufgabenpakete](docs/Aufgabenpakete.md): Arbeitsstand und offene Punkte
 - [Steuerung durch KI-Agenten über MCP](docs/MCP-Agentenanbindung.md): Konzept und Umsetzungsstand
-- [Bereitstellung und Lizenzen von HiGHS](docs/Lizenzprüfung-HiGHS.md)
+- [Lizenzprüfung der Programme und Bereitstellung von HiGHS](docs/Lizenzprüfung-HiGHS.md)
 
 ## Bauen und starten
 
@@ -76,6 +76,6 @@ Grenzen: Bei den großen Fällen prüft er den Optimalitätsnachweis des Solvers
 
 ## Lizenz
 
-Mittagsband steht unter der [MIT-Lizenz](LICENSE). Die Lizenzen der verwendeten Rust-Pakete stehen in den [Drittanbieter-Hinweisen](licenses/rust-THIRD_PARTY_NOTICES.txt).
+Mittagsband steht unter der [MIT-Lizenz](LICENSE). Die Lizenzen der verwendeten Rust-Pakete, der Rust-Standardbibliothek und weiterer eingebauter Teile stehen in den [Drittanbieter-Hinweisen](licenses/rust-THIRD_PARTY_NOTICES.txt). Was geprüft und was offen ist, steht in der [Lizenzprüfung](docs/Lizenzprüfung-HiGHS.md).
 
-Nach Änderungen an Abhängigkeiten `cargo fetch --locked` und `python3 scripts/rust-notices.py` ausführen und das Ergebnis mit committen. Enthält ein Crate seine Lizenzdatei nicht, liegt das Original unter `licenses/sources/`. Die CLI zeigt die Texte mit `licenses`, die Oberfläche unter „Lizenzhinweise“.
+Nach Änderungen an Abhängigkeiten `cargo fetch --locked` und `python3 scripts/rust-notices.py` ausführen und das Ergebnis mit committen. Enthält ein Crate seine Lizenzdatei nicht oder bringt es fremden Code mit, liegen die Texte unter `licenses/sources/`. Ein Wechsel der Rust-Version braucht dort ein neues Verzeichnis `rust-std-<Version>`; die [Anleitung](licenses/sources/rust-std-1.98.0/SOURCE.txt) liegt beim bisherigen. Die CLI zeigt die Texte mit `licenses`, die Oberfläche unter „Lizenzhinweise“.

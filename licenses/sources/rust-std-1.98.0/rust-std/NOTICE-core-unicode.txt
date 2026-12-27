@@ -1,0 +1,1 @@
+library/core/src/unicode: Copyright 1991-2024 Unicode, Inc (Unicode-3.0)

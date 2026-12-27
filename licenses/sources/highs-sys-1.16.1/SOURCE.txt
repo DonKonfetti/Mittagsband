@@ -5,4 +5,6 @@ IPX und BASICLU: Das Crate enthält beide als Teil von HiGHS, aber nicht ihre Li
 https://github.com/ERGO-Code/ipx/blob/master/LICENSE und
 https://github.com/ERGO-Code/basiclu/blob/master/LICENSE; die dort ebenfalls angebotene GPL
 wird nicht gewählt.
-highs-sys selbst nennt nur in Cargo.toml „MIT OR Apache-2.0“ und enthält keine Lizenzdatei.
+highs-sys selbst (Rust-Anbindung, https://github.com/rust-or/highs-sys) nennt nur in Cargo.toml
+„MIT OR Apache-2.0“ und enthält weder Lizenzdatei noch Copyright-Vermerk. Gewählt ist Apache-2.0;
+LICENSE-APACHE-2.0-highs-sys.txt ist der Originaltext von https://www.apache.org/licenses/LICENSE-2.0.txt.

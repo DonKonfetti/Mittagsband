@@ -65,6 +65,10 @@ Gibt es keine Planung, meldet der Server das. Er legt erst eine an, wenn der Age
 - Dateien liest und schreibt der Server nur in `austausch` im Datenordner und in den Ordnern aus `--allow-dir`. Verknüpfungen lehnt er ab, Vorhandenes ersetzt er nie.
 - Nach 35 Sekunden bricht ein schreibender Aufruf ab. Steht dann nicht fest, ob gespeichert wurde, meldet der Server `unclear`; der Agent darf denselben Aufruf wiederholen. Nach einem Neustart sind Pläne unbekannt; dann zeigt `get_overview`, ob der frühere Aufruf gespeichert hat.
 
+## Lizenzhinweise
+
+Der Server zeigt sie nicht selbst an, weil stdout dem Protokoll gehört. Es gilt die gemeinsame Datei [rust-THIRD_PARTY_NOTICES.txt](../../licenses/rust-THIRD_PARTY_NOTICES.txt), die auch `mittagsband licenses` ausgibt. Wer den Server weitergibt, legt sie bei.
+
 ## Aufbau
 
 | Datei | Inhalt |

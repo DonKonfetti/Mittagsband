@@ -113,11 +113,19 @@ pub struct SavedAllocation {
     /// Missing if the plan could not be read again or has changed since.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
+    /// The new result equals the replaced one, so the order still fits the plan.
+    #[serde(skip)]
+    pub unchanged: bool,
 }
 
 impl Snapshot {
     fn has_result(&self, period: &str) -> bool {
         self.allocation_runs.iter().any(|r| r.period_id == period)
+    }
+
+    fn is_valid(&self, period: &str) -> bool {
+        let mut runs = self.allocation_runs.iter();
+        runs.any(|r| r.period_id == period && r.result_state == "valid")
     }
 
     /// How the stored result was calculated, whether it is stale by now or not.
@@ -158,12 +166,8 @@ impl Snapshot {
 
     /// Later periods whose valid result can depend on this one.
     pub(super) fn later_results(&self, period: &Period) -> Vec<PeriodName> {
-        let valid = |id: &str| {
-            let mut runs = self.allocation_runs.iter();
-            runs.any(|r| r.period_id == id && r.result_state == "valid")
-        };
         let later = self.input.periods.iter();
-        let later = later.filter(|p| p.start > period.end && valid(&p.id));
+        let later = later.filter(|p| p.start > period.end && self.is_valid(&p.id));
         let mut later: Vec<_> = later.collect();
         later.sort_by_key(|p| &p.start);
         later.into_iter().map(PeriodName::new).collect()
@@ -267,50 +271,45 @@ impl Service {
             .and_then(|database| database.restore(ctx, &calculated.expected, &calculated.next));
         match saved {
             Ok(()) => Ok(self.saved(calculated)),
-            Err(cause) => self.settle_allocation(calculated, cause),
+            Err(cause) if cause.downcast_ref::<store::CommitFailed>().is_some() => {
+                self.settle_allocation(calculated, cause)
+            }
+            Err(cause) if describe(&cause).code == "conflict" => {
+                Err(cause.context(Error::new("conflict", CHANGED_MEANWHILE)))
+            }
+            Err(cause) => Err(not_saved(explain(cause), RESULT_NOT_SAVED)),
         }
     }
 
-    /// Saving reported the error `cause`. Only the stored state tells what that means.
+    /// The last step of saving reported the error `cause`, so only the stored state can tell
+    /// whether it succeeded. Must not be asked after the next allocation was saved here, because
+    /// that one can have the same result.
     pub fn settle_allocation(
         &self,
         calculated: &CalculatedAllocation,
         cause: anyhow::Error,
     ) -> Result<SavedAllocation> {
-        if describe(&cause).code == "conflict" {
-            return Err(cause.context(Error::new("conflict", CHANGED_MEANWHILE)));
-        }
         let ctx = Context::background().with_timeout(READ_BACK);
-        match self.read_only(&ctx) {
+        let stored = match self.read_only(&ctx) {
             // First, because a new result can equal the old one. Then nothing has changed either.
-            Ok(stored) if stored == *calculated.expected => {
-                // Asked again after an unclear answer, which is no reason by itself.
-                Err(if describe(&cause).code == "unclear" {
-                    cause.context(Error::new("not_saved", RESULT_NOT_SAVED))
-                } else {
-                    not_saved(explain(cause), RESULT_NOT_SAVED)
-                })
-            }
-            Ok(stored) if stored.same_records(&calculated.next) => Ok(self.saved(calculated)),
+            Ok(stored) if stored == *calculated.expected => Some(false),
+            Ok(stored) if stored.same_records(&calculated.next) => Some(true),
             // Another program has changed the plan before or after saving.
-            Ok(stored) => match calculated.is_in(&stored) {
-                Some(true) => Ok(self.saved(calculated)),
-                Some(false) => Err(cause.context(Error::new("conflict", CHANGED_MEANWHILE))),
-                None => Err(cause.context(Error::new("unclear", UNCLEAR))),
-            },
-            _ => Err(cause.context(Error::new("unclear", UNCLEAR))),
+            Ok(stored) => calculated.is_in(&stored),
+            Err(_) => None,
+        };
+        match stored {
+            Some(true) => Ok(self.saved(calculated)),
+            Some(false) => Err(cause.context(Error::new("not_saved", NOT_COMPLETED))),
+            None => Err(cause.context(Error::new("unclear", UNCLEAR))),
         }
     }
 
     fn saved(&self, calculated: &CalculatedAllocation) -> SavedAllocation {
         let (old, next) = (&calculated.expected, &calculated.next);
         let run = calculated.run();
-        let valid = |snapshot: &Snapshot, id: &str| {
-            let mut runs = snapshot.allocation_runs.iter();
-            runs.any(|r| r.period_id == id && r.result_state == "valid")
-        };
         let stale = next.input.periods.iter();
-        let stale = stale.filter(|p| valid(old, &p.id) && !valid(next, &p.id));
+        let stale = stale.filter(|p| old.is_valid(&p.id) && !next.is_valid(&p.id));
         SavedAllocation {
             status: run.map(|r| r.status.clone()).unwrap_or_default(),
             timed_out: run.is_some_and(|r| r.timed_out),
@@ -319,6 +318,7 @@ impl Service {
             deleted_students: calculated.deleted_students,
             stale_periods: stale.map(PeriodName::new).collect(),
             revision: self.stored_revision(next),
+            unchanged: next.same_records(old),
         }
     }
 }
@@ -343,9 +343,14 @@ impl CalculatedAllocation {
         match (holds(previous), holds(new)) {
             (false, true) => Some(true),
             (true, false) => Some(false),
-            // Whoever replaces a result with the same one has changed nothing.
-            (true, true) if previous.seats(period) == new.seats(period) => Some(false),
-            _ => None,
+            (true, true) => match [previous, new, stored].map(|s| s.is_valid(period)) {
+                // Only a new calculation makes a stale result valid again.
+                [false, true, true] => Some(true),
+                // Whoever replaces a result with the same one has changed nothing.
+                [true, true, _] if previous.seats(period) == new.seats(period) => Some(false),
+                _ => None,
+            },
+            (false, false) => None,
         }
     }
 }
@@ -395,6 +400,7 @@ fn check_replaced(
 
 const CHANGED_MEANWHILE: &str = "Die Planung wurde während der Berechnung geändert. Das neue Ergebnis passt nicht mehr dazu und wurde verworfen; gespeichert wurde nichts.";
 const RESULT_NOT_SAVED: &str = "Das Ergebnis ließ sich nicht speichern, die Planung ist unverändert. Prüfen Sie, ob auf dem Datenträger noch Platz ist und ob Sie im Datenordner schreiben dürfen.";
+const NOT_COMPLETED: &str = "Das Speichern ließ sich nicht abschließen. Das neue Ergebnis ist nicht gespeichert. Prüfen Sie, ob auf dem Datenträger noch Platz ist und ob Sie im Datenordner schreiben dürfen.";
 const UNCLEAR: &str = "Ob das Ergebnis gespeichert wurde, ist unklar. Bitte noch einmal nachsehen.";
 
 #[cfg(test)]

@@ -30,7 +30,8 @@ pub use changes::{
 pub(crate) use changes::{check_depth, delete_blocks};
 use connection::Database;
 pub use error::ChangeError;
-use error::{change_error, context_result};
+pub(crate) use error::CommitFailed;
+use error::{change_error, commit, context_result};
 pub(crate) use permissions::{private_directory, private_file};
 pub use validation::RejectedWish;
 
@@ -281,8 +282,7 @@ impl Store {
                 }
                 persistence::save(ctx, &tx, next)?;
                 ctx.check()?;
-                tx.commit()?;
-                Ok(())
+                commit(tx)
             })(),
         )
     }

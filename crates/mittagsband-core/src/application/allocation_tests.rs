@@ -5,7 +5,6 @@ use crate::{
         revision,
         tests::{Exact, setup},
     },
-    context::{Cancelled, DeadlineExceeded},
     optimization::{Request, Solution},
 };
 use std::fs;
@@ -261,42 +260,27 @@ fn a_used_up_budget_does_not_prevent_saving_but_a_cancellation_does() {
     assert!(saved.timed_out && saved.status == "feasible");
 }
 
-/// Every reported error meets every state that can be stored by then.
+/// Saving broke off in its last step; every state that can be stored by then.
 #[test]
-fn the_stored_state_decides_what_an_error_means() {
+fn the_stored_state_decides_what_a_failed_commit_means() {
     type Prepare = fn(&Fixture, &CalculatedAllocation);
-    let save: Prepare = |f, calculated| {
-        f.app.save_allocation(&ctx(), calculated).unwrap();
-    };
-    let causes: [fn() -> anyhow::Error; 5] = [
-        || Cancelled.into(),
-        || DeadlineExceeded.into(),
-        || anyhow::anyhow!("Datenträger voll"),
-        || Error::new("conflict", "geändert").into(),
-        // Asked again.
-        || Error::new("unclear", "unklar").into(),
-    ];
-    // Expected codes in the order of the causes; an empty one means that the result is saved.
-    let states: [(&str, Prepare, [&str; 5]); 6] = [
+    // An empty code means that the result is saved.
+    let states: [(&str, Prepare, &str); 6] = [
+        ("unverändert", |_, _| (), "not_saved"),
         (
-            "unverändert",
-            |_, _| (),
-            [
-                "canceled",
-                "time_limit",
-                "not_saved",
-                "conflict",
-                "not_saved",
-            ],
+            "gespeichert",
+            |f, calculated| {
+                f.app.save_allocation(&ctx(), calculated).unwrap();
+            },
+            "",
         ),
-        ("gespeichert", save, ["", "", "", "conflict", ""]),
         (
             "gespeichert und danach umbenannt",
             |f, calculated| {
                 f.app.save_allocation(&ctx(), calculated).unwrap();
                 f.rename("Anders");
             },
-            ["", "", "", "conflict", ""],
+            "",
         ),
         (
             "gespeichert und danach veraltet",
@@ -304,23 +288,28 @@ fn the_stored_state_decides_what_an_error_means() {
                 f.app.save_allocation(&ctx(), calculated).unwrap();
                 f.remove_student();
             },
-            ["", "", "", "conflict", ""],
+            "",
         ),
         (
             "anders geändert",
             |f, _| {
                 f.rename("Anders");
             },
-            ["conflict"; 5],
+            "not_saved",
         ),
         (
             "nicht lesbar",
             |f, _| fs::write(f.app.active_path().unwrap(), "kaputt").unwrap(),
-            ["unclear", "unclear", "unclear", "conflict", "unclear"],
+            "unclear",
         ),
     ];
+    let causes: [fn() -> anyhow::Error; 2] = [
+        || anyhow::anyhow!("Datenträger voll").context(store::CommitFailed),
+        // Asked again.
+        || Error::new("unclear", "unklar").into(),
+    ];
     for (state, prepare, expected) in states {
-        for (cause, expected) in causes.iter().zip(expected) {
+        for cause in causes {
             let f = Fixture::new();
             let calculated = f.calculate(None);
             prepare(&f, &calculated);
@@ -338,34 +327,55 @@ fn the_stored_state_decides_what_an_error_means() {
     }
 }
 
-/// The run alone does not tell which of two equally good results is stored.
+/// Before the last step it is certain that nothing is stored, whatever the plan contains.
+#[test]
+fn an_earlier_error_never_means_saved() {
+    let f = Fixture::new();
+    f.allocate(None);
+    let name = f.stored().input.periods[0].name.clone();
+    let same = f.calculate(Some((&name, 1, 0)));
+    assert!(same.next.same_records(&same.expected));
+    let canceled = ctx();
+    canceled.cancel();
+    let result = f.app.save_allocation(&canceled, &same);
+    assert_eq!(error(result).0, "canceled");
+    let late = ctx().with_timeout(std::time::Duration::ZERO);
+    assert_eq!(error(f.app.save_allocation(&late, &same)).0, "time_limit");
+    assert!(f.app.save_allocation(&ctx(), &same).unwrap().unchanged);
+}
+
+/// Old and new results that are hard to tell apart, after another program has changed the plan.
 #[test]
 fn a_replaced_result_is_not_taken_for_the_previous_one() {
     let f = Fixture::new();
     f.allocate(None);
     let name = f.stored().input.periods[0].name.clone();
     let same = f.calculate(Some((&name, 1, 0)));
+    let renamed = f.rename("Anders");
+    assert_eq!(same.is_in(&renamed), Some(false));
+
+    // The same run with other seats.
     let mut other = same.clone();
     let mut next = (*same.next).clone();
     next.allocations[0].offer_id = "anderes".into();
     other.next = Arc::new(next);
-    // Nothing is stored yet; that a new result equals the old one does not save it.
-    for calculated in [&same, &other] {
-        let result = f.app.settle_allocation(calculated, Cancelled.into());
-        assert_eq!(error(result).0, "canceled");
-    }
-    let renamed = f.rename("Anders");
-    for calculated in [&same, &other] {
-        assert_eq!(calculated.is_in(&renamed), Some(false));
-        let result = f.app.settle_allocation(calculated, Cancelled.into());
-        assert_eq!(error(result).0, "conflict");
-    }
-    // Saved and changed again afterwards.
+    assert_eq!(other.is_in(&renamed), Some(false));
     let mut changed = (*other.next).clone();
     changed.input.courses[0].name = "Anders".into();
     assert_eq!(other.is_in(&changed), Some(true));
     changed.allocation_runs[0].result_state = "stale".into();
     assert_eq!(other.is_in(&changed), Some(true));
+
+    // The previous result was the same, but stale.
+    let mut again = same.clone();
+    let mut expected = (*same.expected).clone();
+    expected.allocation_runs[0].result_state = "stale".into();
+    again.expected = Arc::new(expected);
+    assert_eq!(again.is_in(&renamed), Some(true));
+    let mut stale = renamed.clone();
+    stale.allocation_runs[0].result_state = "stale".into();
+    assert_eq!(again.is_in(&stale), None);
+
     // Nothing is left that would tell the two apart.
     changed.allocations.clear();
     assert_eq!(other.is_in(&changed), None);

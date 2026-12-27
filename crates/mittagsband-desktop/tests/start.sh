@@ -12,7 +12,14 @@ rm -f "$picture"
 export XAUTHORITY=${XAUTHORITY:-$HOME/.Xauthority}
 HOME=$data "$program" &
 pid=$!
-trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; rm -rf "$data"' EXIT
+cleanup() {
+  kill "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  # WebKit schreibt beim Beenden womöglich noch in seinen Cache.
+  for _ in 1 2 3 4 5; do rm -rf "$data" 2>/dev/null && return; sleep 0.2; done
+  echo "Nicht gelöscht: $data"
+}
+trap cleanup EXIT
 
 # Nur ein Fenster dieses Programms zählt.
 window_shown() {

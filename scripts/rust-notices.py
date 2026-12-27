@@ -16,14 +16,22 @@ LICENSE_NAMES = ("license", "licence", "copying", "copyright", "notice", "unlice
 # Nested files with these endings are code, for example objc2-foundation/src/copying.rs.
 CODE_SUFFIXES = (".rs", ".c", ".h", ".cpp", ".hpp", ".js", ".py", ".sh", ".json", ".toml")
 # These crates bundle foreign code that their own files do not cover completely. licenses/sources
-# must describe it for exactly the locked version, so that an update cannot drop it silently.
-REVIEWED_CRATES = {"highs-sys", "libsqlite3-sys", "webview2-com-sys"}
+# must hold these files for exactly the locked version, so that an update cannot drop them silently.
+REVIEWED_CRATES = {
+    "brotli-decompressor": {"LICENSE.MIT"},
+    "highs-sys": {"LICENSE-APACHE-2.0-highs-sys.txt", "LICENSE-BASICLU.txt", "LICENSE-HiGHS.txt",
+                  "LICENSE-IPX.txt", "LICENSE-cuPDLP-C.txt", "LICENSE-pdqsort.txt"},
+    "libsqlite3-sys": {"NOTICE-SQLite.txt"},
+    "webview2-com-sys": {"LICENSE", "LICENSE-Microsoft-WebView2.txt", "NOTICE-Microsoft-WebView2.txt"},
+}
 # Only a part of these directories is built; licenses/sources names the texts that apply.
 IGNORED_DIRECTORIES = {"highs-sys": "HiGHS"}
 
 # Foreign code whose notice stands only in a source file: beginning of crate name and version, file,
 # text in the first and in the last line of the notice. Comment signs are removed.
 SOURCE_NOTICES = (
+    ("brotli ", "src/enc/entropy_encode.rs", "Google Inc.", "opensource.org/licenses/MIT"),
+    ("brotli-decompressor ", "src/context.rs", "Google Inc.", "opensource.org/licenses/MIT"),
     ("cookie ", "src/secure/macros.rs", "courtesty of `static_assertions`", "Nikolai Vazquez"),
     ("dtoa ", "src/diyfp.rs", "The C++ implementation preserved here", "the License."),
     ("futures-channel ", "src/mpsc/queue.rs", "Dmitry Vyukov. All rights reserved", "policies, either expressed"),
@@ -115,8 +123,8 @@ def std_sections(version, sources):
     sections = []
     for component in components:
         paths = sorted((root / component["directory"]).iterdir(), key=lambda path: path.name)
-        if not paths:
-            raise RuntimeError(f"Kein Lizenztext für {component['name']} gefunden")
+        if not paths or {path.name for path in paths} != set(component["files"]):
+            raise RuntimeError(f"Dateien für {component['name']} passen nicht zu components.json")
         sections.append(heading(component["name"], component["license"])
                         + f"Enthalten unter: {component['platforms']}\nProjekt: {component['source']}\n")
         sections.extend(license_text(path.name, path) for path in paths)
@@ -130,8 +138,10 @@ def crate_sections(package, sources):
     extra = sources / f"{name}-{version}"
     if extra.exists():
         licenses.update(path for path in extra.iterdir() if path.is_file())
-    elif name in REVIEWED_CRATES:
-        raise RuntimeError(f"{name} {version} enthält fremden Code; Lizenzen prüfen und {extra.name} anlegen")
+    missing = REVIEWED_CRATES.get(name, set()) - {path.name for path in licenses if path.parent == extra}
+    if missing:
+        raise RuntimeError(f"{name} {version} enthält fremden Code; Lizenzen prüfen und in {extra.name} "
+                           f"ergänzen: {', '.join(sorted(missing))}")
     if not licenses:
         raise RuntimeError(f"Kein Lizenztext für {name} {version} gefunden")
 

@@ -6,7 +6,7 @@ Alle drei Programme teilen sich eine Datei mit [Drittanbieter-Hinweisen](../lice
 
 ## Bereitstellung von HiGHS
 
-HiGHS 1.16.1 wird aus dem Quellcode im Crate `highs-sys` gebaut und statisch in CLI, MCP-Server und Oberfläche eingebunden ([Issue 11](https://github.com/DonKonfetti/Mittagsband/issues/11)). Mittagsband verteilt den Solver damit selbst. Das ersetzt die Entscheidung vom 07.10.2026, ihn nur herunterzuladen. Ein externes HiGHS lädt und startet Mittagsband nicht mehr.
+HiGHS 1.16.1 wird aus dem Quellcode im Crate `highs-sys` gebaut und statisch in CLI und Oberfläche eingebunden ([Issue 11](https://github.com/DonKonfetti/Mittagsband/issues/11)). Mittagsband verteilt den Solver damit selbst. Das ersetzt die Entscheidung vom 07.10.2026, ihn nur herunterzuladen. Ein externes HiGHS lädt und startet Mittagsband nicht mehr. Der MCP-Server kann noch nicht verteilen; in seinem Release-Build unter Linux war am 27.12.2026 kein HiGHS enthalten. Das ändert sich mit Paket M4.
 
 ### Enthaltene Bestandteile
 
@@ -38,7 +38,7 @@ Die Texte liegen unter `licenses/sources/highs-sys-1.16.1/` und stehen in den Dr
 | MPL-2.0-Pakete | Bei jedem steht der Link auf das Quellarchiv genau dieser Version bei crates.io ([MPL 2.0](https://www.mozilla.org/en-US/MPL/2.0/), Abschnitt 3.2). Das Skript erkennt sie an der Lizenzangabe; zurzeit sind es `cssparser`, `cssparser-macros`, `dtoa-short`, `option-ext` und `selectors`. Mittagsband ändert sie nicht. |
 | WebView2-Loader (nur Oberfläche unter Windows) | Er stammt aus dem SDK [1.0.3800.47](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47): Alle Loader-Dateien im Crate `webview2-com-sys` 0.39.1 sind bytegleich mit denen im NuGet-Paket. Dessen `LICENSE.txt` erlaubt die Weitergabe in Binärform, wenn Vermerk, Bedingungen und Haftungsausschluss beiliegen. Sie und `NOTICE.txt` liegen bei; beide sind mit denen von 1.0.4443.33 identisch. |
 | SQLite 3.54.1 | [Gemeinfrei](https://sqlite.org/copyright.html); der Vermerk steht bei `libsqlite3-sys`. |
-| Fremder Code innerhalb von Crates | Das Skript sucht Lizenzdateien auch in Unterordnern. So kamen Texte bei `regex-syntax`, `rfd`, `tracing-core` und `wayland-protocols` hinzu. Vermerke, die nur in Quelldateien stehen, sind im Skript einzeln benannt (`SOURCE_NOTICES`), etwa der BSD-Code in `futures-channel` und der aus musl in `tracing-subscriber`. Gefunden hat sie eine Textsuche in den eingebundenen Crates; neue Fälle erkennt das Skript nicht selbst. |
+| Fremder Code innerhalb von Crates | Das Skript sucht Lizenzdateien auch in Unterordnern. So kamen Texte bei `regex-syntax`, `rfd`, `tracing-core` und `wayland-protocols` hinzu. Für den Code von Google in `brotli-decompressor` liegt die im Crate fehlende MIT-Lizenz bei. Vermerke, die nur in Quelldateien stehen, sind im Skript einzeln benannt (`SOURCE_NOTICES`), etwa der BSD-Code in `futures-channel` und der aus musl in `tracing-subscriber`. Gefunden hat sie eine Textsuche in den eingebundenen Crates; neue Fälle erkennt das Skript nicht selbst. |
 
 ## Statische Visual-C++-Laufzeit
 
@@ -46,6 +46,7 @@ Die Texte liegen unter `licenses/sources/highs-sys-1.16.1/` und stehen in den Dr
 
 **Belegt:**
 
+- **Was eingebunden ist:** CLI und MCP-Server importieren keine DLL der Universal CRT, die Oberfläche importiert sie als `api-ms-win-crt-….dll` ([Lauf 51947643696](https://github.com/DonKonfetti/Mittagsband/actions/runs/51947643696), Schritte „needs no Visual C++ runtime“). Die ersten beiden enthalten sie also statisch. Keines der drei importiert die Visual-C++-Laufzeit als DLL.
 - **Universal CRT (`libucrt.lib`, CLI und MCP-Server):** Die [Liste zum Windows SDK](https://learn.microsoft.com/en-us/legal/windows-sdk/redist) erlaubt ausdrücklich, die `.lib`-Dateien unter `Lib\<version>\ucrt\x64` als Teil des eigenen Programms weiterzugeben. Die [SDK-Bedingungen](https://learn.microsoft.com/en-us/legal/windows-sdk/license) verlangen unter anderem: nur das gelinkte Ergebnis weitergeben, einen eigenen Copyright-Vermerk anzeigen, Weiterverteiler und Endnutzer auf Bedingungen verpflichten, die den Code mindestens ebenso schützen, und Microsoft von Ansprüchen freistellen.
 - **Visual Studio:** Die Lizenzen für [Enterprise und Professional](https://visualstudio.microsoft.com/license-terms/vs2022-ga-proenterprise/) und für [Community](https://visualstudio.microsoft.com/license-terms/vs2022-ga-community/) erlauben im Abschnitt „Distributable Code“ die Weitergabe von Code aus der [Liste für 2022](https://learn.microsoft.com/en-us/visualstudio/releases/2022/redistribution). Auch sie verlangen Bedingungen für Weiterverteiler und Endnutzer, Enterprise und Professional zusätzlich die Freistellung.
 - Die [Dokumentation der Laufzeit](https://learn.microsoft.com/en-us/cpp/c-runtime-library/crt-library-features) beschreibt das statische Linken als vorgesehenen Weg und nennt nur die Debug-Fassungen „Not redistributable“.
@@ -53,6 +54,9 @@ Die Texte liegen unter `licenses/sources/highs-sys-1.16.1/` und stehen in den Dr
 **Nicht belegt:**
 
 - Die Liste für Visual Studio 2022 nennt DLLs, Merge-Module und Installationspakete, aber **keine der statischen Bibliotheken** `libcmt.lib`, `libvcruntime.lib` und `libcpmt.lib`. Eine ausdrückliche Erlaubnis für sie wurde nicht gefunden. In einer [Anfrage dazu](https://learn.microsoft.com/en-us/answers/questions/949795/distributing-application-statically-linked-to-vc-r) fand auch ein Mitarbeiter von Microsoft keine Regelung.
+- **C++-Standardbibliothek (`libcpmt.lib`):** Microsoft veröffentlicht ihren [Quellcode](https://github.com/microsoft/STL) unter [Apache 2.0 mit LLVM-Ausnahme](https://github.com/microsoft/STL/blob/main/LICENSE.txt); einzelne Dateien tragen [weitere Vermerke](https://github.com/microsoft/STL/blob/main/NOTICE.txt). Die Ausnahme befreit Code, der beim Übersetzen in das Programm gelangt, etwa aus Headern, von der Pflicht zum Beilegen. Ob diese Lizenz auch für die mit Visual Studio gelieferte fertige Bibliothek gilt, ist nicht belegt.
+- **SDK-Version:** Die geprüften SDK-Bedingungen nennen das SDK für Windows 10. Welches installierte SDK der Runner beim Linken benutzt und ob dafür andere Bedingungen gelten, ist nicht geprüft.
+- **Umfang:** Welche Teile der statischen Bibliotheken der Linker tatsächlich übernimmt, ist nicht einzeln erfasst.
 - Mittagsband steht unter MIT und verpflichtet Endnutzer zu nichts. Ob das der Forderung nach schützenden Bedingungen genügt, ist offen. Sie gälte auch für mitgelieferte DLLs.
 - Die Programme baut ein GitHub-Runner mit Visual Studio Enterprise. Ob dessen Lizenz das Recht zur Weitergabe einschließt, ist nicht geprüft.
 
@@ -64,6 +68,6 @@ Die CLI zeigt sie mit `licenses`, die Oberfläche unter „Lizenzhinweise“. **
 
 ## Offen
 
-- Entscheidung zur [statischen Visual-C++-Laufzeit](#statische-visual-c-laufzeit).
+- Entscheidung zur [statischen Visual-C++-Laufzeit](#statische-visual-c-laufzeit), vorher SDK-Version und gelinkte Bibliotheken der Windows-Programme festhalten.
 - `highs-sys`: Bestätigung der Lizenz durch das Projekt; eine Nachfrage ist nicht gestellt.
 - Die Datei mit den Hinweisen und die MIT-Lizenz von Mittagsband jedem Paket beilegen, siehe Paket [T5](Aufgabenpakete.md#desktop-oberfläche). Bis dahin lädt die Pipeline keines der Programme hoch.

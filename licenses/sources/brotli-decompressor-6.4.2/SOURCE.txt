@@ -1,0 +1,2 @@
+LICENSE.MIT gilt für den aus Google Brotli übernommenen Code (Vermerk in src/context.rs). Das Crate
+legt nur seine eigene BSD-Lizenz bei. Originaltext: https://raw.githubusercontent.com/google/brotli/v1.1.0/LICENSE

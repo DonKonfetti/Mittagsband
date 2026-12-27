@@ -7,6 +7,7 @@ Quellen
   compiler_builtins, libm, die Crates unter library/vendor sowie die Auszüge NOTICE-*.txt.
 - https://github.com/rust-lang/rust/tree/1.98.0: COPYRIGHT, LICENSE-APACHE, LICENSE-MIT und
   LICENSES/Unicode-3.0.txt.
+- https://www.unicode.org/Public/17.0.0/ucd/DerivedCoreProperties.txt: Vermerk der Unicode-Daten.
 - https://github.com/rust-lang/llvm-project/tree/52ed14fcd56afc30f9cccd8ca8ce237c2eef7e04/compiler-rt
   (Stand des Untermoduls src/llvm-project in Rust 1.98.0): LICENSE.TXT und CREDITS.TXT.
 

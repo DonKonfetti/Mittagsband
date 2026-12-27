@@ -1,1 +1,6 @@
-library/core/src/unicode: Copyright 1991-2024 Unicode, Inc (Unicode-3.0)
+library/core/src/unicode (Unicode-3.0)
+Copyright 1991-2024 Unicode, Inc (Angabe in license-metadata.json von Rust 1.98.0)
+unicode_data.rs ist aus den Daten von Unicode 17.0.0 erzeugt. Deren Vermerk lautet:
+© 2025 Unicode®, Inc.
+Unicode and the Unicode Logo are registered trademarks of Unicode, Inc. in the U.S. and other countries.
+For terms of use and license, see https://www.unicode.org/terms_of_use.html

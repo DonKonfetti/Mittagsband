@@ -69,10 +69,14 @@ class RustNoticesTest(unittest.TestCase):
         self.assertIn("NOTICE-SQLite.txt", self.crate(self.package("libsqlite3-sys")))
         with self.assertRaisesRegex(RuntimeError, "fremden Code"):
             self.crate(self.package("libsqlite3-sys", "1.0.1"))
+        self.write("sources/libsqlite3-sys-1.0.1/SOURCE.txt")
+        with self.assertRaisesRegex(RuntimeError, "NOTICE-SQLite.txt"):
+            self.crate(self.package("libsqlite3-sys", "1.0.1"))
 
     def test_parts_of_highs_that_are_not_built_are_left_out(self):
         self.write("highs-sys/HiGHS/extern/metis/LICENSE")
-        self.write("sources/highs-sys-1.0.0/LICENSE-HiGHS.txt")
+        for file in notices.REVIEWED_CRATES["highs-sys"]:
+            self.write(f"sources/highs-sys-1.0.0/{file}")
         text = self.crate(self.package("highs-sys"))
         self.assertIn("LICENSE-HiGHS.txt", text)
         self.assertNotIn("metis", text)
@@ -101,10 +105,13 @@ class RustNoticesTest(unittest.TestCase):
     def test_standard_library_lists_every_component(self):
         self.write("sources/rust-std-1.2.3/core/LICENSE-MIT", "Lizenztext\n")
         component = {"directory": "core", "name": "Kern 1.2.3", "license": "MIT",
-                     "platforms": "Windows", "source": "https://example.org"}
+                     "platforms": "Windows", "source": "https://example.org", "files": ["LICENSE-MIT"]}
         self.assertEqual(self.std([component]),
                          f"\n{'=' * 72}\nKern 1.2.3\nLizenzangabe: MIT\nEnthalten unter: Windows\n"
                          "Projekt: https://example.org\n\n--- LICENSE-MIT ---\nLizenztext\n")
+        for files in (["LICENSE-MIT", "LICENSE-APACHE"], []):
+            with self.assertRaisesRegex(RuntimeError, "Kern 1.2.3"):
+                self.std([{**component, "files": files}])
         self.write("sources/rust-std-1.2.3/libm/LICENSE")
         with self.assertRaisesRegex(RuntimeError, "components.json"):
             self.std([component])

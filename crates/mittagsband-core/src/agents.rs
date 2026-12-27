@@ -1,15 +1,19 @@
 //! Einrichtung des MCP-Servers in KI-Agenten: erkennen, eintragen, Stand abfragen, entfernen.
 //! Die Dateien der Agenten ändert nur deren eigenes Programm. Was es ausführt, steht vorher in
 //! einem [`Plan`], dem der Benutzer zustimmt.
+//!
+//! Den Eintrag in Claude Code liest Mittagsband selbst: `claude mcp get` startet unter Umständen
+//! den eingetragenen Server, nennt auch Einträge mit anderem Geltungsbereich und trennt die
+//! Argumente nicht.
 use crate::{application::Error, config, context::Context};
 use anyhow::{Context as _, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     ffi::OsString,
     fs::File,
-    io::{Read, Seek},
+    io::{Read, Seek, Write},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     time::Duration,
 };
 
@@ -62,13 +66,6 @@ impl Client {
             Self::Codex => "codex",
         }
     }
-
-    fn file(self) -> &'static str {
-        match self {
-            Self::ClaudeCode => ".claude.json",
-            Self::Codex => ".codex/config.toml",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -82,8 +79,7 @@ pub enum Action {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Entry {
     pub command: String,
-    /// Alle Optionen in einer Zeile; Claude Code trennt sie in seiner Ausgabe nicht.
-    pub options: String,
+    pub args: Vec<String>,
     pub enabled: bool,
 }
 
@@ -144,6 +140,12 @@ pub struct Plan {
     allowed: Option<Vec<String>>,
     #[serde(skip)]
     before: State,
+    /// Der vollständige bisherige Eintrag, auch mit Angaben, die Mittagsband nicht kennt.
+    #[serde(skip)]
+    source: String,
+    /// Programm und Argumente, die nach der Einrichtung eingetragen sein müssen.
+    #[serde(skip)]
+    wanted: Vec<String>,
 }
 
 /// Optionen des Servers in einem Eintrag.
@@ -155,24 +157,14 @@ struct Options {
 
 impl Options {
     /// `None`, wenn dort etwas anderes steht als die Einrichtung schreibt.
-    fn parse(text: &str) -> Option<Self> {
+    fn parse(args: &[String]) -> Option<Self> {
         let mut options = Self::default();
-        let mut rest = text.trim();
-        while !rest.is_empty() {
-            let (key, value) = rest.split_once(' ')?;
-            // Pfade enthalten Leerzeichen; ein Wert endet erst vor der nächsten Option.
-            let end = [" --data-dir ", " --allow-dir "]
-                .iter()
-                .filter_map(|next| value.find(next))
-                .min()
-                .unwrap_or(value.len());
-            let (value, next) = value.split_at(end);
-            match key {
-                "--data-dir" => options.directory = Some(value.into()),
-                "--allow-dir" => options.allowed.push(value.into()),
+        for pair in args.chunks(2) {
+            match pair {
+                [key, value] if key == "--data-dir" => options.directory = Some(value.clone()),
+                [key, value] if key == "--allow-dir" => options.allowed.push(value.clone()),
                 _ => return None,
             }
-            rest = next.trim_start();
         }
         Some(options)
     }
@@ -194,11 +186,6 @@ struct Answer {
 }
 
 impl Answer {
-    /// So melden beide Programme einen fehlenden Eintrag.
-    fn is_unknown_server(&self) -> bool {
-        !self.success && self.message().contains("No MCP server")
-    }
-
     fn message(&self) -> String {
         let text = [&self.errors, &self.output]
             .into_iter()
@@ -214,7 +201,11 @@ pub struct Setup {
     server: PathBuf,
     /// Fehlt beim üblichen Ordner; dann findet ihn der Server selbst.
     directory: Option<PathBuf>,
-    home: PathBuf,
+    /// Der übliche Ordner für die Planung.
+    default: PathBuf,
+    /// Dateien, in denen die Agenten ihre Einträge führen.
+    claude: PathBuf,
+    codex: PathBuf,
     search: Vec<PathBuf>,
 }
 
@@ -235,7 +226,9 @@ impl Setup {
             server: program.with_file_name(SERVER),
             directory: (directory != default).then(|| directory.to_path_buf()),
             search: search_path(&home),
-            home,
+            claude: agent_folder("CLAUDE_CONFIG_DIR", &home).join(".claude.json"),
+            codex: agent_folder("CODEX_HOME", &home.join(".codex")).join("config.toml"),
+            default,
         })
     }
 
@@ -245,10 +238,7 @@ impl Setup {
     }
 
     pub fn status(&self, ctx: &Context, client: Client) -> Result<Status> {
-        let state = match self.program(client) {
-            None => State::NotFound,
-            Some(program) => self.state(ctx, client, &program)?,
-        };
+        let (state, _) = self.state(ctx, client)?;
         Ok(Status {
             client,
             name: client.name(),
@@ -265,7 +255,7 @@ impl Setup {
         action: Action,
         allowed: Option<Vec<String>>,
     ) -> Result<Plan> {
-        let before = self.status(ctx, client)?.state;
+        let (before, source) = self.state(ctx, client)?;
         if let State::Failed { message } = &before {
             return Err(agent_failed(client, message).into());
         }
@@ -280,17 +270,16 @@ impl Setup {
             steps: vec![],
             allowed,
             before,
+            source,
+            wanted: vec![],
         };
         match action {
             Action::Install => self.plan_install(&mut plan)?,
             Action::Uninstall => self.plan_uninstall(&mut plan)?,
         }
+        let program = plan.program.to_string_lossy().into_owned();
         plan.commands = (plan.steps.iter())
-            .map(|step| {
-                let program = plan.program.to_string_lossy();
-                let words = std::iter::once(&*program).chain(step.iter().map(String::as_str));
-                words.map(quote).collect::<Vec<_>>().join(" ")
-            })
+            .map(|step| line(std::iter::once(&program).chain(step)))
             .collect();
         Ok(plan)
     }
@@ -299,7 +288,7 @@ impl Setup {
         let server = self.checked_server()?;
         let previous = match &plan.before {
             State::Installed { entry } | State::Differs { entry: Some(entry) } => {
-                Options::parse(&entry.options)
+                Options::parse(&entry.args)
             }
             _ => None,
         };
@@ -321,12 +310,13 @@ impl Setup {
             }
         }
         let arguments = options.arguments();
+        plan.wanted = vec![server.into()];
+        plan.wanted.extend(arguments.iter().cloned());
         let mut add = words(match plan.client {
             Client::ClaudeCode => &["mcp", "add", "--scope", "user", NAME, "--"],
             Client::Codex => &["mcp", "add", NAME, "--"],
         });
-        add.push(server.into());
-        add.extend(arguments.iter().cloned());
+        add.extend(plan.wanted.iter().cloned());
         match &plan.before {
             State::NotFound => {
                 plan.manual = Some(self.manual(plan.client, server, &arguments)?);
@@ -338,6 +328,7 @@ impl Setup {
                 // Claude Code lehnt einen vorhandenen Namen ab, Codex ersetzt ihn.
                 if plan.client == Client::ClaudeCode {
                     plan.steps.push(remove(plan.client));
+                    plan.notes.push("Scheitert das Eintragen, stellt Mittagsband den bisherigen Eintrag wieder her.".into());
                 }
             }
             _ => {}
@@ -352,7 +343,7 @@ impl Setup {
                 let message = format!(
                     "Das Programm „{}“ wurde nicht gefunden. Falls es einen Eintrag „{NAME}“ gibt, lässt er sich in dieser Datei von Hand entfernen: {}",
                     plan.client.program(),
-                    self.home.join(plan.client.file()).display()
+                    self.file(plan.client).display()
                 );
                 Err(Error::new("agent_missing", &message).into())
             }
@@ -379,39 +370,53 @@ impl Setup {
         }
         let result = self.execute(ctx, plan);
         // Auch nach einem Abbruch oder Fehler zählt, was der Agent jetzt eingetragen hat.
-        let now = self
-            .status(&Context::background(), plan.client)
-            .map(|status| status.state);
-        let done = now.as_ref().is_ok_and(|now| match plan.action {
-            Action::Install => matches!(
-                now,
-                State::Installed { .. } | State::Differs { entry: None }
-            ),
-            Action::Uninstall => *now == State::NotInstalled,
+        let now = self.state(&Context::background(), plan.client);
+        let now = now.map(|(state, _)| state);
+        let done = now.as_ref().is_ok_and(|now| match (plan.action, now) {
+            (Action::Install, State::Installed { entry }) => std::iter::once(&entry.command)
+                .chain(&entry.args)
+                .eq(&plan.wanted),
+            (Action::Uninstall, now) => *now == State::NotInstalled,
+            _ => false,
         });
-        if done && (result.is_ok() || !now.is_ok_and(|now| now == plan.before)) {
+        if done {
             return Ok(());
         }
-        result?;
-        Err(agent_failed(plan.client, "Der Eintrag entspricht danach nicht dem Plan.").into())
+        let lost = plan.action == Action::Install && plan.before != State::NotInstalled;
+        let lost = lost && now.is_ok_and(|now| now == State::NotInstalled);
+        let error = result.err().unwrap_or_else(|| {
+            agent_failed(plan.client, "Der Eintrag entspricht danach nicht dem Plan.").into()
+        });
+        if !lost {
+            return Err(error);
+        }
+        let message = if self.restore(plan) {
+            "Der neue Eintrag ließ sich nicht anlegen, der bisherige ist wiederhergestellt."
+        } else {
+            "Der bisherige Eintrag ist entfernt, der neue ließ sich aber nicht anlegen. Bitte noch einmal einrichten."
+        };
+        Err(error.context(Error::new("agent_failed", message)))
+    }
+
+    /// Trägt den bisherigen Eintrag mit allen Angaben wieder ein, auch nach einem Abbruch.
+    fn restore(&self, plan: &Plan) -> bool {
+        if plan.client != Client::ClaudeCode {
+            return false;
+        }
+        let ctx = Context::background();
+        // Über die Eingabe, denn ein Eintrag kann Zugangsdaten enthalten.
+        let add = words(&["mcp", "add-json", "--scope", "user", NAME, "-"]);
+        let answer = self.run(&ctx, plan.client, &plan.program, &add, &plan.source);
+        let now = self.state(&ctx, plan.client);
+        answer.is_ok() && now.is_ok_and(|(now, _)| now == plan.before)
     }
 
     fn execute(&self, ctx: &Context, plan: &Plan) -> Result<()> {
-        for (index, step) in plan.steps.iter().enumerate() {
-            let answer = self.run(ctx, plan.client, &plan.program, step);
-            let answer = answer.and_then(|answer| {
-                if answer.success {
-                    return Ok(());
-                }
-                Err(agent_failed(plan.client, &answer.message()).into())
-            });
-            if index > 0 && answer.is_err() {
-                return answer.context(Error::new(
-                    "agent_failed",
-                    "Der bisherige Eintrag ist entfernt, der neue ließ sich aber nicht anlegen. Bitte noch einmal einrichten.",
-                ));
+        for step in &plan.steps {
+            let answer = self.run(ctx, plan.client, &plan.program, step, "")?;
+            if !answer.success {
+                return Err(agent_failed(plan.client, &answer.message()).into());
             }
-            answer?;
         }
         Ok(())
     }
@@ -445,16 +450,29 @@ impl Setup {
         };
         (self.search.iter())
             .flat_map(|folder| files.iter().map(|file| folder.join(file)))
-            .find(|file| is_program(file))
+            .find(|file| is_program(file) && !is_ambiguous_script(file))
     }
 
-    fn state(&self, ctx: &Context, client: Client, program: &Path) -> Result<State> {
-        let get = words(match client {
-            Client::ClaudeCode => &["mcp", "get", NAME],
-            Client::Codex => &["mcp", "get", NAME, "--json"],
-        });
-        let answer = match self.run(ctx, client, program, &get) {
-            Ok(answer) => answer,
+    fn file(&self, client: Client) -> &Path {
+        match client {
+            Client::ClaudeCode => &self.claude,
+            Client::Codex => &self.codex,
+        }
+    }
+
+    /// Der Stand und der vollständige Eintrag, um spätere Änderungen daran zu erkennen.
+    fn state(&self, ctx: &Context, client: Client) -> Result<(State, String)> {
+        ctx.check()?;
+        let Some(program) = self.program(client) else {
+            return Ok((State::NotFound, String::new()));
+        };
+        let found = match client {
+            Client::ClaudeCode => claude_entry(&self.claude),
+            Client::Codex => self.codex_entry(ctx, &program),
+        };
+        let (entry, source) = match found {
+            Ok(Some(found)) => found,
+            Ok(None) => return Ok((State::NotInstalled, String::new())),
             Err(error) => {
                 // Nur Störungen des Agenten gehören zum Stand, nicht der Abbruch durch den Benutzer.
                 ctx.check()?;
@@ -462,33 +480,38 @@ impl Setup {
                     Some(known) => known.message.clone(),
                     None => format!("{error:#}"),
                 };
-                return Ok(State::Failed { message });
+                return Ok((State::Failed { message }, String::new()));
             }
         };
-        if answer.is_unknown_server() {
-            return Ok(State::NotInstalled);
-        }
-        if !answer.success {
-            let message = answer.message();
-            return Ok(State::Failed { message });
-        }
-        let entry = match client {
-            Client::ClaudeCode => claude_entry(&answer.output),
-            Client::Codex => codex_entry(&answer.output),
-        };
-        Ok(match entry {
+        let state = match entry {
             Some(entry) if entry.enabled && self.matches(&entry) => State::Installed { entry },
             entry => State::Differs { entry },
-        })
+        };
+        Ok((state, source))
+    }
+
+    fn codex_entry(&self, ctx: &Context, program: &Path) -> Result<Option<Found>> {
+        let get = words(&["mcp", "get", NAME, "--json"]);
+        let answer = self.run(ctx, Client::Codex, program, &get, "")?;
+        if !answer.success && answer.message().contains("No MCP server") {
+            return Ok(None);
+        }
+        if !answer.success {
+            return Err(agent_failed(Client::Codex, &answer.message()).into());
+        }
+        // Die Ausgabe verschweigt einzelne Freigaben. Deshalb zählt die ganze Datei; eine fremde
+        // Änderung darin kostet höchstens eine zweite Rückfrage.
+        let source = std::fs::read(&self.codex).context("Einstellungen von Codex lesen")?;
+        let source = String::from_utf8_lossy(&source).into_owned();
+        Ok(Some((parse_codex(&answer.output), source)))
     }
 
     fn matches(&self, entry: &Entry) -> bool {
         same_place(Path::new(&entry.command), &self.server)
-            && Options::parse(&entry.options).is_some_and(|options| {
-                let default = self.home.join(".mittagsband");
-                let own = self.directory.as_deref().unwrap_or(&default);
+            && Options::parse(&entry.args).is_some_and(|options| {
+                let own = self.directory.as_deref().unwrap_or(&self.default);
                 let entered = options.directory.map(PathBuf::from);
-                same_place(entered.as_deref().unwrap_or(&default), own)
+                same_place(entered.as_deref().unwrap_or(&self.default), own)
             })
     }
 
@@ -503,8 +526,10 @@ impl Setup {
                 if !entry.enabled {
                     "Eingetragen, aber im Agenten abgeschaltet".into()
                 } else if same_place(place, &self.server) {
-                    let options = Some(entry.options.as_str()).filter(|text| !text.is_empty());
-                    let options = options.unwrap_or("der übliche Ordner für die Planung");
+                    let options = match &entry.args[..] {
+                        [] => "der übliche Ordner für die Planung".into(),
+                        args => line(args),
+                    };
                     format!("Eingetragen mit anderen Angaben: {options}")
                 } else if place.is_absolute() && !place.exists() {
                     format!(
@@ -523,7 +548,7 @@ impl Setup {
         match state {
             State::Installed { entry } | State::Differs { entry: Some(entry) } => format!(
                 "Bisheriger Eintrag: {}",
-                [entry.command.as_str(), &entry.options].join(" ").trim()
+                line(std::iter::once(&entry.command).chain(&entry.args))
             ),
             _ => "Der bisherige Eintrag ist nicht lesbar.".into(),
         }
@@ -541,34 +566,41 @@ impl Setup {
                 format!("[mcp_servers.{NAME}]\ncommand = {command}\nargs = {arguments}")
             }
         };
-        let file = self.home.join(client.file()).display().to_string();
+        let file = self.file(client).display().to_string();
         Ok(Manual { file, text })
     }
 
-    /// Startet das Programm des Agenten ohne Eingabe und wartet auf sein Ende.
+    /// Startet das Programm des Agenten und wartet auf sein Ende.
     fn run(
         &self,
         ctx: &Context,
         client: Client,
         program: &Path,
         arguments: &[String],
+        input: &str,
     ) -> Result<Answer> {
         ctx.check()?;
         // Dateien statt Pipes: Ein Kindprozess des Agenten könnte eine Pipe offen halten.
         let (output, errors) = (tempfile::tempfile()?, tempfile::tempfile()?);
+        let mut source = tempfile::tempfile()?;
+        source.write_all(input.as_bytes())?;
+        source.rewind()?;
         let mut command = Command::new(program);
         command
             .args(arguments)
-            .stdin(Stdio::null())
+            .stdin(Stdio::from(source))
             .stdout(output.try_clone()?)
             .stderr(errors.try_clone()?)
-            // Claude Code beachtet auch Einträge, die nur für den aktuellen Ordner gelten.
+            // Beide Agenten beachten auch Einstellungen im aktuellen Ordner.
             .current_dir(neutral_folder());
         // Mit npm installierte Agenten brauchen `node`. Ein per Doppelklick gestartetes Programm
-        // kennt dessen Ordner unter macOS nicht.
-        if let Ok(path) = std::env::join_paths(&self.search) {
+        // kennt dessen Ordner unter macOS nicht. Zuerst gilt das `node` neben dem Agenten.
+        let folders = program.parent().into_iter();
+        if let Ok(path) = std::env::join_paths(folders.chain(self.search.iter().map(|f| &**f))) {
             command.env("PATH", path);
         }
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut command, 0);
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -583,8 +615,7 @@ impl Setup {
                 break status;
             }
             if let Err(stopped) = limit.check() {
-                let _ = child.kill();
-                let _ = child.wait();
+                stop(&mut child);
                 ctx.check()?;
                 return Err(stopped.context(agent_failed(client, "Es antwortet nicht.")));
             }
@@ -605,6 +636,34 @@ fn agent_failed(client: Client, message: &str) -> Error {
 
 fn words(words: &[&str]) -> Vec<String> {
     words.iter().map(|word| word.to_string()).collect()
+}
+
+fn line<'a>(words: impl IntoIterator<Item = &'a String>) -> String {
+    let words: Vec<_> = words.into_iter().map(|word| quote(word)).collect();
+    words.join(" ")
+}
+
+/// Beendet auch, was der Agent selbst gestartet hat; mit npm installiert ist er nur ein Starter.
+fn stop(child: &mut Child) {
+    #[cfg(unix)]
+    if let Ok(group) = libc::pid_t::try_from(child.id()) {
+        // SAFETY: Der Aufruf bekommt nur Zahlen. Das Kind ist noch nicht abgeholt, seine Nummer
+        // und damit die seiner eigenen Gruppe ist also nicht neu vergeben.
+        unsafe { libc::kill(-group, libc::SIGKILL) };
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = Command::new(neutral_folder().join("System32\\taskkill.exe"))
+            .args(["/T", "/F", "/PID", &child.id().to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW)
+            .status();
+    }
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 fn remove(client: Client) -> Vec<String> {
@@ -648,6 +707,35 @@ fn is_program(file: &Path) -> bool {
     file.symlink_metadata().is_ok_and(|data| !data.is_dir())
 }
 
+/// Startskripte führt unter Windows `cmd.exe` aus und ersetzt dabei `%NAME%` auch im Pfad.
+fn is_ambiguous_script(file: &Path) -> bool {
+    let is_script = file.extension().is_some_and(|extension| extension == "cmd");
+    is_script && file.to_string_lossy().contains('%')
+}
+
+/// Wo ein Agent seine Einstellungen führt. Relative Angaben versteht er von seinem Startordner aus.
+fn agent_folder(variable: &str, default: &Path) -> PathBuf {
+    match std::env::var_os(variable).filter(|value| !value.is_empty()) {
+        Some(folder) => neutral_folder().join(folder),
+        None => default.into(),
+    }
+}
+
+/// Mit `nvm` installierte Fassungen von Node.js, die neueste zuerst.
+fn nvm_folders(root: &Path) -> Vec<PathBuf> {
+    let versions = std::fs::read_dir(root.join("versions/node"));
+    let mut versions: Vec<_> = (versions.into_iter().flatten().flatten())
+        .filter_map(|folder| {
+            let name = folder.file_name().into_string().ok()?;
+            let numbers = name.strip_prefix('v')?.split('.');
+            let numbers: Vec<u32> = numbers.map(str::parse).collect::<Result<_, _>>().ok()?;
+            Some((numbers, folder.path().join("bin")))
+        })
+        .collect();
+    versions.sort_by(|a, b| b.cmp(a));
+    versions.into_iter().map(|(_, folder)| folder).collect()
+}
+
 fn neutral_folder() -> PathBuf {
     if cfg!(windows) {
         std::env::var_os("SystemRoot").map_or_else(|| "C:\\".into(), PathBuf::from)
@@ -671,6 +759,8 @@ fn search_path(home: &Path) -> Vec<PathBuf> {
         );
     } else {
         folders.extend(["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"].map(PathBuf::from));
+        let nvm = variable("NVM_DIR").map_or_else(|| home.join(".nvm"), PathBuf::from);
+        folders.extend(nvm_folders(&nvm));
         // ChatGPT-Desktop bringt `codex` selbst mit.
         if cfg!(target_os = "macos") {
             let app = "Applications/ChatGPT.app/Contents/Resources";
@@ -686,22 +776,40 @@ fn search_path(home: &Path) -> Vec<PathBuf> {
     folders
 }
 
-/// `claude mcp get` kennt keine maschinenlesbare Ausgabe.
-fn claude_entry(output: &str) -> Option<Entry> {
-    let value = |key: &str| {
-        let line = output
-            .lines()
-            .find_map(|line| line.trim_start().strip_prefix(key));
-        line.map(|text| text.trim().to_string())
+/// Ein gefundener Eintrag, soweit verständlich, und sein vollständiger Text.
+type Found = (Option<Entry>, String);
+
+/// Nur der Eintrag für alle Ordner des Benutzers; ihn ändert die Einrichtung mit `--scope user`.
+fn claude_entry(file: &Path) -> Result<Option<Found>> {
+    #[derive(Deserialize)]
+    struct Server {
+        #[serde(rename = "type", default)]
+        kind: Option<String>,
+        command: String,
+        #[serde(default)]
+        args: Vec<String>,
+    }
+    let text = match std::fs::read(file) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error).context("Einstellungen von Claude Code lesen"),
     };
-    Some(Entry {
-        command: value("Command:")?,
-        options: value("Args:").unwrap_or_default(),
+    let settings: serde_json::Value =
+        serde_json::from_slice(&text).context("Einstellungen von Claude Code lesen")?;
+    let Some(server) = settings.get("mcpServers").and_then(|list| list.get(NAME)) else {
+        return Ok(None);
+    };
+    let entry = Server::deserialize(server).ok();
+    let entry = entry.filter(|entry| entry.kind.as_deref().is_none_or(|kind| kind == "stdio"));
+    let entry = entry.map(|entry| Entry {
+        command: entry.command,
+        args: entry.args,
         enabled: true,
-    })
+    });
+    Ok(Some((entry, server.to_string())))
 }
 
-fn codex_entry(output: &str) -> Option<Entry> {
+fn parse_codex(output: &str) -> Option<Entry> {
     #[derive(Deserialize)]
     struct Server {
         #[serde(default = "enabled")]
@@ -720,7 +828,7 @@ fn codex_entry(output: &str) -> Option<Entry> {
     let server: Server = serde_json::from_str(output).ok()?;
     Some(Entry {
         command: server.transport.command,
-        options: server.transport.args.join(" "),
+        args: server.transport.args,
         enabled: server.enabled,
     })
 }
@@ -745,7 +853,9 @@ mod tests {
         Setup {
             server: root.join(SERVER),
             directory: None,
-            home: root.join("home"),
+            default: root.join("home/.mittagsband"),
+            claude: root.join("home/.claude.json"),
+            codex: root.join("home/config.toml"),
             search: vec![root.join("agenten")],
         }
     }
@@ -755,36 +865,62 @@ mod tests {
     }
 
     #[test]
-    fn options_survive_spaces_and_reject_foreign_ones() {
+    fn options_keep_their_boundaries_and_reject_foreign_ones() {
         let options = Options {
-            directory: Some("/a b/--data-dir".into()),
+            directory: Some("/a --allow-dir /b".into()),
             allowed: vec!["/c d".into(), "/e".into()],
         };
-        let text = options.arguments().join(" ");
-        assert_eq!(Options::parse(&text), Some(options));
-        assert_eq!(Options::parse(""), Some(Options::default()));
-        for foreign in ["--db /x", "planung", "--data-dir"] {
-            assert_eq!(Options::parse(foreign), None, "{foreign}");
+        assert_eq!(Options::parse(&options.arguments()), Some(options));
+        assert_eq!(Options::parse(&[]), Some(Options::default()));
+        for foreign in [&["--db", "/x"][..], &["planung"], &["--data-dir"]] {
+            assert_eq!(Options::parse(&words(foreign)), None, "{foreign:?}");
         }
     }
 
-    /// Ausgaben von Claude Code 2.1.358 und Codex 0.180.0.
+    /// Einstellungen von Claude Code 2.1.358 und Ausgabe von Codex 0.180.0.
     #[test]
     fn entries_of_both_agents_are_read() {
-        let claude = "mittagsband:\n  Scope: User config (available in all your projects)\n  Status: ✘ Failed to connect\n  Type: stdio\n  Command: /mein ordner/mittagsband-mcp\n  Args: --data-dir /a b\n\nTo remove this server, run: claude mcp remove mittagsband -s user\n";
-        let entry = claude_entry(claude).unwrap();
-        assert_eq!(entry.command, "/mein ordner/mittagsband-mcp");
-        assert_eq!(entry.options, "--data-dir /a b");
-        assert_eq!(
-            claude_entry("mittagsband:\n  URL: https://example.org"),
-            None
-        );
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join(".claude.json");
+        let read = |text: &str| {
+            std::fs::write(&file, text).unwrap();
+            claude_entry(&file)
+        };
+        assert_eq!(claude_entry(&file).unwrap(), None);
+        // Einträge, die nur für einen Ordner gelten, gehören nicht dazu.
+        let local = r#"{"projects":{"/":{"mcpServers":{"mittagsband":{"command":"/fremd"}}}}}"#;
+        assert_eq!(read(local).unwrap(), None);
+        let own = r#"{"mcpServers":{"mittagsband":{"type":"stdio","command":"/x","args":["--data-dir","/a b"],"env":{"A":"b"}}}}"#;
+        let (entry, source) = read(own).unwrap().unwrap();
+        let entry = entry.unwrap();
+        assert_eq!(entry.command, "/x");
+        assert_eq!(entry.args, ["--data-dir", "/a b"]);
+        assert!(source.contains(r#""env":{"A":"b"}"#), "{source}");
+        let remote =
+            r#"{"mcpServers":{"mittagsband":{"type":"http","url":"https://example.org"}}}"#;
+        assert_eq!(read(remote).unwrap().unwrap().0, None);
+        assert!(read("{").is_err());
 
         let codex = r#"{"name":"mittagsband","enabled":false,"transport":{"type":"stdio","command":"/x","args":["--data-dir","/a b"],"env":null}}"#;
-        let entry = codex_entry(codex).unwrap();
-        assert_eq!(entry.options, "--data-dir /a b");
+        let entry = parse_codex(codex).unwrap();
+        assert_eq!(entry.args, ["--data-dir", "/a b"]);
         assert!(!entry.enabled);
-        assert_eq!(codex_entry(r#"{"transport":{"type":"http"}}"#), None);
+        assert_eq!(parse_codex(r#"{"transport":{"type":"http"}}"#), None);
+    }
+
+    #[test]
+    fn agents_installed_with_nvm_are_found() {
+        let root = tempfile::tempdir().unwrap();
+        for version in ["v9.1.0", "v24.2.0", "v24.10.1", "system"] {
+            std::fs::create_dir_all(root.path().join("versions/node").join(version)).unwrap();
+        }
+        let folders = nvm_folders(root.path());
+        let versions = ["v24.10.1", "v24.2.0", "v9.1.0"];
+        let folder = |name| root.path().join("versions/node").join(name).join("bin");
+        assert_eq!(folders, versions.map(folder));
+        assert!(nvm_folders(&root.path().join("fehlt")).is_empty());
+        assert!(is_ambiguous_script(Path::new("C:/%A%/claude.cmd")));
+        assert!(!is_ambiguous_script(Path::new("C:/A/claude.cmd")));
     }
 
     #[test]
@@ -838,20 +974,60 @@ mod tests {
     }
 
     #[cfg(unix)]
+    fn script(setup: &Setup, name: &str, text: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        let file = setup.search[0].join(name);
+        std::fs::create_dir_all(&setup.search[0]).unwrap();
+        std::fs::create_dir_all(setup.codex.parent().unwrap()).unwrap();
+        std::fs::write(&file, format!("#!/bin/sh\n{text}\n")).unwrap();
+        std::fs::set_permissions(&file, PermissionsExt::from_mode(0o755)).unwrap();
+    }
+
+    #[cfg(unix)]
     #[test]
-    fn a_hanging_agent_is_stopped() {
-        use std::{os::unix::fs::PermissionsExt, time::Instant};
+    fn a_hanging_agent_is_stopped_with_its_children() {
         let root = tempfile::tempdir().unwrap();
         let setup = setup(root.path());
-        let file = root.path().join("agenten/codex");
-        std::fs::create_dir(file.parent().unwrap()).unwrap();
-        std::fs::write(&file, "#!/bin/sh\nexec /bin/sleep 60\n").unwrap();
-        std::fs::set_permissions(&file, PermissionsExt::from_mode(0o755)).unwrap();
-        let started = Instant::now();
+        let late = root.path().join("spaet");
+        let text = format!("(/bin/sleep 1; echo x > '{}') &\nwait", late.display());
+        script(&setup, "codex", &text);
+        let started = std::time::Instant::now();
         let ctx = Context::background().with_timeout(Duration::from_millis(200));
         let error = setup.status(&ctx, Client::Codex).unwrap_err();
         assert_eq!(code(&error), "time_limit");
         assert!(started.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(1500));
+        assert!(!late.exists());
+    }
+
+    /// Freigaben und Zeitlimits verschwinden beim Ersetzen; die Zustimmung galt dem gezeigten Stand.
+    #[cfg(unix)]
+    #[test]
+    fn a_change_after_the_preview_is_a_conflict() {
+        let root = tempfile::tempdir().unwrap();
+        let setup = setup(root.path());
+        std::fs::write(&setup.server, "").unwrap();
+        let calls = root.path().join("aufrufe");
+        let codex = r#"{"transport":{"command":"/alt"}}"#;
+        let log = format!("[ $2 = get ] || echo $2 >> '{}'", calls.display());
+        script(&setup, "codex", &format!("{log}\necho '{codex}'"));
+        script(&setup, "claude", &log);
+        let ctx = Context::background();
+        let claude = |more: &str| {
+            format!(r#"{{"mcpServers":{{"mittagsband":{{"command":"/alt"{more}}}}}}}"#)
+        };
+        for (client, before, after) in [
+            (Client::Codex, String::new(), "tool_timeout_sec = 9".into()),
+            (Client::ClaudeCode, claude(""), claude(r#","timeout":9"#)),
+        ] {
+            for action in [Action::Install, Action::Uninstall] {
+                std::fs::write(setup.file(client), &before).unwrap();
+                let plan = setup.prepare(&ctx, client, action, None).unwrap();
+                std::fs::write(setup.file(client), &after).unwrap();
+                assert_eq!(code(&setup.apply(&ctx, &plan).unwrap_err()), "conflict");
+            }
+        }
+        assert!(!calls.exists());
     }
 
     #[test]

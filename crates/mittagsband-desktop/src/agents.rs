@@ -49,7 +49,11 @@ impl App {
         let setup = self.setup()?;
         let plan = lock(&self.agent_plan).take();
         let plan = plan.ok_or_else(|| Error::new("conflict", "Bitte noch einmal beginnen."))?;
-        setup.apply(&Context::background(), &plan)?;
+        {
+            // Beim Beenden wartet das Programm darauf, damit kein Eintrag halb ersetzt bleibt.
+            let _writing = lock(&self.writing);
+            setup.apply(&Context::background(), &plan)?;
+        }
         self.agents()
     }
 }

@@ -44,7 +44,7 @@ mittagsband mcp uninstall --client claude-code
 
 Mittagsband ändert die Einstellungen des KI-Programms nicht selbst, sondern ruft dessen eigenes Programm auf (`claude` oder `codex`). Findet es das nicht, zeigt es den fertigen Eintrag und die Datei, in die er gehört.
 
-Wird ein vorhandener Eintrag ersetzt, können dort gespeicherte Freigaben und Zeitlimits entfallen.
+Wird ein vorhandener Eintrag ersetzt, können dort gespeicherte Freigaben und Zeitlimits entfallen. Scheitert das Ersetzen in Claude Code, stellt Mittagsband den alten Eintrag mit allen Angaben wieder her.
 
 ## Claude Desktop
 
@@ -58,7 +58,7 @@ Die Datei gibt es erst mit dem ersten Release. Selbst bauen: `cargo build --rele
 
 ## Freigaben
 
-Vor dem Speichern fragt das KI-Programm nach. **Lesen Sie die Anfrage, bevor Sie zustimmen:** Sie nennt, was sich ändert und was verloren geht. Geben Sie `apply_destructive_plan` und `replace_allocation` nicht dauerhaft frei; das eine löscht Daten, das andere ersetzt eine Verteilung. Vor beiden legt der Server eine Sicherung im Ordner `sicherungen` neben der Planung an. Einspielen lässt sie sich in Mittagsband unter „Daten sichern“.
+In der üblichen Einstellung fragen die KI-Programme nach, bevor sie etwas überschreiben, löschen oder eine Verteilung ersetzen. Schalten Sie diese Nachfragen nicht ab: Sonst speichert der Agent ohne Ihre Zustimmung. **Lesen Sie die Anfrage, bevor Sie zustimmen:** Sie nennt, was sich ändert und was verloren geht. Geben Sie `apply_destructive_plan` und `replace_allocation` nicht dauerhaft frei; das eine löscht Daten, das andere ersetzt eine Verteilung. Vor beiden legt der Server eine Sicherung im Ordner `sicherungen` neben der Planung an. Einspielen lässt sie sich in Mittagsband unter „Daten sichern“.
 
 ## Musterablauf
 

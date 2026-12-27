@@ -47,16 +47,22 @@ fn main() -> ExitCode {
     }
 }
 
-/// Der Eintrag liegt als JSON-Liste aus Programm und Optionen neben den Einstellungen.
+/// Claude Code führt seine Einträge in `.claude.json`; diese Datei liest Mittagsband selbst. Bei
+/// Codex liegt der Eintrag hier als JSON-Liste aus Programm und Optionen in `config.toml`.
 fn agent(name: &str) -> ExitCode {
     let home = PathBuf::from(std::env::var_os("TEST_AGENT_HOME").unwrap());
-    let entry = home.join(name);
+    let entry = home.join(file(name));
     let args: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
     let calls = home.join(format!("{name}-calls"));
     let earlier = fs::read_to_string(&calls).unwrap_or_default();
     fs::write(&calls, format!("{earlier}{}\n", words.join(" "))).unwrap();
-    if fs::read_to_string(home.join("fail")).is_ok_and(|step| words[1] == step) {
+    let failing = fs::read_to_string(home.join("fail")).unwrap_or_default();
+    if failing.split(' ').any(|step| words[1] == step) {
+        // Auch ein Eintrag, den niemand versteht, ist kein Erfolg.
+        if failing.contains("garbled") {
+            fs::write(entry, r#"{"mcpServers":{"mittagsband":{"type":"http"}}}"#).unwrap();
+        }
         eprintln!("Einstellungen beschädigt");
         return ExitCode::FAILURE;
     }
@@ -76,7 +82,16 @@ fn agent(name: &str) -> ExitCode {
                 eprintln!("MCP server mittagsband already exists in user config");
                 return ExitCode::FAILURE;
             }
-            fs::write(entry, serde_json::to_string(rest).unwrap()).unwrap();
+            fs::write(entry, claude_settings(rest)).unwrap();
+        }
+        ["mcp", "add-json", "--scope", "user", "mittagsband", "-"] if claude => {
+            assert!(stored.is_none());
+            let server = std::io::read_to_string(std::io::stdin()).unwrap();
+            fs::write(
+                entry,
+                format!(r#"{{"mcpServers":{{"mittagsband":{server}}}}}"#),
+            )
+            .unwrap();
         }
         ["mcp", "add", "mittagsband", "--", rest @ ..] if !claude => {
             fs::write(entry, serde_json::to_string(rest).unwrap()).unwrap();
@@ -86,14 +101,6 @@ fn agent(name: &str) -> ExitCode {
         }
         ["mcp", "remove", "mittagsband"] if !claude && stored.is_some() => {
             fs::remove_file(entry).unwrap()
-        }
-        ["mcp", "get", "mittagsband"] if claude && stored.is_some() => {
-            let words: Vec<String> = serde_json::from_str(&stored.unwrap()).unwrap();
-            println!("mittagsband:\n  Scope: User config (available in all your projects)");
-            println!("  Type: stdio\n  Command: {}", words[0]);
-            if words.len() > 1 {
-                println!("  Args: {}", words[1..].join(" "));
-            }
         }
         ["mcp", "get", "mittagsband", "--json"] if !claude && stored.is_some() => {
             let words: Vec<String> = serde_json::from_str(&stored.unwrap()).unwrap();
@@ -106,13 +113,28 @@ fn agent(name: &str) -> ExitCode {
                 })
             );
         }
-        ["mcp", "get", ..] => {
+        // `claude mcp get` würde einen eingetragenen Server starten.
+        ["mcp", "get", ..] if !claude => {
             eprintln!("No MCP server named \"mittagsband\".");
             return ExitCode::FAILURE;
         }
         other => panic!("unerwarteter Aufruf: {other:?}"),
     }
     ExitCode::SUCCESS
+}
+
+fn file(agent: &str) -> &'static str {
+    if agent == "claude" {
+        ".claude.json"
+    } else {
+        "config.toml"
+    }
+}
+
+fn claude_settings(entry: &[&str]) -> String {
+    let server =
+        serde_json::json!({"type": "stdio", "command": entry[0], "args": entry[1..], "env": {}});
+    serde_json::json!({"mcpServers": {"mittagsband": server}}).to_string()
 }
 
 /// Mittagsband und die Agenten in einem eigenen Ordner mit Leerzeichen im Namen.
@@ -185,8 +207,24 @@ impl Desk {
     }
 
     fn entry(&self, agent: &str) -> Option<Vec<String>> {
-        let text = fs::read_to_string(self.path("home").join(agent)).ok()?;
-        Some(serde_json::from_str(&text).unwrap())
+        let text = fs::read_to_string(self.path("home").join(file(agent))).ok()?;
+        let stored: Value = serde_json::from_str(&text).unwrap();
+        if agent == "codex" {
+            return Some(serde_json::from_value(stored).unwrap());
+        }
+        let server = &stored["mcpServers"]["mittagsband"];
+        let args: Vec<String> = serde_json::from_value(server["args"].clone()).unwrap();
+        let command = server["command"].as_str().unwrap().to_string();
+        Some(std::iter::once(command).chain(args).collect())
+    }
+
+    fn enter(&self, agent: &str, entry: &[&str]) {
+        let text = if agent == "claude" {
+            claude_settings(entry)
+        } else {
+            serde_json::to_string(entry).unwrap()
+        };
+        self.set(file(agent), &text);
     }
 
     fn state(&self, client: &str) -> Value {
@@ -297,9 +335,8 @@ fn replaces_a_moved_server() {
         .to_str()
         .unwrap()
         .to_string();
-    let entry = serde_json::to_string(&[&old]).unwrap();
     for (client, agent) in BOTH {
-        desk.set(agent, &entry);
+        desk.enter(agent, &[&old]);
         let state = desk.state(client);
         assert_eq!(state["state"], "differs");
         assert!(state["text"].as_str().unwrap().contains("fehlt dort"));
@@ -368,29 +405,39 @@ fn keeps_or_replaces_exchange_folders() {
 
 fn reports_failures_of_the_agent() {
     let desk = Desk::new();
-    let old = r#"["alt","--data-dir","x"]"#;
+    let old = ["alt", "--data-dir", "x"];
     for (client, agent) in BOTH {
         let install = ["mcp", "install", "--client", client, "--yes"];
-        desk.set("fail", "get");
-        let state = desk.state(client);
-        assert_eq!(state["state"], "failed");
-        assert!(state["text"].as_str().unwrap().contains("beschädigt"));
-        assert!(desk.fails(&install).contains("beschädigt"));
-        assert_eq!(desk.entry(agent), None);
-
-        desk.set(agent, old);
-        desk.set("fail", "remove");
+        if agent == "claude" {
+            desk.set(file(agent), "beschädigt");
+            assert!(desk.fails(&install).contains("lesen"));
+            fs::remove_file(desk.path("home").join(file(agent))).unwrap();
+        }
+    }
+    for (client, agent) in BOTH {
+        let install = ["mcp", "install", "--client", client, "--yes"];
         let uninstall = ["mcp", "uninstall", "--client", client, "--yes"];
+        desk.enter(agent, &old);
+        desk.set("fail", "remove");
         assert!(desk.fails(&uninstall).contains("beschädigt"));
-        assert!(desk.entry(agent).is_some());
+        assert_eq!(desk.entry(agent).unwrap(), old);
 
+        // Scheitert das Ersetzen, ist der bisherige Eintrag danach wieder da.
         desk.set("fail", "add");
         let message = desk.fails(&install);
         assert!(message.contains("beschädigt"), "{message}");
-        // Nur Claude Code muss den alten Eintrag vorher entfernen; das steht dann dabei.
-        let lost = client == "claude-code";
-        assert_eq!(message.contains("ist entfernt"), lost, "{message}");
-        assert_eq!(desk.entry(agent).is_none(), lost);
+        assert_eq!(desk.entry(agent).unwrap(), old);
+        let claude = agent == "claude";
+        assert_eq!(message.contains("wiederhergestellt"), claude, "{message}");
+        if claude {
+            desk.set("fail", "add garbled");
+            assert!(desk.fails(&install).contains("beschädigt"));
+            desk.enter(agent, &old);
+            desk.set("fail", "add add-json");
+            let message = desk.fails(&install);
+            assert!(message.contains("ist entfernt"), "{message}");
+            assert_eq!(desk.entry(agent), None);
+        }
 
         fs::remove_file(desk.path("home").join("fail")).unwrap();
         desk.ok(&install);
@@ -402,8 +449,17 @@ fn reports_failures_of_the_agent() {
         assert!(desk.ok(&["mcp", "status"]).contains("(fehlt)"));
         fs::write(desk.server(), "").unwrap();
     }
+    let install = ["mcp", "install", "--client", "codex", "--yes"];
+    desk.set("fail", "get");
+    let state = desk.state("codex");
+    assert_eq!(state["state"], "failed");
+    assert!(state["text"].as_str().unwrap().contains("beschädigt"));
+    assert!(desk.fails(&install).contains("beschädigt"));
+    assert_eq!(
+        desk.changes("codex").last().unwrap(),
+        "mcp remove mittagsband"
+    );
 }
-
 fn rejects_wrong_arguments() {
     let desk = Desk::new();
     for args in [

@@ -1958,6 +1958,7 @@ dependencies = [
  "getrandom 0.4.3",
  "highs-sys",
  "jiff 0.2.46",
+ "libc",
  "num-bigint",
  "num-integer",
  "num-rational",

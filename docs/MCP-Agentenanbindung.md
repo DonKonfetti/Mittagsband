@@ -513,13 +513,14 @@ Umgesetzt in `agents.rs` des Kerns, Bedienung in der [Anleitung](MCP-Einrichtung
 - Server neben dem eigenen Programm suchen, beim AppImage neben dessen Datei. Fehlt er, nennt die Meldung den erwarteten Ort.
 - Installierte Agenten erkennen. Unter macOS kennt ein per Doppelklick gestartetes Programm den Suchpfad der Shell nicht; deshalb auch an den üblichen Orten suchen.
 - Eintragen, Stand abfragen und entfernen. Vorher zeigen, was ausgeführt wird, und das Programm des Herstellers aufrufen, statt fremde Dateien selbst zu ändern. Fehlt es, den fertigen Eintrag zum Einfügen ausgeben.
-- Ausgeführt wird genau der gezeigte Plan. Hat sich der Eintrag inzwischen geändert, bricht die Einrichtung ab. Ob sie geklappt hat, entscheidet der danach gelesene Eintrag, nicht die Meldung des Herstellerprogramms.
+- Ausgeführt wird genau der gezeigte Plan. Hat sich der Eintrag inzwischen geändert, auch bei Freigaben oder Zeitlimits, bricht die Einrichtung ab. Ob sie geklappt hat, entscheidet der danach gelesene Eintrag, nicht die Meldung des Herstellerprogramms. Scheitert das Ersetzen in Claude Code, trägt Mittagsband den alten Eintrag wieder ein (`claude mcp add-json`, über die Standardeingabe, weil er Zugangsdaten enthalten kann). Innerhalb einer Sitzung von Claude Code lehnt `claude` diesen Weg ab; dann nennt die Meldung den Verlust.
 
 Geprüft mit Claude Code 2.1.358 und Codex 0.180.0 am 27.12.2026:
 
 - `claude mcp add` lehnt einen vorhandenen Namen ab, deshalb wird er vorher entfernt. `codex mcp add` ersetzt ihn ohne Nachfrage und verwirft dabei eigene Einstellungen wie Freigaben und Zeitlimits. Die Vorschau weist in beiden Fällen darauf hin.
-- `claude mcp get` beachtet auch Einträge, die nur für den aktuellen Ordner gelten. Mittagsband startet beide Programme deshalb in einem neutralen Ordner.
-- Die Ausgabe von `claude mcp get` ist Text und trennt die Optionen nicht. Ändert Anthropic sie, zeigt Mittagsband „die Angaben sind nicht lesbar“; Einrichten und Entfernen gehen weiter.
+- `claude mcp get` startet den Server in vertrauten Ordnern schon beim Abfragen, nennt auch Einträge, die nur für einen Ordner gelten, und trennt die Argumente nicht. Mittagsband liest deshalb nur den Eintrag des Benutzers selbst aus `.claude.json`; geändert wird die Datei allein von `claude`.
+- `codex mcp get --json` startet nichts, verschweigt aber Freigaben einzelner Werkzeuge. Für den Vergleich vor dem Ausführen zählt deshalb die ganze `config.toml`.
+- Beide laufen in einem neutralen Ordner, damit keine Einstellungen eines Projekts gelten.
 - ChatGPT-Desktop für Linux bringt ein eigenes `codex` mit, das dieselbe Datei liest.
 
 ### Pakete der Hersteller

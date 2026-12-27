@@ -114,7 +114,7 @@ cargo test --locked -p mittagsband-mcp
 
 ### Einrichtung
 
-Erkennen, Eintragen, Stand und Entfernen stehen im Kern in `agents.rs`; CLI und Oberfläche zeigen nur an. Mittagsband ruft das Programm des Herstellers auf und liest den Eintrag danach zurück. Die Tests ersetzen `claude` und `codex` durch Platzhalter. Mit den echten Programmen nur so versuchen, sonst ändert der Versuch die eigenen Einstellungen:
+Erkennen, Eintragen, Stand und Entfernen stehen im Kern in `agents.rs`; CLI und Oberfläche zeigen nur an. Mittagsband ruft das Programm des Herstellers auf und liest den Eintrag danach zurück, bei Claude Code unmittelbar aus `.claude.json`. Die Tests ersetzen `claude` und `codex` durch Platzhalter. Mit den echten Programmen nur so versuchen, sonst ändert der Versuch die eigenen Einstellungen:
 
 ```sh
 CLAUDE_CONFIG_DIR=/pfad/leer CODEX_HOME=/pfad/leer mittagsband --data-dir /pfad/planung mcp install --client codex

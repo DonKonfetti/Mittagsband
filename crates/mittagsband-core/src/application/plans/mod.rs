@@ -26,7 +26,7 @@ mod tests;
 pub use consequences::{Consequence, Effect};
 
 /// Reading back a saved state has its own time, so that it is not mistaken for a failure.
-const READ_BACK: Duration = Duration::from_secs(5);
+pub(super) const READ_BACK: Duration = Duration::from_secs(5);
 
 /// A checked change that nobody can alter any more.
 #[derive(Clone, Debug)]
@@ -307,7 +307,7 @@ impl Service {
             Action::Change { .. } => None,
         };
         if plan.destructive {
-            let copy = self.keep_copy(ctx, expected, &copy_name());
+            let copy = self.keep_copy(ctx, expected, &copy_name("vor-Datenverlust"));
             let copy = copy.map_err(|cause| not_saved(cause, COPY_FAILED))?;
             applied.backup = Some(copy.display().to_string());
         }
@@ -354,7 +354,7 @@ impl Service {
     }
 
     /// The stored state, provided that the caller knows it.
-    fn expected(&self, ctx: &Context, base_revision: &str) -> Result<Snapshot> {
+    pub(super) fn expected(&self, ctx: &Context, base_revision: &str) -> Result<Snapshot> {
         let current = self.read_only(ctx).map_err(explain_reading)?;
         if revision(&current)? != base_revision {
             return Err(conflict(&current));
@@ -436,7 +436,7 @@ impl Service {
     }
 
     /// Of a state that was just saved, unless another program has changed it since.
-    fn stored_revision(&self, saved: &Snapshot) -> Option<String> {
+    pub(super) fn stored_revision(&self, saved: &Snapshot) -> Option<String> {
         let ctx = Context::background().with_timeout(READ_BACK);
         let stored = self.read_only(&ctx).ok()?;
         stored.same_records(saved).then(|| revision(&stored).ok())?
@@ -445,14 +445,14 @@ impl Service {
 
 const ALREADY_STORED: &str = "Die Planung enthielt genau diesen Stand schon, durch einen früheren Aufruf oder ein anderes Programm. Dieser Aufruf hat nichts gespeichert und keine Sicherung angelegt.";
 const STORED_MEANWHILE: &str = "Ein anderes Programm hat genau diesen Stand inzwischen gespeichert. Dieser Aufruf hat nichts gespeichert, aber vorher eine Sicherung angelegt.";
-const COPY_FAILED: &str = "Von der jetzigen Planung ließ sich keine Sicherung anlegen. Es wurde nichts geändert. Prüfen Sie, ob auf dem Datenträger noch Platz ist und ob Sie im Datenordner schreiben dürfen.";
+pub(super) const COPY_FAILED: &str = "Von der jetzigen Planung ließ sich keine Sicherung anlegen. Es wurde nichts geändert. Prüfen Sie, ob auf dem Datenträger noch Platz ist und ob Sie im Datenordner schreiben dürfen.";
 const SAVE_FAILED: &str = "Die Änderung ließ sich nicht speichern, die Planung ist unverändert. Prüfen Sie, ob auf dem Datenträger noch Platz ist und ob Sie im Datenordner schreiben dürfen.";
 const RESTORE_FAILED: &str = "Die Sicherung ließ sich nicht einspielen, es wurde nichts geändert. Prüfen Sie, ob auf dem Datenträger noch Platz ist und ob Sie im Datenordner schreiben dürfen.";
 const CREATE_FAILED: &str =
     "Die Planung ließ sich nicht anlegen. Prüfen Sie, ob Sie im Datenordner schreiben dürfen.";
 
 /// Explain what the core does not already explain itself.
-fn not_saved(cause: anyhow::Error, message: &'static str) -> anyhow::Error {
+pub(super) fn not_saved(cause: anyhow::Error, message: &'static str) -> anyhow::Error {
     match describe(&cause).code.as_str() {
         "internal" | "database_unreadable" | "backup_unreadable" | "backup_invalid" => {
             cause.context(Error::new("not_saved", message))
@@ -471,14 +471,14 @@ fn conflict(current: &Snapshot) -> anyhow::Error {
 }
 
 /// The time zone of the user is not known here.
-fn copy_name() -> String {
+pub(super) fn copy_name(occasion: &str) -> String {
     let now = jiff::Timestamp::now().as_second();
     let now = jiff::Timestamp::from_second(now).unwrap_or_default();
     let digits = now
         .to_string()
         .replace([':', 'T'], "-")
         .replace('Z', "-UTC");
-    format!("vor-Datenverlust-{digits}")
+    format!("{occasion}-{digits}")
 }
 
 fn change(

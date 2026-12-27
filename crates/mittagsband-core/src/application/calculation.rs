@@ -142,28 +142,7 @@ impl Service {
             )
             .into());
         }
-        require_calculable(&calculation, &current, period)?;
-        let history: Vec<_> = current.valid_results().cloned().collect();
-        let result = optimization::run(&calculation, &current.input, &history, period, backend)?;
-        let configuration = current
-            .input
-            .periods
-            .iter()
-            .find(|p| p.id == period)
-            .ok_or_else(|| Error::new("not_found", "Periode nicht gefunden."))?;
-        let run = AllocationRun {
-            objective_policy: OBJECTIVE_POLICY.into(),
-            period_id: period.into(),
-            result_state: "valid".into(),
-            max_wishes: configuration.max_wishes,
-            scores: configuration.scores.clone(),
-            status: result.status,
-            timed_out: result.timed_out,
-            proven_stages: result.proven_stages,
-            stage_statuses: result.stage_statuses,
-            value: result.value,
-            history: result.history,
-        };
+        let (run, result) = calculate(&calculation, &current, period, backend)?;
         db.save_allocation(
             ctx,
             &current,
@@ -177,6 +156,38 @@ impl Service {
     }
 }
 
+/// Calculate an allocation without storing anything. `ctx` must have a time limit.
+pub(super) fn calculate(
+    ctx: &Context,
+    current: &Snapshot,
+    period: &str,
+    backend: &dyn optimization::Backend,
+) -> Result<(AllocationRun, optimization::Result)> {
+    require_calculable(ctx, current, period)?;
+    let history: Vec<_> = current.valid_results().cloned().collect();
+    let result = optimization::run(ctx, &current.input, &history, period, backend)?;
+    let configuration = current
+        .input
+        .periods
+        .iter()
+        .find(|p| p.id == period)
+        .ok_or_else(|| Error::new("not_found", "Periode nicht gefunden."))?;
+    let run = AllocationRun {
+        objective_policy: OBJECTIVE_POLICY.into(),
+        period_id: period.into(),
+        result_state: "valid".into(),
+        max_wishes: configuration.max_wishes,
+        scores: configuration.scores.clone(),
+        status: result.status.clone(),
+        timed_out: result.timed_out,
+        proven_stages: result.proven_stages.clone(),
+        stage_statuses: result.stage_statuses.clone(),
+        value: result.value.clone(),
+        history: result.history.clone(),
+    };
+    Ok((run, result))
+}
+
 pub(super) fn analyze_snapshot(
     ctx: &Context,
     snapshot: &Snapshot,
@@ -187,7 +198,7 @@ pub(super) fn analyze_snapshot(
     feasibility::check(ctx, &problem)
 }
 
-fn budget_duration(seconds: i64) -> Result<Duration> {
+pub(super) fn budget_duration(seconds: i64) -> Result<Duration> {
     config::budget(seconds).map_err(|cause| {
         cause.context(Error::new(
             "invalid",

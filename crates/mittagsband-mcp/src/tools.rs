@@ -1,14 +1,16 @@
 //! Die Werkzeuge: Name, Beschreibung, Eingabe und der Vorgang des Kerns dahinter.
 use crate::{
     guide::{self, GuideQuery},
+    jobs::{Jobs, Running, Status, View},
     plans::{Known, Plans},
     schema,
 };
 use anyhow::Result;
 use mittagsband_core::{
     application::{
-        Applied, Consequence, Effect, Error, Exchange, ExportQuery, OperationError,
-        OperationErrors, Plan, Replacement, Service, decode_operations, describe,
+        AllocationOrder, Applied, Consequence, Effect, Error, Exchange, ExportQuery,
+        OperationError, OperationErrors, Plan, Replaced, Replacement, Service, decode_operations,
+        describe,
         reports::{
             AnalysisQuery, CourseQuery, Overview, ResultQuery, StudentQuery, WishOptionQuery,
             WishQuery,
@@ -22,15 +24,20 @@ use mittagsband_core::{
 use rmcp::model::{JsonObject, MetaObject, Tool, ToolAnnotations};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 /// Längere Antworten zeigt Claude Code dem Modell nicht mehr vollständig.
 const LONGEST: usize = 40_000;
+/// So lange wartet `get_job` höchstens; Codex bricht Aufrufe nach 60 Sekunden ab.
+const LONGEST_WAIT: u64 = 25;
+/// Meist hört der Solver sofort auf. Dann erfährt der Agent das Ende schon mit dem Abbruch.
+const CANCELING: Duration = Duration::from_secs(2);
 
 /// Womit die Werkzeuge arbeiten.
 pub struct Desk {
-    pub service: Service,
-    pub plans: Plans,
+    pub service: Arc<Service>,
+    pub plans: Arc<Plans>,
+    pub jobs: Jobs,
     pub exchange: Exchange,
 }
 
@@ -129,11 +136,69 @@ struct DestructiveRequest {
     expected_losses: Losses,
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct StartRequest {
+    /// revision aus get_overview oder der letzten Antwort; schützt vor inzwischen geänderten Daten.
+    base_revision: String,
+    /// Kennung der Periode aus get_overview.
+    period_id: String,
+    /// Rechenzeit in Sekunden, nur für diesen Lauf. Weglassen, wenn der Benutzer nichts dazu sagt; dann gilt time_budget_seconds aus get_overview.
+    #[schemars(range(min = 1))]
+    time_budget_seconds: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ReplaceRequest {
+    /// revision aus get_overview oder der letzten Antwort; schützt vor inzwischen geänderten Daten.
+    base_revision: String,
+    /// Kennung der Periode aus get_overview.
+    period_id: String,
+    /// Name dieser Periode, wörtlich; der Benutzer liest ihn in der Freigabe.
+    period_name: String,
+    /// allocations aus get_results mit view replacement: so viele Zuteilungen werden ersetzt.
+    expected_allocations: usize,
+    /// deleted_students aus get_results mit view replacement: so viele Schüler werden dabei gelöscht.
+    expected_deleted_students: usize,
+    /// Rechenzeit in Sekunden, nur für diesen Lauf. Weglassen, wenn der Benutzer nichts dazu sagt; dann gilt time_budget_seconds aus get_overview.
+    #[schemars(range(min = 1))]
+    time_budget_seconds: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct JobQuery {
+    /// job_id aus start_allocation, replace_allocation oder allocation_job in get_overview.
+    job_id: String,
+    /// So viele Sekunden auf das Ende warten, 0 bis 25; ohne Angabe 0. Mit 25 genügen wenige Aufrufe.
+    #[schemars(range(min = 0, max = 25))]
+    wait_seconds: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CancelRequest {
+    /// job_id der laufenden Verteilung.
+    job_id: String,
+}
+
 #[derive(Serialize)]
 struct Start {
     #[serde(flatten)]
     overview: Overview,
     exchange_directories: Vec<String>,
+    /// Die laufende Verteilung.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    allocation_job: Option<Running>,
+}
+
+/// Antwort auf jede Frage nach einer Verteilung.
+#[derive(Serialize)]
+struct Progress {
+    #[serde(flatten)]
+    view: View,
+    next_step: String,
 }
 
 /// Antwort auf jede Vorschau und auf `get_plan`.
@@ -159,7 +224,7 @@ struct Preview<'a> {
     next_step: &'static str,
 }
 
-pub const TOOLS: [Entry; 16] = [
+pub const TOOLS: [Entry; 20] = [
     Entry {
         name: "get_overview",
         title: "Übersicht",
@@ -172,6 +237,7 @@ pub const TOOLS: [Entry; 16] = [
             json(&Start {
                 overview: desk.service.overview(ctx)?,
                 exchange_directories: directories.map(|d| d.display().to_string()).collect(),
+                allocation_job: desk.jobs.running(),
             })
         },
     },
@@ -243,7 +309,7 @@ pub const TOOLS: [Entry; 16] = [
         name: "get_results",
         title: "Ergebnisse",
         access: Access::Read,
-        description: "Gespeicherte Verteilung einer Periode in einer von vier Ansichten (view): Kennzahlen ohne Namen, Kurslisten, Schülerlisten oder Nachweis der Berechnung. Steht warning in der Antwort, gib die Liste nicht als aktuell aus.",
+        description: "Gespeicherte Verteilung einer Periode in einer von fünf Ansichten (view): Kennzahlen ohne Namen, Kurslisten, Schülerlisten, Nachweis der Berechnung oder was eine neue Verteilung ersetzen würde. Steht warning in der Antwort, gib die Liste nicht als aktuell aus.",
         schema: schema::of::<ResultQuery>,
         answer: |desk, ctx, input| {
             json(&desk.service.reader(ctx)?.results(ctx, &arguments(input)?)?)
@@ -335,6 +401,79 @@ pub const TOOLS: [Entry; 16] = [
             let request: DestructiveRequest = arguments(input)?;
             let losses = Some(request.expected_losses);
             apply(desk, ctx, &request.plan_id, &request.summary, losses)
+        },
+    },
+    Entry {
+        name: "start_allocation",
+        title: "Verteilung starten",
+        access: Access::Add,
+        description: "Verteilt die Schüler einer Periode auf die Kurse und speichert das Ergebnis, wenn es fertig ist. Läuft im Hintergrund: Die Antwort kommt sofort und nennt job_id für get_job. Nur wenn der Benutzer eine Verteilung möchte; vorher analyze_period. Lehnt ab, wenn die Periode schon ein Ergebnis hat, auch ein veraltetes; dafür ist replace_allocation da. Kam keine Antwort, denselben Aufruf wiederholen.",
+        schema: schema::of::<StartRequest>,
+        answer: |desk, ctx, input| {
+            let request: StartRequest = arguments(input)?;
+            start(
+                desk,
+                ctx,
+                AllocationOrder {
+                    base_revision: request.base_revision,
+                    period_id: request.period_id,
+                    time_budget_seconds: request.time_budget_seconds,
+                    replaces: None,
+                },
+            )
+        },
+    },
+    Entry {
+        name: "replace_allocation",
+        title: "Verteilung ersetzen",
+        access: Access::Destroy,
+        description: "Wie start_allocation, ersetzt aber das gespeicherte Ergebnis der Periode. Nur nachdem der Benutzer genau dem zugestimmt hat. Die Zahlen und die Namen gelöschter Schüler liefert get_results mit view replacement. Vorher entsteht eine Sicherung; ihr Pfad steht in backup. Das bisherige Ergebnis bleibt, bis das neue gespeichert ist.",
+        schema: schema::of::<ReplaceRequest>,
+        answer: |desk, ctx, input| {
+            let request: ReplaceRequest = arguments(input)?;
+            start(
+                desk,
+                ctx,
+                AllocationOrder {
+                    base_revision: request.base_revision,
+                    period_id: request.period_id,
+                    time_budget_seconds: request.time_budget_seconds,
+                    replaces: Some(Replaced {
+                        period_name: request.period_name,
+                        allocations: request.expected_allocations,
+                        deleted_students: request.expected_deleted_students,
+                    }),
+                },
+            )
+        },
+    },
+    Entry {
+        name: "get_job",
+        title: "Stand der Verteilung",
+        access: Access::Read,
+        description: "Stand einer Verteilung: running, canceling, saved, canceled, failed oder unclear. Mit wait_seconds wartet die Abfrage auf das Ende; die Verteilung läuft unabhängig davon weiter. Nach dem Ende nennt result Güte und neue revision, error den Grund eines Fehlschlags.",
+        schema: schema::of::<JobQuery>,
+        answer: |desk, ctx, input| {
+            let query: JobQuery = arguments(input)?;
+            let seconds = query.wait_seconds.unwrap_or(0);
+            if seconds > LONGEST_WAIT {
+                let message = "Möglich sind 0 bis 25 Sekunden.";
+                return Err(Error::new("invalid", message).at("wait_seconds").into());
+            }
+            let patience = Duration::from_secs(seconds);
+            progress((desk.jobs).get(&desk.service, ctx, &query.job_id, patience)?)
+        },
+    },
+    Entry {
+        name: "cancel_job",
+        title: "Verteilung abbrechen",
+        access: Access::Add,
+        description: "Bricht eine laufende Verteilung ab; ein bisheriges Ergebnis bleibt. Bei status canceling hört sie erst am nächsten Prüfpunkt auf, bis dahin startet keine neue. War das neue Ergebnis schon gespeichert, bleibt es, und status ist saved.",
+        schema: schema::of::<CancelRequest>,
+        answer: |desk, ctx, input| {
+            let CancelRequest { job_id } = arguments(input)?;
+            desk.jobs.cancel(&job_id)?;
+            progress((desk.jobs).get(&desk.service, ctx, &job_id, CANCELING)?)
         },
     },
     Entry {
@@ -435,6 +574,56 @@ fn apply(
     json(&applied)
 }
 
+fn start(desk: &Desk, ctx: &Context, order: AllocationOrder) -> Result<String> {
+    progress((desk.jobs).start(&desk.service, &desk.plans, ctx, order)?)
+}
+
+fn progress(view: View) -> Result<String> {
+    let next_step = match view.status {
+        Status::Running => {
+            "Rechnet im Hintergrund. Mit get_job und wait_seconds 25 abfragen, bis status sich ändert. Bis dahin die Planung nicht ändern, sonst passt das Ergebnis nicht mehr und wird verworfen."
+        }
+        Status::Canceling => {
+            "Der Abbruch ist verlangt, aber noch nicht abgeschlossen. Mit get_job abfragen, wie es ausging."
+        }
+        Status::Saved if view.cancel_requested => {
+            "Der Abbruch kam zu spät: Das neue Ergebnis war schon gespeichert und bleibt. Sag das dem Benutzer."
+        }
+        Status::Saved => {
+            "Das Ergebnis ist gespeichert. Kennzahlen liefert get_results mit view summary. Sag dem Benutzer, ob es als bestes bewiesen ist (optimal) oder nicht (feasible), und nenne Verteilungen aus stale_periods, die nun veraltet sind."
+        }
+        Status::Canceled => {
+            "Abgebrochen. Es wurde nichts gespeichert; ein bisheriges Ergebnis ist unverändert."
+        }
+        Status::Failed => {
+            "Es wurde nichts gespeichert; ein bisheriges Ergebnis ist unverändert. Nenne dem Benutzer den Grund."
+        }
+        Status::Unclear => {
+            "Noch einmal mit get_job abfragen. Bleibt es unklar, zeigt get_overview, ob die Periode ein Ergebnis hat."
+        }
+    };
+    let mut next_step = next_step.to_owned();
+    if let Some(error) = view
+        .error
+        .as_ref()
+        .filter(|_| view.status == Status::Failed)
+    {
+        let hint = match error.code.as_str() {
+            "time_limit" => Some(
+                "Die Zeit reichte nicht für eine erste vollständige Verteilung. Das heißt nicht, dass es keine gibt. Mit größerem time_budget_seconds neu starten.",
+            ),
+            "conflict" => Some("Neu lesen und mit der neuen revision noch einmal starten."),
+            "database_in_use" => Some("Kurz warten und noch einmal starten."),
+            "internal" => {
+                Some("Einmal wiederholen, sonst auf das Betriebsprotokoll in logs hinweisen.")
+            }
+            _ => None,
+        };
+        next_step.extend(hint.into_iter().flat_map(|hint| [" ", hint]));
+    }
+    json(&Progress { view, next_step })
+}
+
 impl Entry {
     /// Wie `answer`, aber beim Lesen nie nach Abbruch oder Zeitlimit; nicht jeder Schritt prüft
     /// beides selbst. Was gespeichert ist, wird dagegen auch verspätet gemeldet.
@@ -453,8 +642,12 @@ impl Entry {
             Some(self.access == Access::Read),
             Some(matches!(self.access, Access::Change | Access::Destroy)),
             // Ein Plan wird nur einmal gespeichert, eine Planung nur einmal angelegt. Ein zweiter
-            // Export meldet dagegen die vorhandene Datei.
-            Some(self.name != "export_file"),
+            // Export meldet dagegen die vorhandene Datei, und nach einem Abbruch rechnet derselbe
+            // Auftrag von vorn.
+            Some(!matches!(
+                self.name,
+                "export_file" | "start_allocation" | "replace_allocation"
+            )),
             Some(false),
         );
         let mut description = self.description.to_owned();
@@ -521,6 +714,10 @@ impl Failure {
             "export_file" => {
                 "Denselben Aufruf wiederholen. Meldet er file_exists, ist die Datei wahrscheinlich schon vollständig geschrieben; sag das dem Benutzer."
             }
+            "start_allocation" | "replace_allocation" => {
+                "Denselben Aufruf wiederholen. Läuft die Verteilung schon, nennt er dieselbe job_id und startet keine zweite."
+            }
+            "cancel_job" => "Mit get_job nachsehen, wie es ausging.",
             _ => return Self::new(error),
         };
         Self {
@@ -579,13 +776,28 @@ fn hint(error: &Error) -> Option<&'static str> {
             "Ordner für Dateien stehen in get_overview unter exchange_directories. Bitte den Benutzer, die Datei dorthin zu legen."
         }
         ("conflict", _) => {
-            "Daten neu lesen; die aktuelle revision steht in get_overview. Dann neu planen und die Folgen erneut nennen."
+            "Daten neu lesen; die aktuelle revision steht in get_overview. Dann neu planen und die Folgen erneut nennen oder neu verteilen."
         }
         ("database_in_use", _) => {
             "Kurz warten und denselben Aufruf wiederholen. Ein Plan bleibt dabei gültig."
         }
         ("plan_unknown", _) => {
             "Kam auf einen früheren Aufruf mit dieser plan_id keine Antwort, zeigt get_overview, ob er gespeichert hat. Sonst neu planen."
+        }
+        ("result_exists", _) => {
+            "Was ersetzt und gelöscht würde, zeigt get_results mit view replacement. Nenne es dem Benutzer und hole seine Zustimmung ein, bevor du replace_allocation aufrufst."
+        }
+        (_, Some("period_name" | "expected_allocations" | "expected_deleted_students")) => {
+            "Die Werte stehen in get_results mit view replacement. Weichen sie von dem ab, was du dem Benutzer genannt hast, frage ihn noch einmal."
+        }
+        ("allocation_running", _) => {
+            "Mit get_job und der genannten job_id das Ende abwarten. Abbrechen nur, wenn der Benutzer es möchte."
+        }
+        ("job_unknown", _) => {
+            "get_overview zeigt unter result, ob die Periode ein Ergebnis hat, und unter allocation_job eine laufende Verteilung."
+        }
+        ("infeasible", _) => {
+            "analyze_period nennt den Engpass. Ohne Änderung an Plätzen oder Bedingungen ist keine Verteilung möglich."
         }
         ("data_loss", _) => {
             "Nenne dem Benutzer summary und losses und hole seine Zustimmung ein, bevor du apply_destructive_plan aufrufst."

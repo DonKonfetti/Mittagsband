@@ -10,7 +10,7 @@ use mittagsband_core::{
 use std::{
     collections::{HashSet, VecDeque},
     sync::{
-        Arc, Mutex, MutexGuard, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError, TryLockError,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
@@ -46,7 +46,7 @@ pub enum Known {
     Saved(Applied),
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -148,26 +148,38 @@ impl Plans {
         result
     }
 
-    /// Nur ein Vorgang schreibt; weitere warten.
+    /// Nur ein Vorgang schreibt; weitere warten, bis sie abgebrochen werden.
     pub fn write(&self, ctx: &Context) -> Result<MutexGuard<'_, ()>> {
-        let writing = lock(&self.writing);
-        if self.closed.load(Ordering::Relaxed) {
-            return Err(Cancelled.into());
+        loop {
+            let writing = match self.writing.try_lock() {
+                Ok(writing) => Some(writing),
+                Err(TryLockError::Poisoned(writing)) => Some(writing.into_inner()),
+                Err(TryLockError::WouldBlock) => None,
+            };
+            if self.closed.load(Ordering::Relaxed) {
+                return Err(Cancelled.into());
+            }
+            ctx.check()?;
+            if let Some(writing) = writing {
+                return Ok(writing);
+            }
+            std::thread::sleep(Duration::from_millis(5));
         }
-        ctx.check()?;
-        Ok(writing)
     }
 
     /// Lässt vor dem Programmende ein begonnenes Speichern zu Ende gehen, aber kein neues beginnen.
     pub fn close(&self, patience: Duration) {
         self.closed.store(true, Ordering::Relaxed);
         let end = Instant::now() + patience;
-        while self.writing.try_lock().is_err() && Instant::now() < end {
-            if self.writing.is_poisoned() {
-                return;
-            }
+        let busy = || matches!(self.writing.try_lock(), Err(TryLockError::WouldBlock));
+        while busy() && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+
+    #[cfg(test)]
+    pub fn is_writing(&self) -> bool {
+        matches!(self.writing.try_lock(), Err(TryLockError::WouldBlock))
     }
 
     fn open(&self) -> MutexGuard<'_, VecDeque<Open>> {

@@ -159,7 +159,14 @@ fn serve(options: Options, output: File) -> Result<()> {
         // Verteilung mehr rechnen oder gar speichern.
         let ending = desk.clone();
         let input = stdio::Input::new(tokio::io::stdin(), move || ending.jobs.close());
-        let channel = (input, tokio::fs::File::from_std(output));
+        // Dass niemand mehr zuhört, beendet die Schleife von `rmcp` nicht.
+        let (ending, broken) = (desk.clone(), Arc::new(tokio::sync::Notify::new()));
+        let unheard = broken.clone();
+        let output = stdio::Output::new(tokio::fs::File::from_std(output), move || {
+            ending.jobs.close();
+            unheard.notify_one();
+        });
+        let channel = (input, output);
         let running = match server::Server::new(desk.clone()).serve(channel).await {
             Ok(running) => running,
             // Der Agent hat nur geprüft, ob das Programm startet.
@@ -167,8 +174,10 @@ fn serve(options: Options, output: File) -> Result<()> {
             // Die Ursache enthält die empfangene Nachricht und damit fremde Eingaben.
             Err(_) => anyhow::bail!("Der Agent hat keine gültige MCP-Verbindung aufgebaut."),
         };
-        running.waiting().await.context("Verbindung halten")?;
-        Ok(())
+        tokio::select! {
+            end = running.waiting() => end.map(drop).context("Verbindung halten"),
+            () = broken.notified() => Ok(()),
+        }
     });
     // Auch wenn die Verbindung anders endete als durch das Ende der Eingabe.
     desk.jobs.close();

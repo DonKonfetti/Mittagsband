@@ -10,7 +10,7 @@ use mittagsband_core::{
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
+    io::{BufRead, BufReader, Write},
     path::Path,
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -955,6 +955,61 @@ fn a_running_allocation_ends_with_its_cancellation_or_the_connection() {
         line.contains(r#"vorgang="allocation""#) && line.contains(r#"code="canceled""#)
     });
     assert_eq!(ends.count(), 4, "{journal}");
+}
+
+/// Der Agent hört nicht mehr zu, lässt stdin aber offen.
+#[test]
+fn a_broken_output_ends_the_allocation_and_the_server() {
+    let (directory, service) = planning(&large());
+    let before = service.snapshot(&Context::background()).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mittagsband-mcp"))
+        .arg("--data-dir")
+        .arg(directory.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut ask = |message: Value| writeln!(stdin, "{message}").unwrap();
+    let mut answer = || {
+        let mut line = String::new();
+        stdout.read_line(&mut line).unwrap();
+        json(&line)
+    };
+    ask(
+        json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
+            "protocolVersion": VERSIONS[0], "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        }}),
+    );
+    answer();
+    ask(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+    let base = mittagsband_core::application::revision(&before).unwrap();
+    ask(
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        "name": "start_allocation", "arguments": {"base_revision": base, "period_id": "p"}}}),
+    );
+    assert_ne!(answer()["result"]["isError"], true);
+    drop(stdout);
+    ask(json!({"jsonrpc": "2.0", "id": 2, "method": "ping"}));
+    let end = Instant::now() + Duration::from_secs(20);
+    let status = loop {
+        let status = child.try_wait().unwrap();
+        if status.is_some() || Instant::now() > end {
+            break status;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    if status.is_none() {
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+    assert!(status.is_some_and(|s| s.success()), "{status:?}");
+    assert_eq!(service.snapshot(&Context::background()).unwrap(), before);
+    assert!(journal(directory.path()).contains("Programm beendet"));
+    drop(stdin);
 }
 
 /// Namen, Gruppen, Merkmale und Eingaben erscheinen nur in Antworten, die danach fragen.

@@ -347,6 +347,7 @@ Das Zeitbudget einer Verteilung beträgt standardmäßig 60 Sekunden. **Codex br
 | Client bricht `get_job` ab | nur die Abfrage endet, die Berechnung läuft weiter |
 | `cancel_job` | Der Job steht auf „wird abgebrochen“, bis HiGHS den nächsten Prüfpunkt erreicht, meist sofort. Bis dahin ist keine neue Verteilung möglich. Das bisherige Ergebnis bleibt. |
 | Verbindung endet (`stdin` geschlossen) | wie `cancel_job`; der Server wartet wie die Oberfläche nur begrenzt auf HiGHS und beendet sich dann. Ein begonnenes Speichern schließt er vorher ab. |
+| Der Agent liest `stdout` nicht mehr | Scheitert das Schreiben einer Antwort, gilt die Verbindung als beendet, auch wenn `stdin` offen bleibt. |
 | Agent beendet den Server hart | Die Berechnung endet mit dem Prozess. Ein angefangenes Speichern nimmt SQLite beim nächsten Öffnen zurück. So verhalten sich Claude Code und Codex am Ende einer Sitzung. |
 | Abbruch nach dem Speichern | das neue Ergebnis bleibt; `get_job` meldet es als gespeichert |
 
@@ -359,7 +360,7 @@ Was wann gilt, prüft je ein Test in `src/jobs_tests.rs`:
 | Änderung durch ein anderes Programm | verworfen, `conflict` | verworfen, `conflict` | gespeichert, womöglich veraltet |
 | Fehler oder Absturz in Rust | fehlgeschlagen, nichts gespeichert | Ausgang am gespeicherten Stand festgestellt, sonst `unclear` | gespeichert |
 
-Über den Ausgang entscheidet immer der gespeicherte Stand, nicht der Schritt, der einen Fehler meldete. Die Sicherung vor dem Ersetzen entsteht beim Start; so steht ihr Pfad schon in der ersten Antwort, und ohne sie beginnt keine Berechnung. Aufträge liegen im Speicher, die letzten 20; höchstens einer läuft. Derselbe Start noch einmal liefert den laufenden oder schon gespeicherten Auftrag. Nach dem Ende der Verbindung wartet der Server bis zu zehn Sekunden auf ein begonnenes Speichern und danach bis zu drei auf HiGHS.
+Über den Ausgang entscheidet immer der gespeicherte Stand, nicht der Schritt, der einen Fehler meldete. Gleicht das neue Ergebnis dem ersetzten, hat sich nichts geändert; dann zählt, ob das Speichern gelang. Die Sicherung vor dem Ersetzen entsteht beim Start; so steht ihr Pfad schon in der ersten Antwort, und ohne sie beginnt keine Berechnung. Aufträge liegen im Speicher, die letzten 20; höchstens einer läuft. Derselbe Start noch einmal liefert den laufenden oder schon gespeicherten Auftrag. Nach dem Ende der Verbindung wartet der Server bis zu zehn Sekunden auf ein begonnenes Speichern und danach bis zu drei auf HiGHS.
 
 ### Geprüft am 23.12.2026
 

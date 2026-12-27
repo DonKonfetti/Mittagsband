@@ -6,7 +6,7 @@ use std::{
     pin::Pin,
     task::{Context, Poll},
 };
-use tokio::io::{AsyncRead, ReadBuf};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 /// Eingabe, die ihr Ende sofort meldet.
 pub struct Input<R, F> {
@@ -38,6 +38,49 @@ impl<R: AsyncRead + Unpin, F: FnOnce() + Unpin> AsyncRead for Input<R, F> {
             ended();
         }
         result
+    }
+}
+
+/// Ausgabe, die meldet, wenn niemand mehr zuhört.
+pub struct Output<W, F> {
+    inner: W,
+    broken: Option<F>,
+}
+
+impl<W, F: FnOnce()> Output<W, F> {
+    pub fn new(inner: W, broken: F) -> Self {
+        let broken = Some(broken);
+        Self { inner, broken }
+    }
+
+    fn checked<T>(&mut self, result: Poll<io::Result<T>>) -> Poll<io::Result<T>> {
+        if matches!(result, Poll::Ready(Err(_)))
+            && let Some(broken) = self.broken.take()
+        {
+            broken();
+        }
+        result
+    }
+}
+
+impl<W: AsyncWrite + Unpin, F: FnOnce() + Unpin> AsyncWrite for Output<W, F> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        bytes: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        let result = Pin::new(&mut self.inner).poll_write(context, bytes);
+        self.checked(result)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let result = Pin::new(&mut self.inner).poll_flush(context);
+        self.checked(result)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let result = Pin::new(&mut self.inner).poll_shutdown(context);
+        self.checked(result)
     }
 }
 

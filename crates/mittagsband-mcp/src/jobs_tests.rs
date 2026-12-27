@@ -439,6 +439,48 @@ fn a_repeated_order_starts_nothing_twice() {
     f.consistent(&view);
 }
 
+/// Das neue Ergebnis gleicht dem alten; am Stand ist der Ausgang dann nicht zu erkennen.
+#[test]
+fn an_unchanged_result_is_reported_as_it_ended_and_not_calculated_twice() {
+    let f = Fixture::new(Gate::default());
+    f.saved();
+    let before = f.stored();
+    let current = before.input.periods.iter().find(|p| p.id == "current");
+    let order = AllocationOrder {
+        base_revision: revision(&before).unwrap(),
+        replaces: Some(mittagsband_core::application::Replaced {
+            period_name: current.unwrap().name.clone(),
+            allocations: 4,
+            deleted_students: 0,
+        }),
+        ..f.order(60)
+    };
+    let job = f.begin(order.clone()).unwrap();
+    let view = f.end(&job.job_id);
+    assert_eq!(view.status, Status::Saved);
+    assert_eq!(f.stored(), before);
+    let again = f.begin(order.clone()).unwrap();
+    assert_eq!((again.job_id, again.backup), (job.job_id, job.backup));
+
+    // Ein anderer Auftrag; diesmal hält ein anderes Programm die Sperre bis nach dem Abbruch.
+    let other = rusqlite::Connection::open(f.service.active_path().unwrap()).unwrap();
+    f.gate.open.store(false, Ordering::SeqCst);
+    let order = AllocationOrder {
+        time_budget_seconds: Some(61),
+        ..order
+    };
+    let id = f.begin(order).unwrap().job_id;
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    f.finish_solving();
+    until("Speichern beginnt", || f.plans.is_writing());
+    std::thread::sleep(Duration::from_millis(100));
+    f.jobs.cancel(&id).unwrap();
+    let view = f.end(&id);
+    drop(other);
+    assert_eq!(view.status, Status::Canceled);
+    assert_eq!(f.stored(), before);
+}
+
 #[test]
 fn a_canceled_question_leaves_the_job_alone() {
     let f = Fixture::new(Gate::default());

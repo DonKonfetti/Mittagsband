@@ -10,7 +10,7 @@ description = "MCP-Server der lokalen Mittagsband-Kursplanung für KI-Agenten"
 [dependencies]
 mittagsband-core = { path = "../mittagsband-core", features = ["schema"] }
 rmcp = { version = "=3.17.0", default-features = false, features = ["server"] }
-tokio = { version = "1", default-features = false, features = ["rt", "time", "macros", "io-std", "fs"] }
+tokio = { version = "1", default-features = false, features = ["rt", "time", "macros", "io-std", "fs", "sync"] }
 schemars.workspace = true
 anyhow.workspace = true
 serde.workspace = true

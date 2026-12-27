@@ -140,6 +140,15 @@ impl Jobs {
             let error = Error::new("allocation_running", message);
             return Err(error.about("job_id", running.id.clone()).into());
         }
+        // Gleicht das neue Ergebnis dem ersetzten, passt derselbe Auftrag auch danach noch zum Stand.
+        if let Some(job) = &known {
+            job.settle(service);
+            let view = job.view();
+            let saved = view.result.as_ref().and_then(|r| r.revision.as_ref());
+            if saved == Some(&order.base_revision) {
+                return Ok(view);
+            }
+        }
         let prepared = match service.prepare_allocation(ctx, &order) {
             Err(error) if describe(&error).code == "conflict" => {
                 // Der Stand hat sich geändert, vielleicht durch genau diesen Auftrag.

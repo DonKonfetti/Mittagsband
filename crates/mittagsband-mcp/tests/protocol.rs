@@ -10,9 +10,9 @@ use mittagsband_core::{
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Write,
+    io::{BufRead, BufReader, Read, Write},
     path::Path,
-    process::{Command, Stdio},
+    process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio},
     time::{Duration, Instant},
 };
 
@@ -67,22 +67,22 @@ fn both_protocol_versions_offer_tools_and_guide() {
                 .map(|t| t["name"].as_str().unwrap())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(tools.len(), 16);
-        assert_eq!(access("readOnlyHint").len(), 12);
+        assert_eq!(tools.len(), 20);
+        assert_eq!(access("readOnlyHint").len(), 13);
         assert_eq!(
             access("destructiveHint"),
-            ["apply_plan", "apply_destructive_plan"]
+            ["apply_plan", "apply_destructive_plan", "replace_allocation"]
         );
         assert!(access("openWorldHint").is_empty());
         let asks = tools
             .iter()
             .filter(|t| t["_meta"]["anthropic/requiresUserInteraction"] == true);
         let asks: Vec<_> = asks.map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(asks, ["apply_destructive_plan"]);
+        assert_eq!(asks, ["apply_destructive_plan", "replace_allocation"]);
 
         let guides = client.request("resources/list", json!({}));
         let guides = guides["result"]["resources"].as_array().unwrap();
-        assert_eq!(guides.len(), 8);
+        assert_eq!(guides.len(), 9);
         for guide in guides {
             let content = client.request("resources/read", json!({"uri": guide["uri"]}));
             let (text, _) = client.call("get_guide", json!({"topic": guide["name"]}));
@@ -184,6 +184,19 @@ fn without_a_plan_no_file_appears() {
                     json!({"plan_id": "plan_x", "summary": "x"}),
                     "plan_unknown",
                 ),
+                (
+                    "start_allocation",
+                    json!({"base_revision": "x", "period_id": "x"}),
+                    "not_initialized",
+                ),
+                (
+                    "replace_allocation",
+                    json!({"base_revision": "x", "period_id": "x", "period_name": "x",
+                           "expected_allocations": 0, "expected_deleted_students": 0}),
+                    "not_initialized",
+                ),
+                ("get_job", json!({"job_id": "job_x"}), "job_unknown"),
+                ("cancel_job", json!({"job_id": "job_x"}), "job_unknown"),
             ] {
                 let (text, failed) = client.call(tool, arguments);
                 assert!(failed);
@@ -740,6 +753,376 @@ fn the_end_of_the_connection_does_not_damage_the_plan() {
     assert!(kept.same_records(&before));
 }
 
+/// Wartet auf das Ende einer Verteilung.
+fn ended(client: &mut Client, job: &Value) -> Value {
+    let question = json!({"job_id": job["job_id"], "wait_seconds": 25});
+    let end = Instant::now() + Duration::from_secs(100);
+    loop {
+        let job = done(client, "get_job", question.clone());
+        if job["status"] != "running" && job["status"] != "canceling" {
+            return job;
+        }
+        assert!(Instant::now() < end, "{job}");
+    }
+}
+
+/// Mit dem echten Solver: verteilen, ersetzen, und aus der Sicherung zurück.
+#[test]
+fn an_allocation_is_calculated_saved_and_replaced() {
+    for version in VERSIONS {
+        let (directory, service) = planning(&backup());
+        let ctx = Context::background();
+        let (mut client, _) = connect(directory.path(), version);
+        let client = &mut client;
+        // Manche Agenten senden jedes freiwillige Feld als `null`.
+        let order = json!({"base_revision": revision(client), "period_id": "current",
+            "time_budget_seconds": null});
+        let job = done(client, "start_allocation", order.clone());
+        assert_eq!(job["time_budget_seconds"], 60);
+        let saved = ended(client, &job);
+        assert_eq!(saved["status"], "saved", "{saved}");
+        assert_eq!(saved["result"]["status"], "optimal");
+        assert_eq!(saved["result"]["revision"], revision(client));
+        assert_eq!(saved["backup"], Value::Null);
+        // Ging die Antwort verloren, startet derselbe Aufruf nichts Neues.
+        let again = done(client, "start_allocation", order);
+        assert_eq!(again["job_id"], job["job_id"]);
+
+        let before = service.snapshot(&ctx).unwrap();
+        let base = revision(client);
+        let (text, failed) = client.call(
+            "start_allocation",
+            json!({"base_revision": base, "period_id": "previous"}),
+        );
+        assert!(failed);
+        assert_eq!(json(&text)["code"], "result_exists");
+        let shown = done(
+            client,
+            "get_results",
+            json!({"period_id": "previous", "view": "replacement"}),
+        );
+        assert_eq!(shown["later_results"][0]["period_id"], "current");
+        let mut order = json!({"base_revision": base, "period_id": "previous",
+            "period_name": shown["period_name"], "expected_allocations": 3,
+            "expected_deleted_students": shown["deleted_students"]});
+        let (text, failed) = client.call("replace_allocation", order.clone());
+        assert!(failed);
+        assert_eq!(json(&text)["field"], "expected_allocations");
+        let copies = directory.path().join("sicherungen");
+        assert!(!copies.exists());
+        order["expected_allocations"] = shown["allocations"].clone();
+        // Ohne Sicherung wird nichts ersetzt.
+        fs::write(&copies, "").unwrap();
+        let (text, failed) = client.call("replace_allocation", order.clone());
+        assert!(failed);
+        assert_eq!(json(&text)["code"], "not_saved");
+        fs::remove_file(&copies).unwrap();
+        assert_eq!(service.snapshot(&ctx).unwrap(), before);
+
+        let job = done(client, "replace_allocation", order);
+        let saved = ended(client, &job);
+        assert_eq!(saved["status"], "saved", "{saved}");
+        assert_eq!(saved["result"]["stale_periods"][0]["period_id"], "current");
+        let stale = done(
+            client,
+            "get_results",
+            json!({"period_id": "current", "view": "summary"}),
+        );
+        assert_eq!(stale["result_state"], "stale");
+        let copy = saved["backup"].as_str().unwrap();
+        assert!(Path::new(copy).starts_with(&copies));
+        let plan = done(client, "prepare_restore", json!({"file": copy}));
+        save(client, &plan);
+        assert!(service.snapshot(&ctx).unwrap().same_records(&before));
+    }
+}
+
+/// Groß genug, dass die Verteilung einige Zeit braucht.
+fn large() -> Snapshot {
+    let (students, courses) = (400, 20);
+    let mut input = json!({"schema_version": 1, "school_years": [{"start_year": 2026}],
+        "periods": [{"id": "p", "name": "Herbst", "start": "2026-09-01", "end": "2027-01-31",
+            "max_wishes": 3, "scores": ["1", "5/7", "4/9"], "start_year": 2026}]});
+    let mut lists: std::collections::BTreeMap<&str, Vec<Value>> = Default::default();
+    let mut add = |list, value| lists.entry(list).or_default().push(value);
+    for s in 0..students {
+        let id = format!("s{s}");
+        add(
+            "students",
+            json!({"id": id, "first_name": format!("Kind {s}"),
+            "last_name": "Muster", "gender": "female"}),
+        );
+        add(
+            "student_years",
+            json!({"start_year": 2026, "student_id": id, "grade": 1 + s % 10,
+            "home_group": "", "status": "active", "attributes": {}}),
+        );
+        add(
+            "participations",
+            json!({"period_id": "p", "student_id": id}),
+        );
+    }
+    for c in 0..courses {
+        add(
+            "courses",
+            json!({"id": format!("c{c}"), "name": format!("Kurs {c}")}),
+        );
+    }
+    for day in 1..=5 {
+        let name = format!("d{day}");
+        add(
+            "days",
+            json!({"id": name, "period_id": "p", "weekday": day}),
+        );
+        for c in 0..courses {
+            let offer = format!("{name}-{c}");
+            add(
+                "offers",
+                json!({"id": offer, "day_id": name, "course_id": format!("c{c}")}),
+            );
+            add(
+                "restrictions",
+                json!({"offer_id": offer,
+                "condition": {"max_participants": {"value": students / courses}}}),
+            );
+        }
+        for s in 0..students {
+            // Wenige Kurse sind bei allen begehrt.
+            for (i, c) in [s * day % 5, 5 + s % 3, 8 + s % 7].into_iter().enumerate() {
+                add(
+                    "wishes",
+                    json!({"student_id": format!("s{s}"), "day_id": name,
+                    "priority": i + 1, "offer_id": format!("{name}-{c}")}),
+                );
+            }
+        }
+    }
+    for (list, values) in lists {
+        input[list] = values.into();
+    }
+    let backup = json!({"input": input, "allocations": [], "period_results": [],
+        "allocation_runs": []});
+    store::decode_backup(&Context::background(), backup.to_string().as_bytes()).unwrap()
+}
+
+#[test]
+fn a_running_allocation_ends_with_its_cancellation_or_the_connection() {
+    let (directory, service) = planning(&large());
+    let ctx = Context::background();
+    let before = service.snapshot(&ctx).unwrap();
+    for version in VERSIONS {
+        let (mut client, _) = connect(directory.path(), version);
+        let order = json!({"base_revision": revision(&mut client), "period_id": "p"});
+        let job = done(&mut client, "start_allocation", order.clone());
+        // Der Abbruch der Abfrage beendet nur die Abfrage.
+        let question = json!({"job_id": job["job_id"], "wait_seconds": 25});
+        let slow = client.start(
+            "tools/call",
+            json!({"name": "get_job", "arguments": question}),
+        );
+        let notice = json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": slow}});
+        client.send(&notice.to_string());
+        let overview = done(&mut client, "get_overview", json!({}));
+        assert_eq!(overview["allocation_job"]["job_id"], job["job_id"]);
+        let canceled = done(&mut client, "cancel_job", json!({"job_id": job["job_id"]}));
+        assert!(
+            canceled["status"] == "canceled" || canceled["status"] == "canceling",
+            "{canceled}"
+        );
+        assert_eq!(ended(&mut client, &job)["status"], "canceled");
+        assert_eq!(service.snapshot(&ctx).unwrap(), before);
+
+        // Ein neuer Start rechnet von vorn, bis die Verbindung endet.
+        let again = done(&mut client, "start_allocation", order.clone());
+        assert_ne!(again["job_id"], job["job_id"]);
+        std::thread::sleep(Duration::from_millis(300));
+        let started = Instant::now();
+        // Prüft auch, dass der Prozess von selbst und ohne Fehler endet.
+        client.finish();
+        assert!(started.elapsed() < Duration::from_secs(15));
+        assert_eq!(service.snapshot(&ctx).unwrap(), before);
+
+        // Claude Code und Codex beenden den Server am Ende einer Sitzung selbst.
+        let (mut client, _) = connect(directory.path(), version);
+        done(&mut client, "start_allocation", order);
+        std::thread::sleep(Duration::from_millis(300));
+        drop(client);
+        assert_eq!(service.snapshot(&ctx).unwrap(), before);
+        mittagsband_core::application::acquire_allocation_lock(&service.db_path).unwrap();
+    }
+    let journal = journal(directory.path());
+    let ends = journal.lines().filter(|line| {
+        line.contains(r#"vorgang="allocation""#) && line.contains(r#"code="canceled""#)
+    });
+    assert_eq!(ends.count(), 4, "{journal}");
+}
+
+/// Eine Verbindung, deren Kanäle der Test selbst schließt.
+fn start_by_hand(directory: &Path) -> (Child, ChildStdin, BufReader<ChildStdout>) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mittagsband-mcp"))
+        .arg("--data-dir")
+        .arg(directory)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let start = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
+        "protocolVersion": VERSIONS[0], "capabilities": {},
+        "clientInfo": {"name": "test", "version": "1"},
+    }});
+    writeln!(stdin, "{start}").unwrap();
+    stdout.read_line(&mut String::new()).unwrap();
+    let ready = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
+    writeln!(stdin, "{ready}").unwrap();
+    (child, stdin, stdout)
+}
+
+/// Wartet, bis das Programm von selbst endet; sonst `None`.
+fn exit(child: &mut Child) -> Option<ExitStatus> {
+    let end = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < end {
+        if let Some(status) = child.try_wait().unwrap() {
+            return Some(status);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+    None
+}
+
+/// Der Agent hört nicht mehr zu, lässt stdin aber offen.
+#[test]
+fn a_broken_output_ends_the_allocation_and_the_server() {
+    let (directory, service) = planning(&large());
+    let before = service.snapshot(&Context::background()).unwrap();
+    let (mut child, mut stdin, mut stdout) = start_by_hand(directory.path());
+    let mut ask = |message: Value| writeln!(stdin, "{message}").unwrap();
+    let mut answer = || {
+        let mut line = String::new();
+        stdout.read_line(&mut line).unwrap();
+        json(&line)
+    };
+    let base = mittagsband_core::application::revision(&before).unwrap();
+    ask(
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        "name": "start_allocation", "arguments": {"base_revision": base, "period_id": "p"}}}),
+    );
+    assert_ne!(answer()["result"]["isError"], true);
+    drop(stdout);
+    ask(json!({"jsonrpc": "2.0", "id": 2, "method": "ping"}));
+    let status = exit(&mut child);
+    assert!(status.is_some_and(|s| s.success()), "{status:?}");
+    assert_eq!(service.snapshot(&Context::background()).unwrap(), before);
+    assert!(journal(directory.path()).contains("Programm beendet"));
+    drop(stdin);
+}
+
+/// Eine volle Pipe und eine ungültige Nachricht halten `rmcp` beim Lesen auf. Das Ende der Eingabe
+/// muss trotzdem ankommen.
+#[test]
+fn unread_answers_do_not_hide_the_end_of_the_connection() {
+    let (directory, service) = planning(&large());
+    let before = service.snapshot(&Context::background()).unwrap();
+    let (mut child, mut stdin, mut stdout) = start_by_hand(directory.path());
+    let base = mittagsband_core::application::revision(&before).unwrap();
+    let order = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        "name": "start_allocation", "arguments": {"base_revision": base, "period_id": "p"}}});
+    writeln!(stdin, "{order}").unwrap();
+    let mut line = String::new();
+    stdout.read_line(&mut line).unwrap();
+    assert_ne!(json(&line)["result"]["isError"], true);
+    for id in 2..=60 {
+        let request = json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": {"name": "get_guide", "arguments": {"topic": "results"}}});
+        writeln!(stdin, "{request}").unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    writeln!(
+        stdin,
+        "{}",
+        json!({"jsonrpc": "2.0", "id": 99, "method": 5})
+    )
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    drop(stdin);
+    let status = exit(&mut child);
+    drop(stdout);
+    assert!(status.is_some_and(|s| s.success()), "{status:?}");
+    assert_eq!(service.snapshot(&Context::background()).unwrap(), before);
+}
+
+/// Wer nach dem Ende der Eingabe noch langsam liest, bekommt trotzdem jede Antwort ganz.
+#[test]
+fn slowly_read_answers_arrive_completely() {
+    let directory = tempfile::tempdir().unwrap();
+    let (mut child, mut stdin, mut stdout) = start_by_hand(directory.path());
+    // Zusammen mehr, als eine Pipe auf irgendeiner Plattform aufnimmt.
+    let answers = 20;
+    for id in 1..=answers {
+        let request = json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": {"name": "get_guide", "arguments": {"topic": "results"}}});
+        writeln!(stdin, "{request}").unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    // Ihretwegen liest `rmcp` erst weiter, wenn die Antworten davor abgeholt sind.
+    writeln!(
+        stdin,
+        "{}",
+        json!({"jsonrpc": "2.0", "id": 98, "method": 5})
+    )
+    .unwrap();
+    writeln!(
+        stdin,
+        "{}",
+        json!({"jsonrpc": "2.0", "id": 99, "method": "ping"})
+    )
+    .unwrap();
+    drop(stdin);
+    let mut text = vec![];
+    let mut part = [0; 4096];
+    let started = Instant::now();
+    loop {
+        let length = stdout.get_mut().read(&mut part).unwrap();
+        if length == 0 {
+            break;
+        }
+        text.extend_from_slice(&part[..length]);
+        // Zusammen deutlich länger als jede Frist, bis die Pipe den Rest aufnimmt.
+        if started.elapsed() < Duration::from_secs(12) {
+            std::thread::sleep(Duration::from_millis(700));
+        }
+    }
+    let text = String::from_utf8(text).unwrap();
+    let ids: Vec<_> = text.lines().map(|line| json(line)["id"].clone()).collect();
+    for id in (1..=answers).chain([99]) {
+        assert!(ids.contains(&json!(id)), "{id} fehlt: {ids:?}");
+    }
+    assert!(exit(&mut child).is_some_and(|s| s.success()));
+}
+
+/// Auch bevor die Verbindung steht, hält eine volle Pipe das Programm nicht fest.
+#[test]
+fn unread_answers_before_the_handshake_do_not_keep_the_server_alive() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mittagsband-mcp"))
+        .arg("--data-dir")
+        .arg(directory.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let ping = json!({"jsonrpc": "2.0", "id": "x".repeat(300_000), "method": "ping"});
+    writeln!(stdin, "{ping}").unwrap();
+    drop(stdin);
+    assert!(exit(&mut child).is_some());
+}
+
 /// Namen, Gruppen, Merkmale und Eingaben erscheinen nur in Antworten, die danach fragen.
 #[test]
 fn personal_data_stays_out_of_logs_and_figures() {
@@ -782,6 +1165,15 @@ fn personal_data_stays_out_of_logs_and_figures() {
         for secret in SECRETS {
             assert!(!text.contains(secret), "{tool} nennt {secret}");
         }
+    }
+    let order = json!({"base_revision": revision(&mut client), "period_id": "current"});
+    let job = done(&mut client, "start_allocation", order);
+    let end = ended(&mut client, &job);
+    let preview = json!({"period_id": "current", "view": "replacement"});
+    let preview = done(&mut client, "get_results", preview);
+    let stop = done(&mut client, "cancel_job", json!({"job_id": job["job_id"]}));
+    for text in [&job, &end, &preview, &stop].map(Value::to_string) {
+        assert!(SECRETS.iter().all(|secret| !text.contains(secret)));
     }
     let named = [
         ("find_students", json!({"period_id": "current"})),
@@ -861,16 +1253,28 @@ fn personal_data_stays_out_of_logs_and_figures() {
             "apply_plan",
             json!({"plan_id": "Suchbegriff", "summary": "Suchbegriff"}),
         ),
+        (
+            "replace_allocation",
+            json!({"base_revision": revision(&mut client), "period_id": "current",
+                   "period_name": "Suchbegriff", "expected_allocations": 4,
+                   "expected_deleted_students": 0}),
+        ),
+        ("get_job", json!({"job_id": "Suchbegriff"})),
+        ("cancel_job", json!({"job_id": "Suchbegriff"})),
     ] {
         assert!(client.call(tool, arguments).1, "{tool}");
     }
     let errors = client.finish();
     let journal = journal(directory.path());
     let folder = directory.path().file_name().unwrap().to_str().unwrap();
-    for secret in SECRETS
-        .into_iter()
-        .chain(["student-a", "current", "Schach", folder])
-    {
+    for secret in SECRETS.into_iter().chain([
+        "student-a",
+        "current",
+        "Halbjahr",
+        job["job_id"].as_str().unwrap(),
+        "Schach",
+        folder,
+    ]) {
         assert!(!errors.contains(secret), "stderr nennt {secret}");
         assert!(
             !journal.contains(secret),

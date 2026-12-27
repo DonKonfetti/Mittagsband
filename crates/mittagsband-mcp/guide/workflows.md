@@ -1,6 +1,6 @@
 # Schrittfolgen
 
-Wie sich Daten ändern lassen, steht im Thema `operations`, Import und Sicherung in `files`. Verteilen kann dieser Server nicht: Das macht der Benutzer in der Oberfläche oder mit der CLI. Lies danach neu.
+Wie sich Daten ändern lassen, steht im Thema `operations`, Import und Sicherung in `files`, das Verteilen in `allocation`.
 
 ## Immer zuerst
 
@@ -20,6 +20,7 @@ Wie sich Daten ändern lassen, steht im Thema `operations`, Import und Sicherung
 4. Kurse und je Tag Angebote mit Plätzen und Bedingungen.
 5. Mit `analyze_period` prüfen, ob die Plätze reichen.
 6. Wünsche eintragen, siehe unten.
+7. Verteilen, wenn der Benutzer es möchte.
 
 ## Ein neues Schuljahr oder Halbjahr
 
@@ -47,6 +48,7 @@ Wie sich Daten ändern lassen, steht im Thema `operations`, Import und Sicherung
 1. `analyze_period` prüft die zulässigen Plätze.
 2. Bei einem Engpass `offers`, `affected_by_grade` und `missing_seats` erklären und Abhilfe vorschlagen, siehe Thema `results`. Bedingungen anderer Angebote am selben Tag zeigt `list_courses`: Dort steht, warum sie diesen Schülern verschlossen sind.
 3. Auf fehlende Wünsche hinweisen.
+4. Möchte der Benutzer verteilen, weiter mit Thema `allocation`.
 
 ## Warum hat ein Schüler diesen Kurs bekommen?
 
@@ -77,6 +79,11 @@ Antworten mit `code` und `message` sind Fehler. `field` nennt die falsche Angabe
 | `not_saved` | Speichern oder die Sicherung davor misslang; die Planung ist unverändert |
 | `unclear` | Unklar, ob gespeichert wurde; denselben Aufruf wiederholen |
 | `path_not_allowed`, `file_exists` | Anderen Ordner oder Namen wählen |
+| `result_exists` | Es gibt schon ein Ergebnis; `get_results` mit `view: "replacement"` zeigen, fragen, dann `replace_allocation` |
+| `no_result` | Es gibt noch kein Ergebnis; `start_allocation` verwenden |
+| `allocation_running` | Eine Verteilung läuft oder bricht gerade ab; mit `get_job` abwarten |
+| `job_unknown` | Server neu gestartet oder Kennung falsch; `get_overview` zeigt, was gilt |
+| `settings_unreadable` | `config.json` ist fehlerhaft; dem Benutzer die Meldung nennen, er korrigiert sie von Hand |
 | `infeasible` | Bewiesen: nicht genug zulässige Plätze |
 | `time_limit` | Die Zeit reichte nicht; sagt nichts über Lösbarkeit |
 | `database_in_use` | Ein anderes Programm speichert oder verteilt gerade; kurz warten und denselben Aufruf wiederholen, ein Plan bleibt gültig |

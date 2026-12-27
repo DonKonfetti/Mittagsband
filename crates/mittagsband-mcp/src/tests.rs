@@ -1,16 +1,18 @@
 use crate::{
     guide,
     guide::Topic,
+    jobs::Jobs,
     plans::{self, Plans},
     tools::{Access, Desk, TOOLS},
 };
 use mittagsband_core::{
     application::{Current, Exchange, Service, describe},
     context::Context,
+    optimization::Highs,
     store,
 };
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 
 const PERIODS: &[u8] = include_bytes!("../../../examples/two-periods.json");
 const BOTTLENECK: &[u8] = include_bytes!("../../../examples/evaluation/06-engpass.json");
@@ -40,8 +42,9 @@ fn example(name: &str) -> (tempfile::TempDir, Desk) {
     }
     let desk = Desk {
         exchange: Exchange::new(directory.path(), vec![]),
-        service,
-        plans: Plans::new(plans::LIFETIME),
+        service: Arc::new(service),
+        plans: Arc::new(Plans::new(plans::LIFETIME)),
+        jobs: Jobs::new(Arc::new(Highs)),
     };
     (directory, desk)
 }
@@ -104,9 +107,11 @@ fn every_example_of_the_guide_is_true() {
                     answer(&desk, tool, &input).unwrap_or_else(|e| panic!("{call}\n{e:#}"));
                 let actual = json(&actual);
                 known.retain(|(name, _): &(String, Value)| name != "revision");
-                if actual["plan_id"].is_string() {
-                    known.retain(|(name, _)| name != "plan_id");
-                    known.push(("plan_id".into(), actual["plan_id"].clone()));
+                for id in ["plan_id", "job_id"] {
+                    if actual[id].is_string() {
+                        known.retain(|(name, _)| name != id);
+                        known.push((id.into(), actual[id].clone()));
+                    }
                 }
                 let created = actual["created"].as_object().into_iter().flatten();
                 known.extend(created.map(|(name, id)| (name.clone(), id.clone())));
@@ -155,7 +160,15 @@ fn the_guide_stays_short_and_names_only_what_exists() {
         let words = text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'));
         for word in words.filter(|w| {
             [
-                "get_", "find_", "list_", "analyze_", "prepare_", "apply_", "start_a",
+                "get_",
+                "find_",
+                "list_",
+                "analyze_",
+                "prepare_",
+                "apply_",
+                "start_a",
+                "replace_a",
+                "cancel_",
             ]
             .iter()
             .any(|start| w.starts_with(start))
@@ -199,7 +212,7 @@ fn schemas_are_flat_and_describe_every_field() {
         let meta = serde_json::to_value(&tool.meta).unwrap();
         assert_eq!(
             meta["anthropic/requiresUserInteraction"] == true,
-            name == "apply_destructive_plan"
+            access == Access::Destroy
         );
         let schema = Value::Object(tool.input_schema.as_ref().clone());
         // Darüber entfernt Codex zuerst alle Beschreibungen.
@@ -266,6 +279,17 @@ fn wrong_arguments_and_the_values_of_absent_fields() {
         ("get_wishes", "{}"),
         ("get_results", r#"{"period_id": "current"}"#),
         ("find_students", r#"{"period_id": 1}"#),
+        ("start_allocation", r#"{"period_id": "current"}"#),
+        (
+            "start_allocation",
+            r#"{"base_revision": "x", "period_id": "current", "expected_allocations": 0}"#,
+        ),
+        (
+            "replace_allocation",
+            r#"{"base_revision": "x", "period_id": "previous", "period_name": "x"}"#,
+        ),
+        ("get_job", r#"{"job_id": "x", "wait_seconds": 26}"#),
+        ("get_job", r#"{"job_id": "x", "wait_seconds": -1}"#),
     ] {
         assert_eq!(code(tool, input), "invalid", "{tool} {input}");
     }

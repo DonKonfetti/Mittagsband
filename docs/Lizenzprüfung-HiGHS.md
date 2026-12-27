@@ -6,7 +6,7 @@ Alle drei Programme teilen sich eine Datei mit [Drittanbieter-Hinweisen](../lice
 
 ## Bereitstellung von HiGHS
 
-HiGHS 1.16.1 wird aus dem Quellcode im Crate `highs-sys` gebaut und statisch in CLI und Oberfläche eingebunden ([Issue 11](https://github.com/DonKonfetti/Mittagsband/issues/11)). Mittagsband verteilt den Solver damit selbst. Das ersetzt die Entscheidung vom 07.10.2026, ihn nur herunterzuladen. Ein externes HiGHS lädt und startet Mittagsband nicht mehr. Der MCP-Server kann noch nicht verteilen; in seinem Release-Build unter Linux war am 27.12.2026 kein HiGHS enthalten. Das ändert sich mit Paket M4.
+HiGHS 1.16.1 wird aus dem Quellcode im Crate `highs-sys` gebaut und statisch in CLI, MCP-Server und Oberfläche eingebunden ([Issue 11](https://github.com/DonKonfetti/Mittagsband/issues/11)). Mittagsband verteilt den Solver damit selbst. Das ersetzt die Entscheidung vom 07.10.2026, ihn nur herunterzuladen. Ein externes HiGHS lädt und startet Mittagsband nicht mehr.
 
 ### Enthaltene Bestandteile
 

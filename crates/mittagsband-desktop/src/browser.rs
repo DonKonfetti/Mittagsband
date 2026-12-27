@@ -10,7 +10,13 @@ pub const PROJECT_PAGE: &str = env!("CARGO_PKG_REPOSITORY");
 pub async fn open_project_page<R: tauri::Runtime>(window: &WebviewWindow<R>) -> Result<()> {
     let (sender, mut receiver) = tauri::async_runtime::channel(1);
     window.run_on_main_thread(move || {
-        let _ = sender.try_send(launch());
+        let failed = sender.clone();
+        let launched = launch(move |result| {
+            let _ = sender.try_send(result);
+        });
+        if let Err(error) = launched {
+            let _ = failed.try_send(Err(error));
+        }
     })?;
     let result = receiver.recv().await;
     result.context("Der Fensterthread antwortet nicht.")?
@@ -18,8 +24,9 @@ pub async fn open_project_page<R: tauri::Runtime>(window: &WebviewWindow<R>) -> 
 
 /// Startet gezielt den Browser. Die allgemeinen Aufrufe von GTK und GIO fragen ohne Browser
 /// womöglich die Seite selbst nach ihrem Inhaltstyp und melden unter Wayland trotzdem Erfolg.
+/// Asynchron, damit ein träger D-Bus das Fenster nicht blockiert und sein Fehler ankommt.
 #[cfg(all(unix, not(target_os = "macos")))]
-fn launch() -> Result<()> {
+fn launch(done: impl FnOnce(Result<()>) + 'static) -> Result<()> {
     use gtk::{gdk, gio, prelude::*};
     let browser =
         gio::AppInfo::default_for_uri_scheme("https").context("Kein Browser eingerichtet.")?;
@@ -41,7 +48,12 @@ fn launch() -> Result<()> {
             }
         }
     }
-    browser.launch_uris(&[PROJECT_PAGE], Some(&context))?;
+    browser.launch_uris_async(
+        &[PROJECT_PAGE],
+        Some(&context),
+        gio::Cancellable::NONE,
+        |result| done(result.map_err(Into::into)),
+    );
     Ok(())
 }
 

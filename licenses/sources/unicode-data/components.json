@@ -1,0 +1,24 @@
+[
+  {
+    "directory": "unicode",
+    "name": "Unicode-Daten 16.0.0, 17.0.0 und 18.0.0",
+    "license": "Unicode-3.0",
+    "platforms": "Windows, Linux, macOS",
+    "source": "https://www.unicode.org/Public/",
+    "crates": [
+      "icu_normalizer_data 2.4.0",
+      "icu_properties 2.4.0",
+      "icu_properties_data 2.4.0",
+      "regex-automata 0.4.19",
+      "regex-syntax 0.8.12",
+      "unicode-general-category 1.1.0",
+      "unicode-ident 1.0.27",
+      "unicode-normalization 0.1.26",
+      "unicode-segmentation 1.13.3"
+    ],
+    "files": [
+      "LICENSE-Unicode-3.0.txt",
+      "NOTICE-Unicode-Daten.txt"
+    ]
+  }
+]

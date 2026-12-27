@@ -73,6 +73,20 @@ class RustNoticesTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "NOTICE-SQLite.txt"):
             self.crate(self.package("libsqlite3-sys", "1.0.1"))
 
+    def test_empty_license_is_rejected(self):
+        self.write("demo/LICENSE", " \n")
+        with self.assertRaisesRegex(RuntimeError, "leer"):
+            self.crate(self.package())
+
+    def test_components_are_bound_to_crate_versions(self):
+        self.write("data/tables/LICENSE")
+        self.write("data/components.json", json.dumps([{
+            "directory": "tables", "name": "Tabellen", "license": "MIT", "platforms": "Windows",
+            "source": "https://example.org", "crates": ["demo 1.0.0"], "files": ["LICENSE"]}]))
+        self.assertTrue(notices.component_sections(self.root / "data", ["demo 1.0.0", "other 1.0.0"]))
+        with self.assertRaisesRegex(RuntimeError, "Tabellen neu prüfen.*demo 1.0.0"):
+            notices.component_sections(self.root / "data", ["demo 1.0.1"])
+
     def test_parts_of_highs_that_are_not_built_are_left_out(self):
         self.write("highs-sys/HiGHS/extern/metis/LICENSE")
         for file in notices.REVIEWED_CRATES["highs-sys"]:
@@ -85,10 +99,10 @@ class RustNoticesTest(unittest.TestCase):
         self.write("futures-channel/LICENSE")
         path = "futures-channel/src/mpsc/queue.rs"
         self.write(path, "//! Doku\n/* Copyright Dmitry Vyukov. All rights reserved.\n *\n *    1. Bedingung\n"
-                         " * policies, either expressed or implied.\n */\nfn code() {}\n")
+                         " * by Dmitry Vyukov. And\n * implied, of Dmitry Vyukov.\n */\nfn code() {}\n")
         text = self.crate(self.package("futures-channel"))
         self.assertTrue(text.endswith("--- Vermerk aus src/mpsc/queue.rs ---\nCopyright Dmitry Vyukov. All rights "
-                                      "reserved.\n\n   1. Bedingung\npolicies, either expressed or implied.\n"))
+                                      "reserved.\n\n   1. Bedingung\nby Dmitry Vyukov. And\nimplied, of Dmitry Vyukov.\n"))
         self.write(path, "/* Copyright Dmitry Vyukov. All rights reserved. */\n")
         with self.assertRaisesRegex(RuntimeError, "SOURCE_NOTICES"):
             self.crate(self.package("futures-channel"))

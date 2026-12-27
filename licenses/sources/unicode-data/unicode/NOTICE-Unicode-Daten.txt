@@ -1,0 +1,13 @@
+Tabellen aus Daten der Unicode Character Database:
+
+Unicode 16.0.0: regex-automata 0.4.19, regex-syntax 0.8.12, unicode-general-category 1.1.0
+Unicode 17.0.0: Rust-Standardbibliothek 1.98.0, unicode-segmentation 1.13.3
+Unicode 18.0.0: icu_normalizer_data 2.4.0, icu_properties 2.4.0, icu_properties_data 2.4.0,
+                unicode-ident 1.0.27, unicode-normalization 0.1.26
+
+Vermerke der Originaldateien:
+© 2024 Unicode®, Inc. (16.0.0)
+© 2025 Unicode®, Inc. (17.0.0)
+© 2026 Unicode®, Inc. (18.0.0)
+Unicode and the Unicode Logo are registered trademarks of Unicode, Inc. in the U.S. and other countries.
+For terms of use and license, see https://www.unicode.org/terms_of_use.html

@@ -28,21 +28,21 @@ REVIEWED_CRATES = {
 IGNORED_DIRECTORIES = {"highs-sys": "HiGHS"}
 
 # Foreign code whose notice stands only in a source file: beginning of crate name and version, file,
-# text in the first and in the last line of the notice. Comment signs are removed.
+# text in the first line and at the end of the last line of the notice. Comment signs are removed.
 SOURCE_NOTICES = (
     ("brotli ", "src/enc/entropy_encode.rs", "Google Inc.", "opensource.org/licenses/MIT"),
     ("brotli-decompressor ", "src/context.rs", "Google Inc.", "opensource.org/licenses/MIT"),
-    ("cookie ", "src/secure/macros.rs", "courtesty of `static_assertions`", "Nikolai Vazquez"),
+    ("cookie ", "src/secure/macros.rs", "courtesty of `static_assertions`", "for more."),
     ("dtoa ", "src/diyfp.rs", "The C++ implementation preserved here", "the License."),
-    ("futures-channel ", "src/mpsc/queue.rs", "Dmitry Vyukov. All rights reserved", "policies, either expressed"),
+    ("futures-channel ", "src/mpsc/queue.rs", "Dmitry Vyukov. All rights reserved", "of Dmitry Vyukov."),
     ("glib ", "src/lib.rs", "Based on the stdext crate", "Igor Aleksanov"),
     ("memoffset ", "src/raw_field.rs", "Gilad Naaman, Ralf Jung", "SOFTWARE."),
-    ("muda ", "src/platform_impl/gtk/icon.rs", "The winit contributors", "Tauri Programme"),
+    ("muda ", "src/platform_impl/gtk/icon.rs", "The winit contributors", "The Commons Conservancy"),
     ("schemars 1.", "src/_private/regex_syntax.rs", "Copied from regex_syntax", "DEALINGS IN THE SOFTWARE."),
     ("tao ", "src/keyboard.rs", "The winit contributors", "END OF W3C SHORT NOTICE"),
-    ("tauri ", "src/resources/mod.rs", "the Deno authors", "the Deno authors"),
-    ("tracing-subscriber ", "src/fmt/time/datetime.rs", "musl as a whole", "obstacle to adoption"),
-    ("urlpattern ", "src/lib.rs", "the Deno authors", "the Deno authors"),
+    ("tauri ", "src/resources/mod.rs", "the Deno authors", "MIT license."),
+    ("tracing-subscriber ", "src/fmt/time/datetime.rs", "musl as a whole", "that text has been removed."),
+    ("urlpattern ", "src/lib.rs", "the Deno authors", "MIT license."),
 )
 
 
@@ -82,7 +82,8 @@ def embedded_notices(package, directory):
         path = directory / file
         lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
         start = next((i for i, line in enumerate(lines) if first in line), None)
-        end = next((i for i, line in enumerate(lines) if start is not None and i >= start and last in line), None)
+        end = next((i for i, line in enumerate(lines)
+                    if start is not None and i >= start and line.rstrip(" -*/").endswith(last)), None)
         if end is None:
             raise RuntimeError(f"Vermerk in {name}, {file} nicht gefunden; SOURCE_NOTICES prüfen")
         text = "\n".join(re.sub(r"^\s*(//[/!]?|/\*|\*/?) ?", "", line) for line in lines[start:end + 1])
@@ -103,7 +104,10 @@ def source_notice(package):
 
 
 def license_text(name, path):
-    return f"\n--- {name} ---\n{path.read_text(encoding='utf-8-sig').rstrip()}\n"
+    text = path.read_text(encoding="utf-8-sig").rstrip()
+    if not text:
+        raise RuntimeError(f"Lizenzdatei ist leer: {path}")
+    return f"\n--- {name} ---\n{text}\n"
 
 
 def heading(name, license):
@@ -116,12 +120,20 @@ def std_sections(version, sources):
     if not root.is_dir():
         raise RuntimeError(f"Lizenztexte der Rust-Standardbibliothek {version} fehlen; "
                            f"{root.name} nach dem Muster der bisherigen Version anlegen")
+    return component_sections(root, ())
+
+
+def component_sections(root, crates):
+    """Components described by hand in components.json, for exactly the crate versions named there."""
     components = json.loads((root / "components.json").read_text(encoding="utf-8"))
     listed = {component["directory"] for component in components}
     if listed != {path.name for path in root.iterdir() if path.is_dir()}:
         raise RuntimeError(f"components.json passt nicht zu den Verzeichnissen in {root.name}")
     sections = []
     for component in components:
+        outdated = set(component.get("crates", ())) - set(crates)
+        if outdated:
+            raise RuntimeError(f"{component['name']} neu prüfen, nicht mehr verwendet: {', '.join(sorted(outdated))}")
         paths = sorted((root / component["directory"]).iterdir(), key=lambda path: path.name)
         if not paths or {path.name for path in paths} != set(component["files"]):
             raise RuntimeError(f"Dateien für {component['name']} passen nicht zu components.json")
@@ -175,6 +187,7 @@ def generate():
         if not any(name.startswith(crate) for name in names):
             raise RuntimeError(f"SOURCE_NOTICES nennt „{crate.strip()}“ ({file}), das nicht mehr verwendet wird")
     sections += std_sections(toolchain(ROOT), SOURCES)
+    sections += component_sections(SOURCES / "unicode-data", names)
     for package in packages:
         sections += crate_sections(package, SOURCES)
     return "\n".join(line.rstrip() for line in "".join(sections).splitlines()) + "\n"

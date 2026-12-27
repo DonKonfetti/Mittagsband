@@ -37,12 +37,13 @@ Die Texte liegen unter `licenses/sources/highs-sys-1.16.1/` und stehen in den Dr
 | Rust-Standardbibliothek 1.98.0 | Texte für die Bibliothek selbst und alles, was sie in die Programme bringt, einschließlich `compiler_builtins`, `libm` und LLVM compiler-rt. Die Übersicht `COPYRIGHT-library.html` aus der Toolchain ist lückenhaft und deshalb nicht die Grundlage. Auswahl und Quellen: [SOURCE.txt](../licenses/sources/rust-std-1.98.0/SOURCE.txt) |
 | MPL-2.0-Pakete | Bei jedem steht der Link auf das Quellarchiv genau dieser Version bei crates.io ([MPL 2.0](https://www.mozilla.org/en-US/MPL/2.0/), Abschnitt 3.2). Das Skript erkennt sie an der Lizenzangabe; zurzeit sind es `cssparser`, `cssparser-macros`, `dtoa-short`, `option-ext` und `selectors`. Mittagsband ändert sie nicht. |
 | WebView2-Loader (nur Oberfläche unter Windows) | Er stammt aus dem SDK [1.0.3800.47](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3800.47): Alle Loader-Dateien im Crate `webview2-com-sys` 0.39.1 sind bytegleich mit denen im NuGet-Paket. Dessen `LICENSE.txt` erlaubt die Weitergabe in Binärform, wenn Vermerk, Bedingungen und Haftungsausschluss beiliegen. Sie und `NOTICE.txt` liegen bei; beide sind mit denen von 1.0.4443.33 identisch. |
+| Unicode-Daten | Mehrere Crates enthalten Tabellen aus Unicode 16 bis 18, legen den Vermerk dazu aber nicht oder in älterer Fassung bei. Ein eigener Abschnitt nennt Versionen, Vermerke und die aktuelle [Unicode-Lizenz](https://www.unicode.org/license.txt). |
 | SQLite 3.54.1 | [Gemeinfrei](https://sqlite.org/copyright.html); der Vermerk steht bei `libsqlite3-sys`. |
 | Fremder Code innerhalb von Crates | Das Skript sucht Lizenzdateien auch in Unterordnern. So kamen Texte bei `regex-syntax`, `rfd`, `tracing-core` und `wayland-protocols` hinzu. Für den Code von Google in `brotli-decompressor` liegt die im Crate fehlende MIT-Lizenz bei. Vermerke, die nur in Quelldateien stehen, sind im Skript einzeln benannt (`SOURCE_NOTICES`), etwa der BSD-Code in `futures-channel` und der aus musl in `tracing-subscriber`. Gefunden hat sie eine Textsuche in den eingebundenen Crates; neue Fälle erkennt das Skript nicht selbst. |
 
 ## Statische Visual-C++-Laufzeit
 
-`+crt-static` in [.cargo/config.toml](../.cargo/config.toml) bindet Code von Microsoft in die EXE-Dateien ein. Geprüft sind die Originalbedingungen für Visual Studio 2022, das die Pipeline verwendet.
+Zwei Einstellungen binden Code von Microsoft in die EXE-Dateien ein: `+crt-static` in [.cargo/config.toml](../.cargo/config.toml) bei allen dreien und Tauris Vorgabe `build.windows.staticVCRuntime` bei der Oberfläche. Tauri fordert `libcmt.lib` und `libvcruntime.lib` an, lässt die Universal CRT aber dynamisch. Geprüft sind die Originalbedingungen für Visual Studio 2022, das die Pipeline verwendet.
 
 **Belegt:**
 
@@ -60,7 +61,7 @@ Die Texte liegen unter `licenses/sources/highs-sys-1.16.1/` und stehen in den Dr
 - Mittagsband steht unter MIT und verpflichtet Endnutzer zu nichts. Ob das der Forderung nach schützenden Bedingungen genügt, ist offen. Sie gälte auch für mitgelieferte DLLs.
 - Die Programme baut ein GitHub-Runner mit Visual Studio Enterprise. Ob dessen Lizenz das Recht zur Weitergabe einschließt, ist nicht geprüft.
 
-**Vor dem ersten Windows-Release zu entscheiden:** das verbleibende Risiko annehmen, bei Microsoft nachfragen oder dynamisch linken und die Laufzeit [von Microsoft installieren lassen](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist). Dann gäbe Mittagsband die Laufzeit nicht als Datei weiter; die EXE liefe aber nicht mehr ohne diese Installation, und kleine Startdateien von Microsoft blieben auch dann eingebunden.
+**Vor dem ersten Windows-Release zu entscheiden:** das verbleibende Risiko annehmen, bei Microsoft nachfragen oder dynamisch linken und die Laufzeit [von Microsoft installieren lassen](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist). Dann gäbe Mittagsband die Laufzeit nicht als Datei weiter; dafür sind beide Einstellungen zu ändern. Die EXE liefe aber nicht mehr ohne diese Installation, und kleine Startdateien von Microsoft blieben auch dann eingebunden.
 
 ## Zugang zu den Hinweisen
 

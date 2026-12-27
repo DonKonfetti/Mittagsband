@@ -5,27 +5,44 @@ use tauri::WebviewWindow;
 
 pub const PROJECT_PAGE: &str = env!("CARGO_PKG_REPOSITORY");
 
-/// GTK verlangt den Fensterthread; der asynchrone Aufruf blockiert ihn nicht und kennt auch das
-/// Ergebnis des Desktop-Portals. `gtk::show_uri_on_window` meldet unter Wayland mit Fenster immer
-/// Erfolg, auch ohne Browser.
+/// GTK verlangt den Fensterthread.
 #[cfg(all(unix, not(target_os = "macos")))]
 pub async fn open_project_page<R: tauri::Runtime>(window: &WebviewWindow<R>) -> Result<()> {
-    use gtk::{gdk, gio};
     let (sender, mut receiver) = tauri::async_runtime::channel(1);
     window.run_on_main_thread(move || {
-        // Der Kontext erlaubt dem Browser, sich in den Vordergrund zu holen.
-        let context = gdk::Display::default().and_then(|display| display.app_launch_context());
-        gio::AppInfo::launch_default_for_uri_async(
-            PROJECT_PAGE,
-            context.as_ref(),
-            gio::Cancellable::NONE,
-            move |result| {
-                let _ = sender.try_send(result);
-            },
-        );
+        let _ = sender.try_send(launch());
     })?;
     let result = receiver.recv().await;
-    Ok(result.context("Der Fensterthread antwortet nicht.")??)
+    result.context("Der Fensterthread antwortet nicht.")?
+}
+
+/// Startet gezielt den Browser. Die allgemeinen Aufrufe von GTK und GIO fragen ohne Browser
+/// womöglich die Seite selbst nach ihrem Inhaltstyp und melden unter Wayland trotzdem Erfolg.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn launch() -> Result<()> {
+    use gtk::{gdk, gio, prelude::*};
+    let browser =
+        gio::AppInfo::default_for_uri_scheme("https").context("Kein Browser eingerichtet.")?;
+    // Der Kontext erlaubt dem Browser, sich in den Vordergrund zu holen.
+    let context = gdk::Display::default()
+        .and_then(|display| display.app_launch_context())
+        .context("Kein Bildschirm.")?;
+    // Mit den Bibliotheken aus dem AppImage startet ein Browser des Systems womöglich nicht.
+    if let Some(bundle) = std::env::var_os("APPDIR").filter(|path| !path.is_empty()) {
+        for (name, value) in std::env::vars_os() {
+            let (bundled, own): (Vec<_>, Vec<_>) =
+                std::env::split_paths(&value).partition(|path| path.starts_with(&bundle));
+            if bundled.is_empty() {
+                continue;
+            }
+            match std::env::join_paths(own) {
+                Ok(own) if !own.is_empty() => context.setenv(name, own),
+                _ => context.unsetenv(name),
+            }
+        }
+    }
+    browser.launch_uris(&[PROJECT_PAGE], Some(&context))?;
+    Ok(())
 }
 
 #[cfg(any(windows, target_os = "macos"))]

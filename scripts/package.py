@@ -42,8 +42,9 @@ def common_version(packages):
 
 def linux_version(version):
     """rpm and dpkg sort 1.0.0~rc.1 before 1.0.0; the hyphen separates their release number."""
-    core, _, pre = version.partition("-")
-    return core + ("~" + pre.replace("-", ".") if pre else "")
+    if version.count("-") > 1:
+        raise ValueError(f"{version}: Linux packages allow only one hyphen, before the prerelease")
+    return version.replace("-", "~")
 
 
 def shared_library_dependencies(text):

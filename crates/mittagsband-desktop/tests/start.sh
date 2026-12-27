@@ -6,7 +6,10 @@ program=$1 picture=$2
 here=$(cd "$(dirname "$0")" && pwd)
 data=$(mktemp -d)
 mkdir -p "$(dirname "$picture")"
-"$program" --data-dir "$data/planung" &
+# Ohne --data-dir, damit der übliche Ordner im Benutzerverzeichnis geprüft wird. Der Zugang zum
+# Bildschirm liegt womöglich im echten.
+export XAUTHORITY=${XAUTHORITY:-$HOME/.Xauthority}
+HOME=$data "$program" &
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; rm -rf "$data"' EXIT
 
@@ -34,6 +37,7 @@ done
 # Das Fenster steht vor seinem Inhalt; das Bild zeigt, ob auch dieser geladen ist.
 sleep 5
 kill -0 "$pid" || { echo 'Programm hat sich nach dem Öffnen des Fensters beendet'; exit 1; }
-if [ "$(uname)" = Darwin ]; then screencapture -x "$picture"; else import -window root "$picture"; fi || echo 'Kein Bild möglich'
-[ ! -e "$data/planung" ] || { echo 'Ohne Zustimmung angelegt:'; ls -la "$data/planung"; exit 1; }
+if [ "$(uname)" = Darwin ]; then screencapture -x "$picture"; else import -window root "$picture"; fi
+[ -s "$picture" ] || { echo 'Kein Bild entstanden'; exit 1; }
+[ ! -e "$data/.mittagsband" ] || { echo 'Ohne Zustimmung angelegt:'; ls -la "$data/.mittagsband"; exit 1; }
 echo 'Fenster geöffnet, nichts ohne Zustimmung angelegt'

@@ -14,7 +14,8 @@ class PackageTests(unittest.TestCase):
     def test_prereleases_sort_before_their_release(self):
         self.assertEqual(package.linux_version("1.2.3"), "1.2.3")
         self.assertEqual(package.linux_version("1.2.3-beta.1"), "1.2.3~beta.1")
-        self.assertEqual(package.linux_version("1.2.3-beta-1"), "1.2.3~beta.1")
+        with self.assertRaisesRegex(ValueError, "only one hyphen"):
+            package.linux_version("1.2.3-beta-1")
 
     def test_missing_library_dependencies_are_an_error(self):
         self.assertEqual(package.shared_library_dependencies("x\nshlibs:Depends=libc6 (>= 2.35), b\n"), "libc6 (>= 2.35), b")

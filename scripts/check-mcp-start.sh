@@ -10,7 +10,9 @@ for options in '' "--data-dir $folder/data"; do
   # shellcheck disable=SC2086
   answer=$(echo "$request" | "$1" $options)
   echo "$answer"
-  grep -qF '"serverInfo"' <<< "$answer"
-  grep -qF "\"version\":\"$2\"" <<< "$answer"
+  # Exactly one line, a result for this request. Without Python, which small containers lack.
+  expected='^\{"jsonrpc":"2\.0","id":1,"result":\{.*"serverInfo":\{"name":"mittagsband"[^}]*"version":"'"${2//./\\.}"'"\}.*\}\}$'
+  [[ $answer != *$'\n'* && $answer =~ $expected ]] ||
+    { echo "Not the expected answer of version $2"; exit 1; }
 done
 test ! -e "$folder/data"

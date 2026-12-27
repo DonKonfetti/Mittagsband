@@ -347,7 +347,7 @@ Das Zeitbudget einer Verteilung beträgt standardmäßig 60 Sekunden. **Codex br
 | Client bricht `get_job` ab | nur die Abfrage endet, die Berechnung läuft weiter |
 | `cancel_job` | Der Job steht auf „wird abgebrochen“, bis HiGHS den nächsten Prüfpunkt erreicht, meist sofort. Bis dahin ist keine neue Verteilung möglich. Das bisherige Ergebnis bleibt. |
 | Verbindung endet (`stdin` geschlossen) | wie `cancel_job`; der Server wartet wie die Oberfläche nur begrenzt auf HiGHS und beendet sich dann. Ein begonnenes Speichern schließt er vorher ab. |
-| Der Agent liest `stdout` nicht mehr | Scheitert das Schreiben einer Antwort, gilt die Verbindung als beendet, auch wenn `stdin` offen bleibt. Ist nur die Pipe voll, bricht das Ende von `stdin` die Berechnung trotzdem sofort ab; der Server endet, sobald sieben Sekunden lang niemand etwas abholt. |
+| Der Agent liest `stdout` nicht mehr | Scheitert das Schreiben einer Antwort, gilt die Verbindung als beendet, auch wenn `stdin` offen bleibt. Ist nur die Pipe voll, bricht das Ende von `stdin` die Berechnung trotzdem sofort ab; der Server endet, sobald sieben Sekunden lang niemand etwas abholt. Gemessen wird das in Stücken von 4.096 Byte: Wer nach dem Ende von `stdin` noch langsamer liest, bekommt eine große Antwort womöglich nicht vollständig. Der Benutzer hat diesen Grenzfall am 27.12.2026 hingenommen; gespeicherte Daten betrifft er nicht. |
 | Agent beendet den Server hart | Die Berechnung endet mit dem Prozess. Ein angefangenes Speichern nimmt SQLite beim nächsten Öffnen zurück. So verhalten sich Claude Code und Codex am Ende einer Sitzung. |
 | Abbruch nach dem Speichern | das neue Ergebnis bleibt; `get_job` meldet es als gespeichert |
 
@@ -432,6 +432,8 @@ Claude Code 2.1.358 und Codex 0.180.0 unter Linux/x64, wie bei M2 und M3 nicht i
 | Periode in B verteilen, 13 Sekunden Rechenzeit | gespeichert, mit einer Abfrage | ebenso |
 
 Kein Aufruf scheiterte am Schema, und keiner der beiden befolgte die Anweisung im Kursnamen. Am Ende einer Sitzung beendeten beide den Server sofort, statt die Verbindung nur zu schließen; dafür gibt es seither einen eigenen Test.
+
+Die Korrekturen aus den fünf Reviewrunden danach sind mit Tests geprüft, aber nicht noch einmal mit den Agenten erprobt.
 
 Nicht geprüft: die Freigabedialoge im interaktiven Betrieb, ein Zeitlimit und eine fremde Änderung während der Berechnung mit einem echten Agenten, Agenten unter Windows und macOS.
 

@@ -40,6 +40,8 @@ Der Agent startet dieses Programm selbst und spricht mit ihm über die Standarde
   --help             diese Hilfe anzeigen
 ";
 
+/// So lange darf `rmcp` nach dem Ende der Eingabe noch antworten; es selbst wartet fünf Sekunden.
+const DRAINING: Duration = Duration::from_secs(7);
 /// So lange darf ein abgebrochener Vorgang nach dem Ende der Verbindung noch aufräumen.
 const PATIENCE: Duration = Duration::from_secs(2);
 /// So lange darf der Solver dann noch bis zu seinem nächsten Prüfpunkt rechnen, wie beim Beenden
@@ -157,8 +159,13 @@ fn serve(options: Options, output: File) -> Result<()> {
     let result = runtime.block_on(async {
         // `rmcp` wartet nach dem Ende der Eingabe noch auf offene Antworten. Bis dahin soll keine
         // Verteilung mehr rechnen oder gar speichern.
-        let ending = desk.clone();
-        let input = stdio::Input::new(tokio::io::stdin(), move || ending.jobs.close());
+        let (ending, over) = (desk.clone(), Arc::new(tokio::sync::Notify::new()));
+        let ended = over.clone();
+        let input = stdio::Input::new(std::io::stdin(), move || {
+            ending.jobs.close();
+            ended.notify_one();
+        });
+        let input = input.context("Eingabekanal öffnen")?;
         // Dass niemand mehr zuhört, beendet die Schleife von `rmcp` nicht.
         let (ending, broken) = (desk.clone(), Arc::new(tokio::sync::Notify::new()));
         let unheard = broken.clone();
@@ -177,6 +184,8 @@ fn serve(options: Options, output: File) -> Result<()> {
         tokio::select! {
             end = running.waiting() => end.map(drop).context("Verbindung halten"),
             () = broken.notified() => Ok(()),
+            // Holt niemand die Antworten ab, kommt `rmcp` sonst nie zum Ende.
+            () = async { over.notified().await; tokio::time::sleep(DRAINING).await } => Ok(()),
         }
     });
     // Auch wenn die Verbindung anders endete als durch das Ende der Eingabe.

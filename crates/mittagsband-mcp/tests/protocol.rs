@@ -12,7 +12,7 @@ use std::{
     fs,
     io::{BufRead, BufReader, Write},
     path::Path,
-    process::{Command, Stdio},
+    process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio},
     time::{Duration, Instant},
 };
 
@@ -957,14 +957,11 @@ fn a_running_allocation_ends_with_its_cancellation_or_the_connection() {
     assert_eq!(ends.count(), 4, "{journal}");
 }
 
-/// Der Agent hört nicht mehr zu, lässt stdin aber offen.
-#[test]
-fn a_broken_output_ends_the_allocation_and_the_server() {
-    let (directory, service) = planning(&large());
-    let before = service.snapshot(&Context::background()).unwrap();
+/// Eine Verbindung, deren Kanäle der Test selbst schließt.
+fn start_by_hand(directory: &Path) -> (Child, ChildStdin, BufReader<ChildStdout>) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_mittagsband-mcp"))
         .arg("--data-dir")
-        .arg(directory.path())
+        .arg(directory)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -972,20 +969,43 @@ fn a_broken_output_ends_the_allocation_and_the_server() {
         .unwrap();
     let mut stdin = child.stdin.take().unwrap();
     let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let start = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
+        "protocolVersion": VERSIONS[0], "capabilities": {},
+        "clientInfo": {"name": "test", "version": "1"},
+    }});
+    writeln!(stdin, "{start}").unwrap();
+    stdout.read_line(&mut String::new()).unwrap();
+    let ready = json!({"jsonrpc": "2.0", "method": "notifications/initialized"});
+    writeln!(stdin, "{ready}").unwrap();
+    (child, stdin, stdout)
+}
+
+/// Wartet, bis das Programm von selbst endet; sonst `None`.
+fn exit(child: &mut Child) -> Option<ExitStatus> {
+    let end = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < end {
+        if let Some(status) = child.try_wait().unwrap() {
+            return Some(status);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+    None
+}
+
+/// Der Agent hört nicht mehr zu, lässt stdin aber offen.
+#[test]
+fn a_broken_output_ends_the_allocation_and_the_server() {
+    let (directory, service) = planning(&large());
+    let before = service.snapshot(&Context::background()).unwrap();
+    let (mut child, mut stdin, mut stdout) = start_by_hand(directory.path());
     let mut ask = |message: Value| writeln!(stdin, "{message}").unwrap();
     let mut answer = || {
         let mut line = String::new();
         stdout.read_line(&mut line).unwrap();
         json(&line)
     };
-    ask(
-        json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {
-            "protocolVersion": VERSIONS[0], "capabilities": {},
-            "clientInfo": {"name": "test", "version": "1"},
-        }}),
-    );
-    answer();
-    ask(json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
     let base = mittagsband_core::application::revision(&before).unwrap();
     ask(
         json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
@@ -994,22 +1014,45 @@ fn a_broken_output_ends_the_allocation_and_the_server() {
     assert_ne!(answer()["result"]["isError"], true);
     drop(stdout);
     ask(json!({"jsonrpc": "2.0", "id": 2, "method": "ping"}));
-    let end = Instant::now() + Duration::from_secs(20);
-    let status = loop {
-        let status = child.try_wait().unwrap();
-        if status.is_some() || Instant::now() > end {
-            break status;
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    };
-    if status.is_none() {
-        child.kill().unwrap();
-        child.wait().unwrap();
-    }
+    let status = exit(&mut child);
     assert!(status.is_some_and(|s| s.success()), "{status:?}");
     assert_eq!(service.snapshot(&Context::background()).unwrap(), before);
     assert!(journal(directory.path()).contains("Programm beendet"));
     drop(stdin);
+}
+
+/// Eine volle Pipe und eine ungültige Nachricht halten `rmcp` beim Lesen auf. Das Ende der Eingabe
+/// muss trotzdem ankommen.
+#[test]
+fn unread_answers_do_not_hide_the_end_of_the_connection() {
+    let (directory, service) = planning(&large());
+    let before = service.snapshot(&Context::background()).unwrap();
+    let (mut child, mut stdin, mut stdout) = start_by_hand(directory.path());
+    let base = mittagsband_core::application::revision(&before).unwrap();
+    let order = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+        "name": "start_allocation", "arguments": {"base_revision": base, "period_id": "p"}}});
+    writeln!(stdin, "{order}").unwrap();
+    let mut line = String::new();
+    stdout.read_line(&mut line).unwrap();
+    assert_ne!(json(&line)["result"]["isError"], true);
+    for id in 2..=60 {
+        let request = json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": {"name": "get_guide", "arguments": {"topic": "results"}}});
+        writeln!(stdin, "{request}").unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    writeln!(
+        stdin,
+        "{}",
+        json!({"jsonrpc": "2.0", "id": 99, "method": 5})
+    )
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    drop(stdin);
+    let status = exit(&mut child);
+    drop(stdout);
+    assert!(status.is_some_and(|s| s.success()), "{status:?}");
+    assert_eq!(service.snapshot(&Context::background()).unwrap(), before);
 }
 
 /// Namen, Gruppen, Merkmale und Eingaben erscheinen nur in Antworten, die danach fragen.

@@ -2,42 +2,66 @@
 //! Fehlerpfaden trotzdem dorthin; eine fremde Zeile könnte den Agenten die Verbindung kosten.
 use std::{
     fs::File,
-    io::{self, Write},
+    io::{self, Read, Write},
     pin::Pin,
     task::{Context, Poll},
 };
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::{
+    io::{AsyncRead, AsyncWrite, ReadBuf},
+    sync::mpsc::{self, UnboundedReceiver},
+};
 
-/// Eingabe, die ihr Ende sofort meldet.
-pub struct Input<R, F> {
-    inner: R,
-    ended: Option<F>,
+/// Eingabe, die ein eigener Thread vorausliest. So kommt ihr Ende auch an, wenn `rmcp` gerade
+/// nicht liest, weil es auf eine Antwort wartet, die niemand abholt.
+pub struct Input {
+    chunks: UnboundedReceiver<Vec<u8>>,
+    /// Noch nicht weitergegeben.
+    rest: Vec<u8>,
 }
 
-impl<R, F: FnOnce()> Input<R, F> {
-    pub fn new(inner: R, ended: F) -> Self {
-        let ended = Some(ended);
-        Self { inner, ended }
+impl Input {
+    pub fn new(
+        mut source: impl Read + Send + 'static,
+        ended: impl FnOnce() + Send + 'static,
+    ) -> io::Result<Self> {
+        let (sender, chunks) = mpsc::unbounded_channel();
+        let read = move || {
+            let mut buffer = [0; 8192];
+            loop {
+                match source.read(&mut buffer) {
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                    Ok(0) | Err(_) => break,
+                    // Fehlt der Empfänger, endet das Programm schon.
+                    Ok(length) => drop(sender.send(buffer[..length].to_vec())),
+                }
+            }
+            ended();
+        };
+        std::thread::Builder::new()
+            .name("eingabe".into())
+            .spawn(read)?;
+        let rest = vec![];
+        Ok(Self { chunks, rest })
     }
 }
 
-impl<R: AsyncRead + Unpin, F: FnOnce() + Unpin> AsyncRead for Input<R, F> {
+impl AsyncRead for Input {
     fn poll_read(
         mut self: Pin<&mut Self>,
         context: &mut Context<'_>,
         buffer: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        let before = buffer.remaining();
-        let result = Pin::new(&mut self.inner).poll_read(context, buffer);
-        let ended = match &result {
-            Poll::Pending => false,
-            Poll::Ready(Ok(())) => before > 0 && buffer.remaining() == before,
-            Poll::Ready(Err(_)) => true,
-        };
-        if ended && let Some(ended) = self.ended.take() {
-            ended();
+        if self.rest.is_empty() {
+            match self.chunks.poll_recv(context) {
+                Poll::Ready(Some(chunk)) => self.rest = chunk,
+                Poll::Ready(None) => return Poll::Ready(Ok(())),
+                Poll::Pending => return Poll::Pending,
+            }
         }
-        result
+        let length = self.rest.len().min(buffer.remaining());
+        buffer.put_slice(&self.rest[..length]);
+        self.rest.drain(..length);
+        Poll::Ready(Ok(()))
     }
 }
 

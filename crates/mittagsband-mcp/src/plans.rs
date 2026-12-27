@@ -148,14 +148,23 @@ impl Plans {
         result
     }
 
-    /// Nur ein Vorgang schreibt; weitere warten.
+    /// Nur ein Vorgang schreibt; weitere warten, bis sie abgebrochen werden.
     pub fn write(&self, ctx: &Context) -> Result<MutexGuard<'_, ()>> {
-        let writing = lock(&self.writing);
-        if self.closed.load(Ordering::Relaxed) {
-            return Err(Cancelled.into());
+        loop {
+            let writing = match self.writing.try_lock() {
+                Ok(writing) => Some(writing),
+                Err(TryLockError::Poisoned(writing)) => Some(writing.into_inner()),
+                Err(TryLockError::WouldBlock) => None,
+            };
+            if self.closed.load(Ordering::Relaxed) {
+                return Err(Cancelled.into());
+            }
+            ctx.check()?;
+            if let Some(writing) = writing {
+                return Ok(writing);
+            }
+            std::thread::sleep(Duration::from_millis(5));
         }
-        ctx.check()?;
-        Ok(writing)
     }
 
     /// Lässt vor dem Programmende ein begonnenes Speichern zu Ende gehen, aber kein neues beginnen.

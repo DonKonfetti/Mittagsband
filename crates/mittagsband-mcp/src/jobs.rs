@@ -67,7 +67,7 @@ enum Outcome {
     Saved(SavedAllocation),
     Canceled,
     Failed(Error),
-    /// Jede weitere Abfrage versucht, den Ausgang festzustellen.
+    /// Jede weitere Abfrage versucht, den Ausgang festzustellen, solange das Ergebnis noch da ist.
     Unclear(Option<Box<CalculatedAllocation>>, Error),
 }
 
@@ -144,8 +144,7 @@ impl Jobs {
         if let Some(job) = &known {
             job.settle(service);
             let view = job.view();
-            let saved = view.result.as_ref().and_then(|r| r.revision.as_ref());
-            if saved == Some(&order.base_revision) {
+            if view.result.as_ref().is_some_and(|r| r.unchanged) {
                 return Ok(view);
             }
         }
@@ -162,6 +161,7 @@ impl Jobs {
             }
             prepared => prepared?,
         };
+        self.settle_all(service);
         // Nach einem Abbruch dieses Aufrufs wüsste niemand von dem Auftrag.
         ctx.check()?;
         let job = Arc::new(Job {
@@ -241,6 +241,19 @@ impl Jobs {
     fn latest(&self, wanted: impl Fn(&Job) -> bool) -> Option<Arc<Job>> {
         let state = lock(&self.state);
         state.jobs.iter().rev().find(|job| wanted(job)).cloned()
+    }
+
+    /// Danach kann ein neuer Auftrag dasselbe Ergebnis speichern; es zählt nie für einen früheren.
+    fn settle_all(&self, service: &Service) {
+        let jobs: Vec<_> = lock(&self.state).jobs.iter().cloned().collect();
+        for job in jobs {
+            job.settle(service);
+            if let Some(Outcome::Unclear(calculated, _)) =
+                lock(&job.end).as_mut().map(|end| &mut end.outcome)
+            {
+                *calculated = None;
+            }
+        }
     }
 
     fn find(&self, id: &str) -> Result<Arc<Job>> {
@@ -330,7 +343,10 @@ impl Job {
         // Ohne die Sperre: Das Lesen kann dauern.
         let result = service.settle_allocation(&calculated, error.into());
         let outcome = self.outcome(result, Some(*calculated));
-        if let Some(end) = lock(&self.end).as_mut() {
+        // Inzwischen kann ein neuer Auftrag begonnen haben; dann gilt, was vorher feststand.
+        if let Some(end) = lock(&self.end).as_mut()
+            && matches!(end.outcome, Outcome::Unclear(Some(_), _))
+        {
             end.outcome = outcome;
         }
     }

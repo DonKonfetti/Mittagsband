@@ -358,9 +358,9 @@ Was wann gilt, prüft je ein Test in `src/jobs_tests.rs`:
 | `cancel_job` oder Verbindungsende | abgebrochen, nichts gespeichert | ganz alt oder ganz neu, und so gemeldet | gespeichert |
 | Zeitlimit | beste gefundene Verteilung wird gespeichert; gibt es keine, `time_limit` | wird fertig gespeichert | gespeichert |
 | Änderung durch ein anderes Programm | verworfen, `conflict` | verworfen, `conflict` | gespeichert, womöglich veraltet |
-| Fehler oder Absturz in Rust | fehlgeschlagen, nichts gespeichert | Ausgang am gespeicherten Stand festgestellt, sonst `unclear` | gespeichert |
+| Fehler oder Absturz in Rust | fehlgeschlagen, nichts gespeichert | nichts gespeichert; scheitert erst der `COMMIT`, entscheidet der gespeicherte Stand | gespeichert |
 
-Über den Ausgang entscheidet immer der gespeicherte Stand, nicht der Schritt, der einen Fehler meldete. Gleicht das neue Ergebnis dem ersetzten, hat sich nichts geändert; dann zählt, ob das Speichern gelang. Die Sicherung vor dem Ersetzen entsteht beim Start; so steht ihr Pfad schon in der ersten Antwort, und ohne sie beginnt keine Berechnung. Aufträge liegen im Speicher, die letzten 20; höchstens einer läuft. Derselbe Start noch einmal liefert den laufenden oder schon gespeicherten Auftrag. Nach dem Ende der Verbindung wartet der Server bis zu zehn Sekunden auf ein begonnenes Speichern und danach bis zu drei auf HiGHS.
+Scheitert das Speichern vor seinem letzten Schritt, dem `COMMIT`, ist sicher nichts gespeichert. Nur wenn der `COMMIT` selbst scheitert, entscheidet der gespeicherte Stand; lässt sich der nicht lesen oder nicht eindeutig zuordnen, heißt der Ausgang `unclear`. Ein solcher Auftrag wird geklärt, bevor der nächste beginnt. Die Sicherung vor dem Ersetzen entsteht beim Start; so steht ihr Pfad schon in der ersten Antwort, und ohne sie beginnt keine Berechnung. Aufträge liegen im Speicher, die letzten 20; höchstens einer läuft. Derselbe Start noch einmal liefert den laufenden oder schon gespeicherten Auftrag. Nach dem Ende der Verbindung wartet der Server bis zu zehn Sekunden auf ein begonnenes Speichern und danach bis zu drei auf HiGHS.
 
 ### Geprüft am 23.12.2026
 

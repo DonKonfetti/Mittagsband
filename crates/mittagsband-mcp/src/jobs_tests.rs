@@ -459,6 +459,11 @@ fn an_unchanged_result_is_reported_as_it_ended_and_not_calculated_twice() {
     let view = f.end(&job.job_id);
     assert_eq!(view.status, Status::Saved);
     assert_eq!(f.stored(), before);
+    // Auch wenn sich der neue Stand nach dem Speichern nicht lesen ließ.
+    let known = f.jobs.find(&job.job_id).unwrap();
+    if let Some(Outcome::Saved(saved)) = lock(&known.end).as_mut().map(|end| &mut end.outcome) {
+        saved.revision = None;
+    }
     let again = f.begin(order.clone()).unwrap();
     assert_eq!((again.job_id, again.backup), (job.job_id, job.backup));
 
@@ -479,6 +484,52 @@ fn an_unchanged_result_is_reported_as_it_ended_and_not_calculated_twice() {
     drop(other);
     assert_eq!(view.status, Status::Canceled);
     assert_eq!(f.stored(), before);
+}
+
+/// Ein späterer Auftrag kann dasselbe Ergebnis speichern. Dem früheren gehört es nicht.
+#[test]
+fn an_unclear_outcome_is_settled_before_the_next_job() {
+    let f = Fixture::new(Gate::default());
+    f.finish_solving();
+    let order = f.order(60);
+    let prepared = f.service.prepare_allocation(&ctx(), &order).unwrap();
+    let calculated = (f.service).calculate_allocation(&ctx(), &prepared, &*f.gate);
+    let job = Arc::new(Job {
+        id: "job_x".into(),
+        order,
+        period: prepared.period().clone(),
+        seconds: 60,
+        backup: None,
+        later_results: vec![],
+        started: Instant::now(),
+        ctx: ctx(),
+        end: Mutex::default(),
+        ended: Condvar::new(),
+    });
+    drop(prepared);
+    lock(&f.jobs.state).jobs.push_back(job.clone());
+    let unclear = Error::new("unclear", "unklar");
+    job.finish(Err(unclear.into()), Some(calculated.unwrap()));
+    let next = f.begin(f.order(61)).unwrap().job_id;
+    assert_eq!(f.end(&next).status, Status::Saved);
+    let view = f.look("job_x", 0);
+    assert_eq!(view.status, Status::Failed);
+    assert_eq!(view.error.unwrap().code, "not_saved");
+}
+
+#[test]
+fn a_cancellation_does_not_wait_for_another_save() {
+    let f = Fixture::new(Gate::default());
+    let id = f.solving();
+    let export = f.plans.write(&ctx()).unwrap();
+    f.finish_solving();
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(f.look(&id, 0).status, Status::Running);
+    f.jobs.cancel(&id).unwrap();
+    let view = f.end(&id);
+    assert_eq!(view.status, Status::Canceled);
+    f.consistent(&view);
+    drop(export);
 }
 
 #[test]

@@ -19,7 +19,9 @@ Auswahl
   Assemblerdateien aus compiler-rt.
 - Nicht aufgeführt, weil nicht Teil der fertigen Programme: test und getopts (Testprogramme),
   proc_macro und rustc-literal-escaper (Makros beim Bauen), profiler_builtins (nur mit
-  Profilmessung), Sanitizer. libunwind liegt keinem der drei Pakete bei.
+  Profilmessung), Sanitizer.
+- libunwind-*.rlib ist Rusts eigenes Crate unwind und gehört zur Standardbibliothek. Die native
+  Bibliothek libunwind von LLVM ist in keinem der drei Pakete enthalten.
 - Die mitgelieferte Übersicht share/doc/rust/COPYRIGHT-library.html reicht nicht: In Rust 1.98.0
   fehlen ihr addr2line, adler2, miniz_oxide, object, compiler_builtins, libm und compiler-rt, und
   sie nennt memchr 2.8.0 statt 2.7.6.

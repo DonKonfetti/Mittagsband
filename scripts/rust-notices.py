@@ -131,9 +131,11 @@ def component_sections(root, crates):
         raise RuntimeError(f"components.json passt nicht zu den Verzeichnissen in {root.name}")
     sections = []
     for component in components:
-        outdated = set(component.get("crates", ())) - set(crates)
-        if outdated:
-            raise RuntimeError(f"{component['name']} neu prüfen, nicht mehr verwendet: {', '.join(sorted(outdated))}")
+        reviewed = set(component.get("crates", ()))
+        names = {crate.split()[0] for crate in reviewed}
+        changed = reviewed ^ {crate for crate in crates if crate.split()[0] in names}
+        if changed:
+            raise RuntimeError(f"{component['name']} neu prüfen, Versionen geändert: {', '.join(sorted(changed))}")
         paths = sorted((root / component["directory"]).iterdir(), key=lambda path: path.name)
         if not paths or {path.name for path in paths} != set(component["files"]):
             raise RuntimeError(f"Dateien für {component['name']} passen nicht zu components.json")

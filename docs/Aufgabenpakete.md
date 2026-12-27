@@ -23,7 +23,7 @@ Entscheidung vom 23.12.2026: Es gibt noch keine Benutzer und keine alten Dateien
 
 - [ ] **T4 – Datensicherung, manuelle Abnahme** (erst nach M1 der MCP-Anbindung, weil M1 den Code der Oberfläche ändert)**:** Screenreader, echte Dateidialoge und Bedienung unter Windows und macOS, dort auch „Beenden“ während einer Sicherung. Die letzten Korrekturen an der Sicherung hat niemand unabhängig geprüft.
 - [ ] **T2 – Schuljahresplanung:** Test durch den Benutzer (Schuljahre, Perioden, Übernahme, Löschen).
-- [ ] **T5 – Weitergabe der Programme** ([Issue 20](https://github.com/DonKonfetti/Mittagsband/issues/20))**:** CLI, MCP-Server und Oberfläche als ein Paket je System bei Releases anbieten, ohne AppImage. Bis dahin lädt die Pipeline keines der Programme hoch.
+- [ ] **T5 – Weitergabe der Programme** ([Issue 20](https://github.com/DonKonfetti/Mittagsband/issues/20))**:** CLI, MCP-Server und Oberfläche bei Releases gemeinsam in einem Paket anbieten: `.rpm` und `.deb` für Linux/x64, `.zip` für Windows/x64, `.zip` mit `Mittagsband.app` für macOS/ARM64. Ein AppImage gibt es nicht, damit WebKitGTK nicht mitverteilt wird. Bis dahin lädt die Pipeline keines der Programme hoch.
   - Erledigt: Lizenzhinweise für Rust-Standardbibliothek, MPL-Quellen, WebView2-Loader, `highs-sys` und SQLite; Bedingungen der statischen Visual-C++-Laufzeit geprüft. Ergebnis und Belege: [Lizenzprüfung](Lizenzprüfung-HiGHS.md).
   - Vor dem ersten Windows-Release zu entscheiden: [statische Visual-C++-Laufzeit](Lizenzprüfung-HiGHS.md#statische-visual-c-laufzeit). Microsofts Liste nennt einen Teil der eingebundenen Bibliotheken nicht.
   - Offen: Pakete bauen und Hinweise beilegen, Pakete testen, Release-Workflow, Anleitung.

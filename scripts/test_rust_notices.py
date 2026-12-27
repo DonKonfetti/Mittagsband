@@ -84,8 +84,10 @@ class RustNoticesTest(unittest.TestCase):
             "directory": "tables", "name": "Tabellen", "license": "MIT", "platforms": "Windows",
             "source": "https://example.org", "crates": ["demo 1.0.0"], "files": ["LICENSE"]}]))
         self.assertTrue(notices.component_sections(self.root / "data", ["demo 1.0.0", "other 1.0.0"]))
-        with self.assertRaisesRegex(RuntimeError, "Tabellen neu prüfen.*demo 1.0.0"):
-            notices.component_sections(self.root / "data", ["demo 1.0.1"])
+        for crates, changed in ((["demo 1.0.1"], "demo 1.0.0, demo 1.0.1"), ([], "demo 1.0.0"),
+                                (["demo 1.0.0", "demo 1.0.1"], "demo 1.0.1")):
+            with self.assertRaisesRegex(RuntimeError, f"Tabellen neu prüfen.*: {changed}$"):
+                notices.component_sections(self.root / "data", crates)
 
     def test_parts_of_highs_that_are_not_built_are_left_out(self):
         self.write("highs-sys/HiGHS/extern/metis/LICENSE")

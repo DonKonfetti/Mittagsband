@@ -5,5 +5,5 @@ Einige Crates enthalten Tabellen aus Unicode-Daten, legen den Vermerk dazu aber 
 LICENSE-Unicode-3.0.txt: https://www.unicode.org/license.txt, abgerufen am 27.12.2026.
 Vermerke: Kopf von https://www.unicode.org/Public/<Version>/ucd/DerivedNormalizationProps.txt.
 
-Ändert sich die Version eines Crates in components.json, bricht scripts/rust-notices.py ab. Dann die
+Ändert sich die Version eines Crates in components.json oder kommt eine weitere hinzu, bricht scripts/rust-notices.py ab. Dann die
 Unicode-Version neu nachsehen und beide Dateien anpassen.

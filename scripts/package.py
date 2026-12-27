@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Build the programs and pack them with their license notices into dist/, one package per system."""
 import argparse
+from collections import Counter
 import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -54,6 +56,14 @@ def shared_library_dependencies(text):
     raise ValueError("dpkg-shlibdeps found no dependencies")
 
 
+def linked_objects(text):
+    """Static libraries in a linker map and how many of their objects the program contains."""
+    objects = set(re.findall(r"\s([^\s:]+):([^\s:]+\.obj)\s*$", text, re.MULTILINE | re.IGNORECASE))
+    if not objects:
+        raise ValueError("the linker map names no libraries")
+    return sorted(Counter(library for library, _ in objects).items())
+
+
 def build(target, work):
     environment = dict(os.environ)
     if sys.platform == "darwin":
@@ -64,14 +74,18 @@ def build(target, work):
     for crate, name in PROGRAMS.items():
         command = ["cargo", "build", "--release", "--locked", "-p", crate]
         if sys.platform == "win32":
-            # The map lists what the linker takes from Microsoft's static libraries.
+            # Record what the license review needs: VERBOSE names the versions of SDK and compiler,
+            # the map lists what the linker takes from Microsoft's static libraries.
             maps = work / "maps"
             maps.mkdir(exist_ok=True)
             command[1] = "rustc"
             command += ["--bin", name, "--", "-C", f"link-arg=/MAP:{maps / name}.map",
                         "-C", "link-arg=/VERBOSE:LIB", "-W", "linker-messages"]
-            name += ".exe"
         run(*command, cwd=ROOT, env=environment)
+        if sys.platform == "win32":
+            found = linked_objects((maps / f"{name}.map").read_text(encoding="utf-8", errors="replace"))
+            print(f"{name}: linked objects:", *(f"{library}={count}" for library, count in found))
+            name += ".exe"
         programs.append(target / "release" / name)
     return programs
 

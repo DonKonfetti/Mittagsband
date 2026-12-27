@@ -22,6 +22,15 @@ class PackageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             package.shared_library_dependencies("")
 
+    def test_linker_map_names_objects_of_static_libraries_once(self):
+        text = (" 0001:00000000  a  0000000140001000 f  libcmt:chkstk.obj\r\n"
+                " 0001:00000010  b  0000000140001010 f  libcmt:chkstk.obj\r\n"
+                " 0001:00000020  c  0000000140001020 f i libucrt:strlen.obj\r\n"
+                " 0001:00000030  d  0000000140001030 f  main.o\r\n")
+        self.assertEqual(package.linked_objects(text), [("libcmt", 1), ("libucrt", 1)])
+        with self.assertRaises(ValueError):
+            package.linked_objects("")
+
 
 if __name__ == "__main__":
     unittest.main()

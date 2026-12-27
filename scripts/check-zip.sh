@@ -5,7 +5,13 @@ set -euo pipefail
 package=$1 folder=$2
 root=$(cd "$(dirname "$0")/.." && pwd)
 [ ! -e "$folder" ] || { echo "$folder already exists"; exit 1; }
-unzip -q "$package" -d "$folder"
+if [ "${OS:-}" = Windows_NT ]; then
+  # Git Bash has no unzip.
+  PACKAGE=$(cygpath -w "$package") FOLDER=$(cygpath -w "$folder") powershell -NoProfile -Command \
+    '$ErrorActionPreference = "Stop"; Expand-Archive -LiteralPath $env:PACKAGE -DestinationPath $env:FOLDER'
+else
+  unzip -q "$package" -d "$folder"
+fi
 name=$(basename "$package" .zip)
 version=${name#Mittagsband-} version=${version%-*-*}
 top=$folder/$name
@@ -29,7 +35,7 @@ $app/MacOS/mittagsband
 $app/MacOS/mittagsband-desktop
 $app/MacOS/mittagsband-mcp
 $app/Resources/LICENSE
-$app/Resources/icon.icns
+$app/Resources/Mittagsband.icns
 $app/Resources/rust-THIRD_PARTY_NOTICES.txt
 $app/_CodeSignature/CodeResources
 rust-THIRD_PARTY_NOTICES.txt"

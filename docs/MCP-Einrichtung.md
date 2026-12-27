@@ -44,7 +44,7 @@ mittagsband mcp uninstall --client claude-code
 
 Mittagsband ändert die Einstellungen des KI-Programms nicht selbst, sondern ruft dessen eigenes Programm auf (`claude` oder `codex`). Findet es das nicht, zeigt es den fertigen Eintrag und die Datei, in die er gehört.
 
-Wird ein vorhandener Eintrag ersetzt, können dort gespeicherte Freigaben und Zeitlimits entfallen. Scheitert das Ersetzen in Claude Code, stellt Mittagsband den alten Eintrag wieder her. Das geht nicht, wenn Sie Mittagsband aus einer laufenden Sitzung von Claude Code heraus aufrufen; dann nennt die Meldung den Verlust.
+Wird ein vorhandener Eintrag ersetzt, können dort gespeicherte Freigaben und Zeitlimits entfallen. Scheitert das Ersetzen in Claude Code, versucht Mittagsband, den alten Eintrag wiederherzustellen, und meldet, ob das gelang. Aus einer laufenden Sitzung von Claude Code heraus geht es nicht.
 
 ## Claude Desktop
 

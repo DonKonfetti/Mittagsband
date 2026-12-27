@@ -382,10 +382,11 @@ impl App {
     /// Sicherung darf länger dauern, etwa auf einem langsamen USB-Stick, und ein KI-Agent bekommt
     /// 30 Sekunden, um seinen bisherigen Eintrag wiederherzustellen.
     pub fn shut_down(&self) {
-        self.cancel();
         let wait = |seconds, busy: &dyn Fn() -> bool| {
             let end = Instant::now() + Duration::from_secs(seconds);
             while busy() && Instant::now() < end {
+                // Immer wieder: Der Vorgang hat sich vielleicht gerade erst angemeldet.
+                self.cancel();
                 std::thread::sleep(Duration::from_millis(20));
             }
         };

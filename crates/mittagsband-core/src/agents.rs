@@ -257,7 +257,7 @@ impl Setup {
     ) -> Result<Plan> {
         let (before, source) = self.state(ctx, client)?;
         if let State::Failed { message } = &before {
-            return Err(agent_failed(client, message).into());
+            return Err(Error::new("agent_failed", message).into());
         }
         let mut plan = Plan {
             client,
@@ -1001,7 +1001,10 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let setup = setup(root.path());
         let late = root.path().join("spaet");
-        let text = format!("(/bin/sleep 1; echo x > '{}') &\nwait", late.display());
+        let text = format!(
+            "(/bin/sleep 1; echo x > {}) &\nwait",
+            quote(late.to_str().unwrap())
+        );
         script(&setup, "codex", &text);
         let started = std::time::Instant::now();
         let ctx = Context::background().with_timeout(Duration::from_millis(200));
@@ -1019,7 +1022,8 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let setup = setup(root.path());
         std::fs::write(&setup.server, "").unwrap();
-        let (file, adding) = (setup.claude.display(), root.path().join("laeuft"));
+        let adding = root.path().join("laeuft");
+        let [file, mark] = [&setup.claude, &adding].map(|path| quote(path.to_str().unwrap()));
         let wrap = |server: &str| format!(r#"{{"mcpServers":{{"mittagsband":{server}}}}}"#);
         let old = r#"{"args":[],"command":"/alt","env":{"A":"b"}}"#;
         let other = wrap(r#"{"args":[],"command":"/alt"}"#);
@@ -1031,13 +1035,12 @@ mod tests {
             ),
         ] {
             let restored = if restore.starts_with('$') {
-                format!(r#"echo "{{\"mcpServers\":{{\"mittagsband\":{restore}}}}}" > '{file}'"#)
+                format!(r#"echo "{{\"mcpServers\":{{\"mittagsband\":{restore}}}}}" > {file}"#)
             } else {
-                format!("echo '{other}' > '{file}'; exit 1")
+                format!("echo '{other}' > {file}; exit 1")
             };
             let text = format!(
-                "case $2 in\nremove) /bin/rm '{file}';;\nadd) echo > '{}'; exec /bin/sleep 60;;\nadd-json) {restored};;\nesac",
-                adding.display()
+                "case $2 in\nremove) /bin/rm {file};;\nadd) echo > {mark}; exec /bin/sleep 60;;\nadd-json) {restored};;\nesac"
             );
             script(&setup, "claude", &text);
             std::fs::write(&setup.claude, wrap(old)).unwrap();
@@ -1046,7 +1049,8 @@ mod tests {
             let plan = plan.unwrap();
             let error = std::thread::scope(|scope| {
                 scope.spawn(|| {
-                    while !adding.exists() {
+                    let started = std::time::Instant::now();
+                    while !adding.exists() && started.elapsed() < Duration::from_secs(20) {
                         std::thread::sleep(Duration::from_millis(5));
                     }
                     ctx.cancel();
@@ -1054,6 +1058,7 @@ mod tests {
                 setup.apply(&ctx, &plan).unwrap_err()
             });
             assert!(error.to_string().contains(message), "{error:#}");
+            assert!(adding.exists());
             std::fs::remove_file(&adding).unwrap();
         }
     }
@@ -1067,7 +1072,10 @@ mod tests {
         std::fs::write(&setup.server, "").unwrap();
         let calls = root.path().join("aufrufe");
         let codex = r#"{"transport":{"command":"/alt"}}"#;
-        let log = format!("[ $2 = get ] || echo $2 >> '{}'", calls.display());
+        let log = format!(
+            "[ $2 = get ] || echo $2 >> {}",
+            quote(calls.to_str().unwrap())
+        );
         script(&setup, "codex", &format!("{log}\necho '{codex}'"));
         script(&setup, "claude", &log);
         let ctx = Context::background();

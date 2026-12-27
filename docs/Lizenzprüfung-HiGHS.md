@@ -22,7 +22,7 @@ Geprüft sind der Quellcode und der Build unter Linux; HiPO, zlib und das Komman
 
 Die Texte liegen unter `licenses/sources/highs-sys-1.16.1/` und stehen in den Drittanbieter-Hinweisen. AMD, METIS, RCM, QDLDL und OpenBLAS gehören zu HiPO und werden nicht gebaut; zstr braucht zlib, CLI11 das Kommandozeilenprogramm.
 
-**`highs-sys`:** Das Crate nennt „MIT OR Apache-2.0“ nur in `Cargo.toml`; eine Lizenzdatei und einen Copyright-Vermerk gibt es weder dort noch im [Projekt](https://github.com/rust-or/highs-sys). MIT verlangt, „the above copyright notice“ beizulegen, und den gibt es nicht. [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) verlangt in Abschnitt 4 für ein fertiges Programm den Lizenztext und eine vorhandene `NOTICE`-Datei; die fehlt hier. Der beigelegte Text erfüllt diese Pflichten, soweit erkennbar. Es bleibt ein Rest: Die Lizenz ist nur durch die Metadaten belegt.
+**`highs-sys`:** Das Crate nennt „MIT OR Apache-2.0“ nur in `Cargo.toml`; eine Lizenzdatei und einen Copyright-Vermerk gibt es weder dort noch im [Projekt](https://github.com/rust-or/highs-sys). MIT verlangt, „the above copyright notice“ beizulegen, und den gibt es nicht. [Apache 2.0](https://www.apache.org/licenses/LICENSE-2.0) verlangt in Abschnitt 4 für ein fertiges Programm den Lizenztext und eine vorhandene `NOTICE`-Datei; die fehlt hier. Der beigelegte Text erfüllt diese Pflichten, soweit erkennbar. Es bleibt ein Rest: Die Lizenz ist nur durch die Metadaten belegt. Eine Nachfrage beim Projekt stellt Mittagsband nicht (Entscheidung vom 27.12.2026).
 
 ### Laufzeitbibliotheken
 
@@ -61,7 +61,7 @@ Zwei Einstellungen binden Code von Microsoft in die EXE-Dateien ein: `+crt-stati
 - Mittagsband steht unter MIT und verpflichtet Endnutzer zu nichts. Ob das der Forderung nach schützenden Bedingungen genügt, ist offen. Sie gälte auch für mitgelieferte DLLs.
 - Die Programme baut ein GitHub-Runner mit Visual Studio Enterprise. Ob dessen Lizenz das Recht zur Weitergabe einschließt, ist nicht geprüft.
 
-**Vor dem ersten Windows-Release zu entscheiden:** das verbleibende Risiko annehmen, bei Microsoft nachfragen oder dynamisch linken und die Laufzeit [von Microsoft installieren lassen](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist). Dann gäbe Mittagsband die Laufzeit nicht als Datei weiter; dafür sind beide Einstellungen zu ändern. Die EXE liefe aber nicht mehr ohne diese Installation, und kleine Startdateien von Microsoft blieben auch dann eingebunden.
+**Entscheidung vom 27.12.2026:** Die Laufzeit bleibt statisch gelinkt; das Projekt nimmt das verbleibende Risiko an. Die Punkte unter „Nicht belegt“ sind damit nicht geklärt. Nicht gewählt sind eine Nachfrage bei Microsoft und dynamisches Linken mit einer [von Microsoft installierten Laufzeit](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist): Die EXE liefe dann nicht mehr ohne diese Installation, und kleine Startdateien von Microsoft blieben auch dann eingebunden.
 
 ## Zugang zu den Hinweisen
 
@@ -69,6 +69,5 @@ Die CLI zeigt sie mit `licenses`, die Oberfläche unter „Lizenzhinweise“. **
 
 ## Offen
 
-- Entscheidung zur [statischen Visual-C++-Laufzeit](#statische-visual-c-laufzeit), vorher SDK-Version und gelinkte Bibliotheken der Windows-Programme festhalten.
-- `highs-sys`: Bestätigung der Lizenz durch das Projekt; eine Nachfrage ist nicht gestellt.
+- [Statische Visual-C++-Laufzeit](#statische-visual-c-laufzeit): beim Bauen der Pakete SDK-Version und gelinkte Bibliotheken der Windows-Programme festhalten.
 - Die Datei mit den Hinweisen und die MIT-Lizenz von Mittagsband jedem Paket beilegen, siehe Paket [T5](Aufgabenpakete.md#desktop-oberfläche). Bis dahin lädt die Pipeline keines der Programme hoch.

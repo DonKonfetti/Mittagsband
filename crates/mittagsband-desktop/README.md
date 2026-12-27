@@ -77,7 +77,7 @@ AppImage mit installiertem `tauri-cli` 2, am besten auf einem alten System wie U
 
 Der Job „Desktop“ in der [Pipeline](../../.github/workflows/rust.yml) baut nativ unter Windows/x64, Linux/x64 (Ubuntu 22.04) und macOS/ARM64, verteilt mit dem eingebauten HiGHS und bricht eine Berechnung ab. Formatprüfung, Clippy und die übrigen Tests laufen im gemeinsamen Job für den ganzen Workspace; die Tests des Desktop-Crates laufen zusätzlich unter Ubuntu 22.04. Die Fenstertests laufen nur unter Linux. Unter macOS und Windows prüft er, ob sich ein Fenster öffnet und dabei nichts ohne Zustimmung entsteht, unter Windows auch das Schließen. Dateidialoge und Drucken prüft er nirgends.
 
-Die Pipeline bietet nur Bildschirmfotos zum Herunterladen an, nicht die Programme selbst: Dafür fehlen noch Pakete und eine Entscheidung zur Lizenz der Visual-C++-Laufzeit ([T5](../../docs/Aufgabenpakete.md#desktop-oberfläche)). Bis dahin selbst bauen: Unter Windows entsteht eine einzelne EXE ohne weitere DLL, unter Linux ein AppImage und unter macOS mit `cargo tauri build --bundles app -- --locked` eine nur ad hoc signierte `Mittagsband.app`.
+Die Pipeline bietet nur Bildschirmfotos zum Herunterladen an, nicht die Programme selbst: Dafür fehlen noch die Pakete ([T5](../../docs/Aufgabenpakete.md#desktop-oberfläche)). Bis dahin selbst bauen: Unter Windows entsteht eine einzelne EXE ohne weitere DLL, unter Linux ein AppImage und unter macOS mit `cargo tauri build --bundles app -- --locked` eine nur ad hoc signierte `Mittagsband.app`.
 
 macOS blockiert eine von einem anderen Rechner geladene App beim ersten Start, weil sie nicht mit einem Apple-Zertifikat signiert ist. Zum Testen lässt sie sich unter „Systemeinstellungen → Datenschutz & Sicherheit“ freigeben.
 

@@ -347,7 +347,7 @@ Das Zeitbudget einer Verteilung beträgt standardmäßig 60 Sekunden. **Codex br
 | Client bricht `get_job` ab | nur die Abfrage endet, die Berechnung läuft weiter |
 | `cancel_job` | Der Job steht auf „wird abgebrochen“, bis HiGHS den nächsten Prüfpunkt erreicht, meist sofort. Bis dahin ist keine neue Verteilung möglich. Das bisherige Ergebnis bleibt. |
 | Verbindung endet (`stdin` geschlossen) | wie `cancel_job`; der Server wartet wie die Oberfläche nur begrenzt auf HiGHS und beendet sich dann. Ein begonnenes Speichern schließt er vorher ab. |
-| Der Agent liest `stdout` nicht mehr | Scheitert das Schreiben einer Antwort, gilt die Verbindung als beendet, auch wenn `stdin` offen bleibt. Ist nur die Pipe voll, bricht das Ende von `stdin` die Berechnung trotzdem sofort ab; auf das Abholen der Antworten wartet der Server dann höchstens sieben Sekunden. |
+| Der Agent liest `stdout` nicht mehr | Scheitert das Schreiben einer Antwort, gilt die Verbindung als beendet, auch wenn `stdin` offen bleibt. Ist nur die Pipe voll, bricht das Ende von `stdin` die Berechnung trotzdem sofort ab; der Server endet, sobald sieben Sekunden lang niemand etwas abholt. |
 | Agent beendet den Server hart | Die Berechnung endet mit dem Prozess. Ein angefangenes Speichern nimmt SQLite beim nächsten Öffnen zurück. So verhalten sich Claude Code und Codex am Ende einer Sitzung. |
 | Abbruch nach dem Speichern | das neue Ergebnis bleibt; `get_job` meldet es als gespeichert |
 

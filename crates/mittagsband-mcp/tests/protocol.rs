@@ -10,7 +10,7 @@ use mittagsband_core::{
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, Read, Write},
     path::Path,
     process::{Child, ChildStdin, ChildStdout, Command, ExitStatus, Stdio},
     time::{Duration, Instant},
@@ -1053,6 +1053,74 @@ fn unread_answers_do_not_hide_the_end_of_the_connection() {
     drop(stdout);
     assert!(status.is_some_and(|s| s.success()), "{status:?}");
     assert_eq!(service.snapshot(&Context::background()).unwrap(), before);
+}
+
+/// Wer nach dem Ende der Eingabe noch langsam liest, bekommt trotzdem jede Antwort ganz.
+#[test]
+fn slowly_read_answers_arrive_completely() {
+    let directory = tempfile::tempdir().unwrap();
+    let (mut child, mut stdin, mut stdout) = start_by_hand(directory.path());
+    // Zusammen mehr, als eine Pipe auf irgendeiner Plattform aufnimmt.
+    let answers = 20;
+    for id in 1..=answers {
+        let request = json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": {"name": "get_guide", "arguments": {"topic": "results"}}});
+        writeln!(stdin, "{request}").unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    // Ihretwegen liest `rmcp` erst weiter, wenn die Antworten davor abgeholt sind.
+    writeln!(
+        stdin,
+        "{}",
+        json!({"jsonrpc": "2.0", "id": 98, "method": 5})
+    )
+    .unwrap();
+    writeln!(
+        stdin,
+        "{}",
+        json!({"jsonrpc": "2.0", "id": 99, "method": "ping"})
+    )
+    .unwrap();
+    drop(stdin);
+    let mut text = vec![];
+    let mut part = [0; 4096];
+    let started = Instant::now();
+    loop {
+        let length = stdout.get_mut().read(&mut part).unwrap();
+        if length == 0 {
+            break;
+        }
+        text.extend_from_slice(&part[..length]);
+        // Zusammen deutlich länger als jede Frist, bis die Pipe den Rest aufnimmt.
+        if started.elapsed() < Duration::from_secs(12) {
+            std::thread::sleep(Duration::from_millis(700));
+        }
+    }
+    let text = String::from_utf8(text).unwrap();
+    let ids: Vec<_> = text.lines().map(|line| json(line)["id"].clone()).collect();
+    for id in (1..=answers).chain([99]) {
+        assert!(ids.contains(&json!(id)), "{id} fehlt: {ids:?}");
+    }
+    assert!(exit(&mut child).is_some_and(|s| s.success()));
+}
+
+/// Auch bevor die Verbindung steht, hält eine volle Pipe das Programm nicht fest.
+#[test]
+fn unread_answers_before_the_handshake_do_not_keep_the_server_alive() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mittagsband-mcp"))
+        .arg("--data-dir")
+        .arg(directory.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let ping = json!({"jsonrpc": "2.0", "id": "x".repeat(300_000), "method": "ping"});
+    writeln!(stdin, "{ping}").unwrap();
+    drop(stdin);
+    assert!(exit(&mut child).is_some());
 }
 
 /// Namen, Gruppen, Merkmale und Eingaben erscheinen nur in Antworten, die danach fragen.

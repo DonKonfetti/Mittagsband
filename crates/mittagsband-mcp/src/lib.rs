@@ -28,6 +28,7 @@ use std::{
     sync::Arc,
     time::{Duration, Instant},
 };
+use tokio::sync::Notify;
 use tools::Desk;
 
 const HELP: &str = "Mittagsband – MCP-Server für KI-Agenten
@@ -40,7 +41,8 @@ Der Agent startet dieses Programm selbst und spricht mit ihm über die Standarde
   --help             diese Hilfe anzeigen
 ";
 
-/// So lange darf `rmcp` nach dem Ende der Eingabe noch antworten; es selbst wartet fünf Sekunden.
+/// So lange darf nach dem Ende der Eingabe niemand eine Antwort abholen. `rmcp` selbst wartet noch
+/// fünf Sekunden auf laufende Aufrufe.
 const DRAINING: Duration = Duration::from_secs(7);
 /// So lange darf ein abgebrochener Vorgang nach dem Ende der Verbindung noch aufräumen.
 const PATIENCE: Duration = Duration::from_secs(2);
@@ -159,33 +161,43 @@ fn serve(options: Options, output: File) -> Result<()> {
     let result = runtime.block_on(async {
         // `rmcp` wartet nach dem Ende der Eingabe noch auf offene Antworten. Bis dahin soll keine
         // Verteilung mehr rechnen oder gar speichern.
-        let (ending, over) = (desk.clone(), Arc::new(tokio::sync::Notify::new()));
-        let ended = over.clone();
+        let (ending, over) = (desk.clone(), Arc::new(Notify::new()));
+        let (ended, progress) = (over.clone(), stdio::Progress::new());
         let input = stdio::Input::new(std::io::stdin(), move || {
             ending.jobs.close();
             ended.notify_one();
         });
         let input = input.context("Eingabekanal öffnen")?;
         // Dass niemand mehr zuhört, beendet die Schleife von `rmcp` nicht.
-        let (ending, broken) = (desk.clone(), Arc::new(tokio::sync::Notify::new()));
+        let (ending, broken) = (desk.clone(), Arc::new(Notify::new()));
         let unheard = broken.clone();
-        let output = stdio::Output::new(tokio::fs::File::from_std(output), move || {
+        let output = tokio::fs::File::from_std(output);
+        let output = stdio::Output::new(output, progress.clone(), move || {
             ending.jobs.close();
             unheard.notify_one();
         });
-        let channel = (input, output);
-        let running = match server::Server::new(desk.clone()).serve(channel).await {
-            Ok(running) => running,
-            // Der Agent hat nur geprüft, ob das Programm startet.
-            Err(rmcp::service::ServerInitializeError::ConnectionClosed(_)) => return Ok(()),
-            // Die Ursache enthält die empfangene Nachricht und damit fremde Eingaben.
-            Err(_) => anyhow::bail!("Der Agent hat keine gültige MCP-Verbindung aufgebaut."),
+        let connection = async {
+            let server = server::Server::new(desk.clone());
+            let running = match server.serve((input, output)).await {
+                Ok(running) => running,
+                // Der Agent hat nur geprüft, ob das Programm startet.
+                Err(rmcp::service::ServerInitializeError::ConnectionClosed(_)) => return Ok(()),
+                // Die Ursache enthält die empfangene Nachricht und damit fremde Eingaben.
+                Err(_) => anyhow::bail!("Der Agent hat keine gültige MCP-Verbindung aufgebaut."),
+            };
+            running.waiting().await.context("Verbindung halten")?;
+            Ok(())
+        };
+        // Holt niemand die Antworten ab, kommt `rmcp` nach dem Ende der Eingabe nie zum Ende.
+        let abandoned = async {
+            over.notified().await;
+            progress.note();
+            progress.stalled(DRAINING).await;
         };
         tokio::select! {
-            end = running.waiting() => end.map(drop).context("Verbindung halten"),
+            end = connection => end,
             () = broken.notified() => Ok(()),
-            // Holt niemand die Antworten ab, kommt `rmcp` sonst nie zum Ende.
-            () = async { over.notified().await; tokio::time::sleep(DRAINING).await } => Ok(()),
+            () = abandoned => Ok(()),
         }
     });
     // Auch wenn die Verbindung anders endete als durch das Ende der Eingabe.

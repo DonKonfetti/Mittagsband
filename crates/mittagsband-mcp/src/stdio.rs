@@ -1,10 +1,13 @@
 //! `stdout` gehört allein dem Protokoll. HiGHS rechnet im selben Prozess und schreibt in einzelnen
 //! Fehlerpfaden trotzdem dorthin; eine fremde Zeile könnte den Agenten die Verbindung kosten.
+use crate::plans::lock;
 use std::{
     fs::File,
     io::{self, Read, Write},
     pin::Pin,
+    sync::{Arc, Mutex},
     task::{Context, Poll},
+    time::{Duration, Instant},
 };
 use tokio::{
     io::{AsyncRead, AsyncWrite, ReadBuf},
@@ -65,23 +68,59 @@ impl AsyncRead for Input {
     }
 }
 
+/// Wann zuletzt jemand etwas von der Ausgabe abgeholt hat.
+#[derive(Clone)]
+pub struct Progress(Arc<Mutex<Instant>>);
+
+impl Progress {
+    pub fn new() -> Self {
+        Self(Arc::new(Mutex::new(Instant::now())))
+    }
+
+    pub fn note(&self) {
+        *lock(&self.0) = Instant::now();
+    }
+
+    /// Kehrt zurück, sobald so lange nichts mehr abgeholt wurde.
+    pub async fn stalled(&self, patience: Duration) {
+        loop {
+            let left = patience.saturating_sub(lock(&self.0).elapsed());
+            if left.is_zero() {
+                return;
+            }
+            tokio::time::sleep(left).await;
+        }
+    }
+}
+
+/// So viel geht auf einmal hinaus. Größere Stücke verbärgen, dass jemand langsam liest.
+const PART: usize = 4096;
+
 /// Ausgabe, die meldet, wenn niemand mehr zuhört.
 pub struct Output<W, F> {
     inner: W,
+    progress: Progress,
     broken: Option<F>,
 }
 
 impl<W, F: FnOnce()> Output<W, F> {
-    pub fn new(inner: W, broken: F) -> Self {
-        let broken = Some(broken);
-        Self { inner, broken }
+    pub fn new(inner: W, progress: Progress, broken: F) -> Self {
+        Self {
+            inner,
+            progress,
+            broken: Some(broken),
+        }
     }
 
     fn checked<T>(&mut self, result: Poll<io::Result<T>>) -> Poll<io::Result<T>> {
-        if matches!(result, Poll::Ready(Err(_)))
-            && let Some(broken) = self.broken.take()
-        {
-            broken();
+        match &result {
+            Poll::Pending => {}
+            Poll::Ready(Ok(_)) => self.progress.note(),
+            Poll::Ready(Err(_)) => {
+                if let Some(broken) = self.broken.take() {
+                    broken();
+                }
+            }
         }
         result
     }
@@ -93,7 +132,7 @@ impl<W: AsyncWrite + Unpin, F: FnOnce() + Unpin> AsyncWrite for Output<W, F> {
         context: &mut Context<'_>,
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
-        let result = Pin::new(&mut self.inner).poll_write(context, bytes);
+        let result = Pin::new(&mut self.inner).poll_write(context, &bytes[..bytes.len().min(PART)]);
         self.checked(result)
     }
 

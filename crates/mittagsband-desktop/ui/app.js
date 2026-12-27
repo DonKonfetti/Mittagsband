@@ -77,7 +77,8 @@ const REQ=' <b style="color:var(--bad)" title="Pflichtfeld">*</b>';
 const field=(n,l,inp,req=1)=>`<label class="f"><span>${l}${req?REQ:''}</span>${inp}<div class="err" role="alert" data-e="${n}"></div></label>`;
 const opts=(o,v)=>Object.entries(o).map(([k,t])=>`<option value="${esc(k)}"${String(v)===k?' selected':''}>${esc(t)}</option>`).join('');
 const chip=(n,v,t,on)=>`<label><input type="checkbox" name="${n}" value="${esc(v)}"${on?' checked':''}>${esc(t)}</label>`;
-const chips=(n,list,on)=>`<div class="chips" id="c-${n}">${list.map(([v,t])=>chip(n,v,t,on.includes(v))).join('')}</div>`;
+/* `look` 'bar' reiht alle Tasten zu einer einzeiligen Leiste. */
+const chips=(n,list,on,look='')=>`<div class="chips ${look}" id="c-${n}">${list.map(([v,t])=>chip(n,v,t,on.includes(v))).join('')}</div>`;
 const group=(l,body)=>`<div class="f" role="group" aria-label="${l.replace(/<.*/,'').trim()}"><span>${l}</span>${body}</div>`;
 /* Ein Formular im Dialog. `save` und `del` melden mit true, dass der Dialog fertig ist. Ohne `save` gibt es nur „Schließen“. */
 function dialog({title,body,save,yes='Speichern',more,del,delText,back,init,wide}){ const d=$('#dlg'); let running=false;
@@ -139,7 +140,7 @@ function courseDlg(c){ const p=P(),v=c?S.courses[c]:{name:'',lead:''};
 function offerDlg(c,day,id){ const p=P(),o=p.offers.find(o=>o.id===id),t=o||p.offers.find(o=>o.course===c),v={cap:t?t.cap:20,grades:t?.grades||[],genders:t?.genders||[],marks:t?.marks||[]},name=o?cname(o):S.courses[c].name,title=`${name} am ${DAY[day]}`;
   const FOR={'':'Alle',female:'Nur Schülerinnen (weiblich)',male:'Nur Schüler (männlich)'}, key=v.genders.length===1&&FOR[v.genders[0]]?v.genders[0]:v.genders.length?'*':''; if(key==='*')FOR['*']='Nur '+v.genders.map(g=>GEN[g]||g).join(', ');
   dialog({title,yes:o?'Speichern':'Anbieten',body:`${field('cap','Plätze',`<input name="cap" inputmode="numeric" autocomplete="off" autofocus value="${v.cap??''}" placeholder="unbegrenzt" style="width:130px">`,0)}
-  ${group('Für welche Klassen? <span class="mut">Ohne Auswahl für alle.</span>',chips('grades',Object.keys(GRADES).map(g=>[+g,g]),v.grades))}
+  ${group('Für welche Klassen? <span class="mut">Ohne Auswahl für alle.</span>',chips('grades',Object.keys(GRADES).map(g=>[+g,g]),v.grades,'bar'))}
   ${field('gender','Für wen?',`<select name="gender">${opts(FOR,key)}</select>`,0)}
   ${marksField('Nur mit diesen Merkmalen',v.marks,[],o?.other.length?`<p class="mut">Außerdem gilt unverändert: ${esc(o.other.join(', '))}</p>`:'')}`,
   init:marksInit,

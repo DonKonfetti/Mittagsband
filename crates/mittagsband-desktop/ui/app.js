@@ -35,7 +35,7 @@ function trouble(e){ try{ if(reported.has(e)||e?.code&&!(e instanceof Error))ret
   core('report_error',{kind:e instanceof Error?e.name:typeof e,positions}).catch(()=>{}) }catch{} }
 addEventListener('error',e=>trouble(e.error??{stack:`app.js:${e.lineno}:${e.colno}`}));
 addEventListener('unhandledrejection',e=>trouble(e.reason));
-async function failed(e){ trouble(e);
+async function failed(e){ trouble(e); undone++;
   if(e?.code==='unclear'){ $('#dlg').close(); await resync(); return box('Bitte prüfen',e.message,'') }
   if(e?.code!=='conflict')return box('Das hat nicht geklappt',e?.message||String(e),'');
   await resync(); if(S)await box('Nicht gespeichert','Die Daten wurden an anderer Stelle geändert und neu geladen. Bitte prüfen Sie den neuen Stand und geben Sie Ihre Änderung noch einmal ein.',''); else if(e.message)await box('Das hat nicht geklappt',e.message,'') }
@@ -53,6 +53,7 @@ async function openPlan(){ try{ START=await core('load') }catch(e){ trouble(e); 
    auf dem alten Stand beruht, darf dann nicht mehr gespeichert werden. Solange das Neuladen läuft, kennt ihn womöglich schon der Kern,
    aber noch nicht die Oberfläche. */
 let queue=Promise.resolve(), waiting=0, epoch=0, loading=0;
+let undone=0; // gescheiterte Änderungen
 const outdated=mine=>mine!==epoch||loading>0;
 let jobs=0, begun=0; // Aufträge, die noch nicht fertig sind; alle bisherigen
 const serial=job=>{ jobs++; begun++; const r=queue.then(job), end=()=>{ jobs--; caughtUp() }; queue=r.then(end,end); return r };
@@ -92,7 +93,7 @@ const save=(command,args,message,question={},mine=epoch)=>serial(async()=>{ try{
     /* Die Zustimmung gilt nur für die gezeigten Folgen. */
     if(outdated(mine))throw {code:'conflict'};
     r=await core(command,{...args,confirmed:true}) }
-  if(!waiting)S=r.saved; OPT={key:'',days:null}; toast(message); render(); return true }catch(e){ if(!fieldError(e))await failed(e); return false } });
+  if(!waiting)S=r.saved; OPT={key:'',days:null}; toast(message); render(); return true }catch(e){ if(fieldError(e))undone++; else await failed(e); return false } });
 /* Nennt der Kern ein Feld des offenen Formulars, steht die Meldung dort. */
 function fieldError(e){ const name=e?.field, at=name&&$('#dlg').open&&$(`#dlg [data-e="${name}"]`); if(!at)return false;
   err(name,e.message.replace(/(\d{4})-(\d\d)-(\d\d)/g,'$3.$2.$1')); return true }
@@ -344,11 +345,14 @@ function cbPick(o){ const {d,i}=CB; CB=null; const w=[...(P().wishes[U.ws]?.[d]|
 const lost=new Set(); let why='';
 function setWishes(day,offers){ const p=P(),k=U.ws,name=full(k),mine=epoch; (p.wishes[k]??={})[day]=offers; if(p.result)p.result.stale=true; render(); waiting++;
   serial(async()=>{ try{ if(outdated(mine))throw null; const r=await core('set_wishes',{period:p.id,student:k,weekday:day,offers}); if(waiting===1)S=r.saved }
-    catch(e){ lost.add(name); if(e){ trouble(e); why=e.code==='conflict'?'Die Daten wurden an anderer Stelle geändert.':e.message||String(e); await resync() } } finally{ waiting-- }
+    catch(e){ undone++; lost.add(name); if(e){ trouble(e); why=e.code==='conflict'?'Die Daten wurden an anderer Stelle geändert.':e.message||String(e); await resync() } } finally{ waiting-- }
     if(!waiting&&lost.size){ const text=`${why} Bitte prüfen Sie die Wünsche von ${[...lost].join(', ')} und tragen Sie Fehlendes neu ein.`; lost.clear(); why=''; await box('Wünsche nicht vollständig gespeichert',text.trim(),'') } }) }
 /* Ruft das Programm beim Schließen des Fensters auf. Geht beim Speichern etwas schief, bleibt es offen. */
 function stillBusy(){ if(blocked)$('#wait-t').textContent='Mittagsband wartet noch auf den Datenträger. Antwortet er nicht, können Sie das Fenster nach einer Minute schließen. Prüfen Sie danach, ob die Sicherung vollständig ist.' }
-async function closing(){ if(choosing)return core('close',{ready:true}); const mine=epoch; leaving=true; halt(); await queue; try{ await invoke('close',{ready:mine===epoch}) }finally{ leaving=false; caughtUp() } }
+async function closing(){ if(choosing)return core('close',{ready:true}); const before=undone; leaving=true; halt();
+  /* Bis alles gespeichert ist, lässt sich weiterarbeiten: auch darauf warten. Danach nimmt das Fenster nichts mehr an. */
+  do await queue; while(jobs);
+  const ready=before===undone; document.body.inert=ready; try{ await invoke('close',{ready}) }finally{ document.body.inert=false; leaving=false; caughtUp() } }
 function wmove(s){ const p=P(),l=U.open?byName(p.part).filter(k=>k===U.ws||!hasW(p,k)):wl(p); if(l.length<2)return toast(U.open?'Alle Schüler haben Wünsche.':'Kein weiterer Schüler in der Liste.');
   U.ws=l[(l.indexOf(U.ws)+s+l.length)%l.length]; render(); $('.wl [aria-current]')?.scrollIntoView({block:'nearest'}); $('.wf input')?.focus() }
 
@@ -422,7 +426,7 @@ const A={
   async restore(){ if(busy())return; const p=await choose('choose_backup'); if(!p)return;
     const plan=p.replaces==='plan', broken=p.replaces==='unreadable';
     if(!await box('Sicherung einspielen?',{html:`<p>${plan?'<b>Die Sicherung ersetzt Ihre jetzige Planung vollständig.</b> Mittagsband legt vorher automatisch eine Kopie davon an.':broken?'<b>Die Sicherung tritt an die Stelle Ihrer jetzigen Planung, die Mittagsband nicht lesen kann.</b> Die unlesbare Datei bleibt erhalten.':'Mittagsband übernimmt die Planung aus dieser Datei.'}</p>${compare(p.backup,plan&&p.current)}<p class="path">${esc(p.file)}</p>`},'Einspielen',plan||broken?'bad':'main'))return core('discard_backup',{id:p.id});
-    await serial(async()=>{ let kept; try{ kept=(await block('Die Sicherung wird eingespielt …',async()=>{ choosing=true; try{ return await core('restore_backup',{id:p.id,stamp:stamp()}) }finally{ choosing=false } })).kept }catch(e){ if(e.code!=='conflict')return failed(e); await resync(); return box('Nicht eingespielt',e.message,'') }
+    await serial(async()=>{ let kept; try{ kept=(await block('Die Sicherung wird eingespielt …',async()=>{ choosing=true; try{ return await core('restore_backup',{id:p.id,stamp:stamp()}) }finally{ choosing=false } })).kept }catch(e){ if(e.code!=='conflict')return failed(e); undone++; await resync(); return box('Nicht eingespielt',e.message,'') }
       $('#dlg').close(); Object.assign(U,{pid:'',step:1,q:'',fg:'',fh:'',ws:'',fail:null}); await boot();
       const where=kept?`<p>${plan?'Ihre vorherige Planung':'Die unlesbare Datei'} liegt weiterhin hier:</p><p class="path">${esc(kept)}</p>`:'';
       if(S)await box('Die Sicherung ist eingespielt',where?{html:where}:'Sie können jetzt weiterarbeiten.','');

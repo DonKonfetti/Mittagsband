@@ -2,66 +2,96 @@
 //! Programm: Im privaten Modus, den Windows hier verwendet, meldet WebView2 immer ein helles System.
 use crate::app::lock;
 use mittagsband_core::config::Theme;
+use serde::Serialize;
 use std::sync::Mutex;
 use tauri::{Runtime, WebviewWindow, window::Color};
 
 /// Gewählte Darstellung; kann von der gespeicherten abweichen, wenn das Speichern scheitert.
-pub struct Chosen(Mutex<Theme>);
+pub struct Chosen(Mutex<Look>);
+
+#[derive(Clone, Copy)]
+struct Look {
+    theme: Theme,
+    /// Ob das System dunkel ist, falls Tauri es nicht selbst weiß: unter Linux, siehe `portal.rs`.
+    system: Option<bool>,
+}
+
+/// Antwort an die Seite.
+#[derive(Debug, Serialize)]
+pub struct Shown {
+    theme: Theme,
+    /// Was das Fenster gerade zeigt, bei „System“ also die Einstellung des Rechners.
+    dark: bool,
+}
+
+impl Look {
+    /// `None`: Tauri folgt dem System.
+    fn native(self) -> Option<tauri::Theme> {
+        let dark = match self.theme {
+            Theme::System => self.system?,
+            Theme::Light => false,
+            Theme::Dark => true,
+        };
+        Some(if dark {
+            tauri::Theme::Dark
+        } else {
+            tauri::Theme::Light
+        })
+    }
+}
 
 impl Chosen {
     pub fn new(theme: Theme) -> Self {
-        Self(Mutex::new(theme))
+        let system = None;
+        Self(Mutex::new(Look { theme, system }))
     }
 
-    pub fn apply<R: Runtime>(&self, window: &WebviewWindow<R>, theme: Theme) {
-        *lock(&self.0) = theme;
-        set(window, theme);
-        // Nicht jedes System meldet einen Wechsel, den das Programm selbst auslöst.
-        show(window, is_dark(window));
+    /// Vorgabe für ein neues Fenster.
+    pub fn native(&self) -> Option<tauri::Theme> {
+        lock(&self.0).native()
     }
 
-    /// Das System hat gewechselt. Unter Linux überschreibt das auch eine fest gewählte Darstellung.
-    pub fn changed<R: Runtime>(&self, window: &WebviewWindow<R>, shown: tauri::Theme) {
-        let chosen = *lock(&self.0);
-        if native(chosen).is_some_and(|wanted| wanted != shown) {
-            set(window, chosen);
-        } else {
-            show(window, shown == tauri::Theme::Dark);
+    pub fn shown<R: Runtime>(&self, window: &WebviewWindow<R>) -> Shown {
+        let look = *lock(&self.0);
+        let native = look.native().map_or_else(|| window.theme(), Ok);
+        Shown {
+            theme: look.theme,
+            dark: native.is_ok_and(|theme| theme == tauri::Theme::Dark),
         }
     }
-}
 
-fn set<R: Runtime>(window: &WebviewWindow<R>, theme: Theme) {
-    if window.set_theme(native(theme)).is_err() {
-        tracing::warn!("Darstellung nicht gewechselt");
+    pub fn choose<R: Runtime>(&self, window: &WebviewWindow<R>, theme: Theme) {
+        lock(&self.0).theme = theme;
+        self.apply(window);
     }
-}
 
-/// Vor dem Laden gibt es `showTheme` noch nicht; die Seite fragt dann selbst nach.
-fn show<R: Runtime>(window: &WebviewWindow<R>, dark: bool) {
-    paint(window, dark);
-    let _ = window.eval(format!("window.showTheme?.({dark})"));
-}
+    #[cfg(target_os = "linux")]
+    pub fn know_system(&self, dark: bool) {
+        lock(&self.0).system = Some(dark);
+    }
 
-/// Was das Fenster gerade zeigt, bei „System“ also die Einstellung des Rechners.
-pub fn is_dark<R: Runtime>(window: &WebviewWindow<R>) -> bool {
-    window
-        .theme()
-        .is_ok_and(|theme| theme == tauri::Theme::Dark)
-}
+    pub fn apply<R: Runtime>(&self, window: &WebviewWindow<R>) {
+        if window.set_theme(self.native()).is_err() {
+            tracing::warn!("Darstellung nicht gewechselt");
+        }
+        // Nicht jedes System meldet einen Wechsel, den das Programm selbst auslöst.
+        self.show(window);
+    }
 
-/// `None`: Vorgabe des Systems.
-pub fn native(theme: Theme) -> Option<tauri::Theme> {
-    match theme {
-        Theme::System => None,
-        Theme::Light => Some(tauri::Theme::Light),
-        Theme::Dark => Some(tauri::Theme::Dark),
+    /// Fläche und Seite an das Fenster anpassen. Eine feste Wahl kennt die Seite schon; nur „System“
+    /// muss sie erfahren. Vor dem Laden gibt es `systemTheme` nicht, dann fragt sie selbst nach.
+    pub fn show<R: Runtime>(&self, window: &WebviewWindow<R>) {
+        let Shown { theme, dark } = self.shown(window);
+        paint(window, dark);
+        if theme == Theme::System {
+            let _ = window.eval(format!("window.systemTheme?.({dark})"));
+        }
     }
 }
 
 /// Fläche hinter der Seite, bis diese gezeichnet ist: wie `--bg` in `style.css`. Ohne sie blitzt
 /// ein dunkles Fenster beim Start weiß auf.
-pub fn paint<R: Runtime>(window: &WebviewWindow<R>, dark: bool) {
+fn paint<R: Runtime>(window: &WebviewWindow<R>, dark: bool) {
     let color = if dark {
         Color(0x16, 0x1c, 0x27, 0xff)
     } else {

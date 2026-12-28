@@ -49,7 +49,7 @@ nav p{font-size:13px;color:var(--mut);padding:2px 10px}nav .low{margin-top:auto}
 nav .new{border:1px solid var(--edge);background:var(--field);text-align:center;padding:9px;margin:2px 0 8px}
 main{display:flex;flex-direction:column;overflow:hidden}
 .top{padding:16px 24px 0}
-#theme{position:absolute;z-index:2;top:12px;right:16px;width:38px;padding:0;display:grid;place-items:center}#theme[hidden]{display:none}.top .row{padding-right:44px}
+#theme{position:absolute;z-index:2;top:12px;right:16px;width:38px;padding:0;display:grid;place-items:center}#theme[hidden]{display:none}.top .row{padding-right:44px}.top h1{overflow-wrap:anywhere}
 .steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin-top:14px;border-bottom:1px solid var(--line)}
 .steps button{border:0;border-radius:0;background:none;display:flex;gap:9px;align-items:center;text-align:left;padding:9px 8px 11px;border-bottom:3px solid transparent;margin-bottom:-1px}
 .steps button[aria-current]{border-color:var(--blue)}
@@ -141,6 +141,7 @@ dialog h2{padding:20px 24px 0}.dc{padding:16px 24px;overflow:auto;display:grid;g
 /* Erzwungene Farben (Windows-Kontrastmodus) ersetzen Flächen; die Auswahl braucht dort Systemfarben. */
 @media(forced-colors:active){input[type=checkbox]{appearance:auto;background:none!important}
 .chips label:has(:checked){forced-color-adjust:none;background:Highlight!important;border-color:HighlightText!important;color:HighlightText}
+.seg button[aria-pressed=true]{forced-color-adjust:none;background:Highlight;color:HighlightText}
 .chips label:hover:not(:has(:disabled)){text-decoration:underline}
 .chips label:has(:checked:focus-visible){outline-color:CanvasText;box-shadow:0 0 0 1px Canvas}.chips label:has(:disabled:not(:checked)){color:GrayText}}
 .ck{display:flex;gap:10px;align-items:center;cursor:pointer}

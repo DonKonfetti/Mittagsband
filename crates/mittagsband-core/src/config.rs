@@ -7,12 +7,14 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use toml_edit::{Document, DocumentMut, Value};
+use toml_edit::{Document, DocumentMut, Item, Value};
 
 /// Name of the settings file in the data directory. Users may edit it by hand.
 pub const FILE: &str = "config.toml";
 const TIME_BUDGET: &str = "time_budget_seconds";
 const THEME: &str = "theme";
+/// Some editors put it at the beginning of the file.
+const BOM: char = '\u{feff}';
 /// Contents of a new file. The values are those of [`Config::default`].
 const TEMPLATE: &str = "\
 # Einstellungen von Mittagsband
@@ -137,23 +139,37 @@ pub fn save_theme(dir: impl AsRef<Path>, theme: Theme) -> Result<()> {
     let failed = || format!("Konfiguration {path:?} ändern");
     // The file may be a link; replacing it would cut the connection.
     let target = path.canonicalize().with_context(failed)?;
-    let text = fs::read_to_string(&target).with_context(failed)?;
-    let document: DocumentMut = text
-        .parse()
-        .context("Kein gültiges TOML")
-        .with_context(failed)?;
-    replace(&target, &with_theme(document, theme)).with_context(failed)
+    // Someone may be editing the file: start again if it changes in the meantime.
+    for _ in 0..5 {
+        let old = fs::read_to_string(&target).with_context(failed)?;
+        let new = with_theme(&old, theme).with_context(failed)?;
+        if replace(&target, &old, &new).with_context(failed)? {
+            return Ok(());
+        }
+    }
+    bail!("Konfiguration {path:?} wird gerade von einem anderen Programm geändert")
 }
-fn with_theme(mut document: DocumentMut, theme: Theme) -> String {
+fn with_theme(text: &str, theme: Theme) -> Result<String> {
+    let mut document: DocumentMut = text.parse().context("Kein gültiges TOML")?;
     let mut value = Value::from(theme.name());
-    if let Some(old) = document.get(THEME).and_then(|item| item.as_value()) {
-        *value.decor_mut() = old.decor().clone();
+    match document.get(THEME) {
+        Some(Item::Value(old)) => *value.decor_mut() = old.decor().clone(),
+        Some(_) => bail!("{THEME} ist eine Tabelle statt eines Textes"),
+        None => {}
     }
     document[THEME] = value.into();
-    document.to_string()
+    let mut new = document.to_string();
+    // `toml_edit` writes neither of them back.
+    if text.contains("\r\n") {
+        new = new.replace("\r\n", "\n").replace('\n', "\r\n");
+    }
+    if text.starts_with(BOM) {
+        new.insert(0, BOM);
+    }
+    Ok(new)
 }
-/// Readers see either the old or the new contents.
-fn replace(path: &Path, text: &str) -> Result<()> {
+/// Readers see either the old or the new contents. `false`: The file no longer contains `old`.
+fn replace(path: &Path, old: &str, text: &str) -> Result<bool> {
     let parent = path.parent().context("Verzeichnis fehlt")?;
     let mut file = tempfile::NamedTempFile::with_prefix_in(".config-", parent)?;
     file.write_all(text.as_bytes())?;
@@ -161,8 +177,11 @@ fn replace(path: &Path, text: &str) -> Result<()> {
     file.as_file()
         .set_permissions(fs::metadata(path)?.permissions())?;
     file.as_file().sync_all()?;
+    if fs::read(path)? != old.as_bytes() {
+        return Ok(false);
+    }
     file.persist(path)?;
-    Ok(())
+    Ok(true)
 }
 pub fn init(dir: impl AsRef<Path>) -> Result<()> {
     let dir = dir.as_ref();
@@ -342,6 +361,10 @@ mod tests {
                 "time_budget_seconds = 0 # falsch\ntheme = \"light\"\n[neu]\nx = 1\n",
             ),
             ("", "theme = \"light\"\n"),
+            (
+                "\u{feff}# Kopf\r\ntheme = \"dark\"\r\n[neu]\r\nx = 1\r\n",
+                "\u{feff}# Kopf\r\ntheme = \"light\"\r\n[neu]\r\nx = 1\r\n",
+            ),
         ] {
             fs::write(d.join(FILE), before).unwrap();
             save_theme(&d, Theme::Light).unwrap();
@@ -354,10 +377,28 @@ mod tests {
     #[test]
     fn saving_the_theme_leaves_an_unreadable_file_alone() {
         let d = temp();
-        fs::write(d.join(FILE), "theme = \"dark\"\n[").unwrap();
-        assert!(save_theme(&d, Theme::Light).is_err());
-        let text = fs::read_to_string(d.join(FILE)).unwrap();
-        assert_eq!(text, "theme = \"dark\"\n[");
+        for content in [
+            "theme = \"dark\"\n[",
+            "# Notiz\n[theme]\nx = 1\n",
+            "theme.x = 1\n",
+        ] {
+            fs::write(d.join(FILE), content).unwrap();
+            assert!(save_theme(&d, Theme::Light).is_err(), "{content}");
+            assert_eq!(fs::read_to_string(d.join(FILE)).unwrap(), content);
+        }
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 1);
+        fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn a_file_changed_in_the_meantime_is_not_replaced() {
+        let d = temp();
+        let path = d.join(FILE);
+        fs::write(&path, "time_budget_seconds = 90\n").unwrap();
+        assert!(!replace(&path, "time_budget_seconds = 60\n", "theme = \"dark\"\n").unwrap());
+        let text = fs::read_to_string(&path).unwrap();
+        assert_eq!(text, "time_budget_seconds = 90\n");
+        assert!(replace(&path, &text, "theme = \"dark\"\n").unwrap());
+        assert_eq!(theme(&d), Theme::Dark);
         assert_eq!(fs::read_dir(&d).unwrap().count(), 1);
         fs::remove_dir_all(d).unwrap();
     }

@@ -11,6 +11,8 @@ mod dialog;
 mod logging;
 mod menu;
 mod planning;
+#[cfg(target_os = "linux")]
+mod portal;
 #[cfg(test)]
 mod tests;
 mod theme;
@@ -568,9 +570,9 @@ fn on_window_event<R: tauri::Runtime>(window: &Window<R>, event: &WindowEvent) {
             }
             return;
         }
-        WindowEvent::ThemeChanged(shown) => {
+        WindowEvent::ThemeChanged(_) => {
             if let Some(webview) = window.get_webview_window(window.label()) {
-                window.state::<theme::Chosen>().changed(&webview, *shown);
+                window.state::<theme::Chosen>().show(&webview);
             }
             return;
         }
@@ -620,10 +622,13 @@ fn close<R: tauri::Runtime>(
     }
 }
 
-/// Ob das Fenster gerade dunkel ist. Vor der Antwort zeigt die Seite nichts.
+/// Gewählte und sichtbare Darstellung. Vor der Antwort zeigt die Seite nichts.
 #[tauri::command]
-async fn is_dark<R: tauri::Runtime>(window: WebviewWindow<R>) -> bool {
-    theme::is_dark(&window)
+async fn shown_theme<R: tauri::Runtime>(
+    window: WebviewWindow<R>,
+    chosen: State<'_, theme::Chosen>,
+) -> Answer<theme::Shown> {
+    Ok(chosen.shown(&window))
 }
 
 /// Darstellung sofort wechseln und merken. Sie gilt auch, wenn das Merken scheitert.
@@ -634,7 +639,7 @@ async fn set_theme<R: tauri::Runtime>(
     chosen: State<'_, theme::Chosen>,
     theme: Theme,
 ) -> Answer<()> {
-    chosen.apply(&window, theme);
+    chosen.choose(&window, theme);
     work(state, "set_theme", move |app| app.save_theme(theme)).await
 }
 
@@ -685,7 +690,7 @@ fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>, app: Shared) -> taur
         agents,
         plan_agent,
         apply_agent,
-        is_dark,
+        shown_theme,
         set_theme,
         report_error
     ])
@@ -753,10 +758,12 @@ fn start() -> anyhow::Result<()> {
         }
     });
     let webview_data = temporary.as_ref().map(|d| d.path().join("webview"));
-    let chosen = app.theme();
     let mut shutdown = Some(app.clone());
     configure(tauri::Builder::default(), app)
         .setup(move |tauri| {
+            let chosen = tauri.state::<theme::Chosen>();
+            #[cfg(target_os = "linux")]
+            chosen.know_system(portal::is_dark());
             // WebView2 darf eingegebene Namen weder merken noch vorschlagen. WebKit tut das
             // nicht und lässt sich im privaten Modus nicht automatisiert prüfen.
             let mut window =
@@ -764,7 +771,7 @@ fn start() -> anyhow::Result<()> {
                     .title("Mittagsband")
                     .inner_size(1180.0, 780.0)
                     .min_inner_size(800.0, 600.0)
-                    .theme(theme::native(chosen))
+                    .theme(chosen.native())
                     .general_autofill_enabled(false)
                     .on_navigation(is_own_page)
                     .incognito(cfg!(windows));
@@ -772,7 +779,18 @@ fn start() -> anyhow::Result<()> {
                 window = window.data_directory(directory);
             }
             let window = window.build()?;
-            theme::paint(&window, theme::is_dark(&window));
+            chosen.show(&window);
+            #[cfg(target_os = "linux")]
+            {
+                let app = tauri.handle().clone();
+                portal::watch(move |dark| {
+                    let chosen = app.state::<theme::Chosen>();
+                    chosen.know_system(dark);
+                    if let Some(window) = app.get_webview_window("main") {
+                        chosen.apply(&window);
+                    }
+                });
+            }
             Ok(())
         })
         .build(tauri::generate_context!())?

@@ -49,7 +49,7 @@ const boot=()=>load(openPlan);
 let loads=Promise.resolve();
 function load(job){ loading++; const r=loads.then(job).finally(()=>{ loading--; caughtUp() }); loads=r.catch(()=>{}); return r }
 async function openPlan(){ const before=S; try{ START=await core('load') }catch(e){ trouble(e); START={...START,view:null,error:{message:e?.message||String(e)}} }
-  theme??=START.theme; S=START.view; epoch++; OPT={key:'',days:null}; if(before||!S)$('#dlg').close(); // Vor der ersten Planung beruht noch kein Formular auf einem Stand.
+  S=START.view; epoch++; OPT={key:'',days:null}; if(before||!S)$('#dlg').close(); // Vor der ersten Planung beruht noch kein Formular auf einem Stand.
   $('#trial').hidden=!START.examples; $('#solver').textContent=START.examples?'Testberechnung ohne HiGHS: gute, aber nicht garantiert beste Verteilung.':''; render() }
 /* Änderungen laufen nacheinander. `epoch` steigt, sobald der Stand neu geladen wurde: Was noch
    auf dem alten Stand beruht, darf dann nicht mehr gespeichert werden. Solange das Neuladen läuft, kennt ihn womöglich schon der Kern,
@@ -230,16 +230,17 @@ function backupDlg(){ dialog({title:'Daten sichern',body:`<ul class="years"><li>
   <li><span class="grow"><b>Sicherung einspielen</b><small>Holt den Stand einer früheren Sicherung zurück. Vorher sehen Sie, was sie enthält.</small></span><button type="button" data-act="restore">Auswählen …</button></li></ul>`,
   init:()=>$('#dlg').addEventListener('close',()=>($('[data-act=backup]')||$('#main button'))?.focus(),{once:true}) }) }
 /* ---------- Darstellung ---------- */
-/* Ob es dunkel ist, sagt das Programm: beim Start auf Nachfrage, danach ruft es `showTheme` auf. `style.css` richtet sich nach `data-theme`.
-   Der Schalter oben rechts legt immer Hell oder Dunkel fest, „System“ gibt es nur in den Einstellungen.
-   `theme` kommt nur beim ersten Laden aus der Datei: Scheitert das Speichern, gilt die Wahl trotzdem weiter. */
-const THEME={system:'System',light:'Hell',dark:'Dunkel'}, root=document.documentElement; let theme, themes=Promise.resolve();
-const isDark=()=>root.dataset.theme==='dark';
-function showTheme(dark=isDark()){ root.dataset.theme=dark?'dark':'light'; const b=$('#theme'), to=dark?'hellen':'dunklen'; b.innerHTML=dark?SUN:MOON; b.title=`Zur ${to} Darstellung wechseln`; b.setAttribute('aria-label',b.title); b.hidden=false;
+/* Hell und Dunkel gelten sofort. Ob das System dunkel ist, sagt das Programm: beim Start auf Nachfrage, danach ruft es `systemTheme` auf. `style.css` richtet sich nach `data-theme`.
+   Der Schalter oben rechts legt immer Hell oder Dunkel fest, „System“ gibt es nur in den Einstellungen. */
+const THEME={system:'System',light:'Hell',dark:'Dunkel'}, root=document.documentElement; let theme, systemDark, themes=Promise.resolve(), unsaved=0;
+const isDark=()=>theme==='system'?!!systemDark:theme==='dark';
+function systemTheme(dark){ systemDark=dark; if(theme)showTheme() }
+function showTheme(){ const dark=isDark(); root.dataset.theme=dark?'dark':'light'; const b=$('#theme'), to=dark?'hellen':'dunklen'; b.innerHTML=dark?SUN:MOON; b.title=`Zur ${to} Darstellung wechseln`; b.setAttribute('aria-label',b.title); b.hidden=false;
   for(const x of $$('#dlg [data-act=look]'))x.setAttribute('aria-pressed',x.dataset.v===theme) }
 /* Nacheinander, damit nach schnellen Klicks der letzte gespeichert ist. */
-function setTheme(to){ theme=to; showTheme(to==='system'?isDark():to==='dark'); themes=themes.then(()=>invoke('set_theme',{theme:to})).catch(e=>{ trouble(e); return box('Nicht gespeichert',e?.message||String(e),'') }) }
-invoke('is_dark').catch(e=>trouble(e)).then(dark=>showTheme(!!dark));
+function setTheme(to){ theme=to; showTheme(); unsaved++; themes=themes.then(()=>invoke('set_theme',{theme:to})).catch(e=>{ trouble(e); box('Nicht gespeichert',e?.message||String(e),'') }).finally(()=>unsaved--) }
+/* Eine Meldung, die vor der Antwort kam, ist neuer als diese. */
+invoke('shown_theme').catch(e=>{ trouble(e); return {theme:'system',dark:false} }).then(r=>{ theme=r.theme; systemDark??=r.dark; showTheme() });
 /* ---------- Einstellungen ---------- */
 /* Jeder Bereich hat eine eigene <section>. */
 function settingsDlg(){ dialog({title:'Einstellungen',wide:true,body:`<section class="set" aria-labelledby="set-th"><h3 id="set-th">Darstellung</h3><div><div class="seg" role="group" aria-labelledby="set-th">${Object.entries(THEME).map(([k,t])=>`<button type="button" data-act="look" data-v="${k}" aria-pressed="${k===theme}">${t}</button>`).join('')}</div></div><p class="mut">„System“ richtet sich nach der Einstellung dieses Rechners. Gedruckt wird immer hell.</p></section>
@@ -372,7 +373,7 @@ function setWishes(day,offers){ const p=P(),k=U.ws,name=full(k),mine=epoch; (p.w
 function stillBusy(){ if(blocked)$('#wait-t').textContent='Mittagsband wartet noch auf den Datenträger. Antwortet er nicht, können Sie das Fenster nach einer Minute schließen. Prüfen Sie danach, ob die Sicherung vollständig ist.' }
 async function closing(){ if(choosing)return core('close',{ready:true}); const before=undone; leaving=true; halt(); invoke('closing_heard').catch(trouble);
   /* Bis alles gespeichert ist, lässt sich weiterarbeiten: auch darauf warten, ebenso auf ein abgeschicktes Formular, das vor dem Speichern noch nachfragt. Danach nimmt das Fenster nichts mehr an. */
-  for(let last={};jobs||last!==sent;){ last=sent; await Promise.allSettled([queue,sent]) }
+  for(let last={};jobs||unsaved||last!==sent;){ last=sent; await Promise.allSettled([queue,sent,themes]) }
   const ready=before===undone; document.body.inert=ready; try{ await invoke('close',{ready}) }finally{ document.body.inert=false; leaving=false; caughtUp() } }
 function wmove(s){ const p=P(),l=U.open?byName(p.part).filter(k=>k===U.ws||!hasW(p,k)):wl(p); if(l.length<2)return toast(U.open?'Alle Schüler haben Wünsche.':'Kein weiterer Schüler in der Liste.');
   U.ws=l[(l.indexOf(U.ws)+s+l.length)%l.length]; render(); $('.wl [aria-current]')?.scrollIntoView({block:'nearest'}); $('.wf input')?.focus() }

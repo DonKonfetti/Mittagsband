@@ -68,8 +68,6 @@ pub struct Change {
 #[derive(Debug, Serialize)]
 pub struct Start {
     pub examples: bool,
-    /// Gewählte Darstellung.
-    pub theme: Theme,
     pub file: String,
     /// Fehlt beim ersten Start und wenn die Planung nicht lesbar ist.
     pub view: Option<view::View>,
@@ -201,7 +199,6 @@ impl App {
         let file = self.service.active_path();
         Start {
             examples: self.is_example(),
-            theme: self.theme(),
             file: file
                 .unwrap_or_else(|_| self.service.db_path.clone())
                 .display()

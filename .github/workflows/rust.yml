@@ -147,7 +147,7 @@ jobs:
         run: |
           sudo apt-get update
           xargs sudo apt-get install -y < ../../packaging/ubuntu-packages.txt
-          sudo apt-get install -y webkit2gtk-driver xvfb xauth dbus openbox xdotool imagemagick
+          sudo apt-get install -y webkit2gtk-driver xvfb xauth dbus openbox xdotool imagemagick python3-gi
       - name: Install Rust from rust-toolchain.toml
         run: rustup toolchain install
       - name: Check native architecture

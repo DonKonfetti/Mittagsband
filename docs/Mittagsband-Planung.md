@@ -6,7 +6,6 @@ Bestätigte Anforderungen und Regeln. Felder und Dateien beschreibt das [Datenfo
 
 Eine Schule bietet an festen Wochentagen Kurse an. Das Programm verteilt die Schüler optimal oder nahezu optimal auf diese Angebote. Teilnahmebedingungen **müssen** eingehalten werden, Wünsche **sollen** so weit wie möglich erfüllt werden. Jeder Teilnehmer erhält an jedem Veranstaltungstag genau einen Kurs, auch ohne Wunsch.
 
-- Gerechnet wird mit 300 bis 500 Schülern.
 - Anzahl und Auswahl der Wochentage sind je Periode frei. Die Oberfläche bietet Montag bis Freitag an, Samstag und Sonntag nur, wenn die Periode oder eine gewählte Quelle sie schon enthält. Zum Verteilen braucht eine Periode mindestens einen Tag; die Oberfläche verlangt ihn schon beim Anlegen. Die Tage sind unabhängig voneinander: Wer montags Kurs A besucht, muss das mittwochs nicht tun.
 - Das Programm arbeitet lokal, ohne externen Dienst und ohne Datenbankserver, unter Windows/x64, Linux/x64 und macOS/ARM64. Je Plattform genügt eine ausführbare Datei. Intel-macOS ist nicht vorgesehen.
 - CLI und Desktop-Oberfläche sind zwei Programme mit demselben Kern und Datenbestand.

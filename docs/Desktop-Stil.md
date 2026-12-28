@@ -1,6 +1,6 @@
 # Desktop-Stil
 
-Gestaltungsregeln der Tauri-Oberfläche. Alle Farben und Maße stehen in [`ui/style.css`](../crates/mittagsband-desktop/ui/style.css), das Verhalten in [`ui/app.js`](../crates/mittagsband-desktop/ui/app.js). Bedienung und Bau beschreibt die [README des Desktop-Crates](../crates/mittagsband-desktop/README.md).
+Gestaltungsregeln der Tauri-Oberfläche. Alle Farben und Maße stehen in [`ui/style.css`](../crates/mittagsband-desktop/ui/style.css), das Verhalten in [`ui/app.js`](../crates/mittagsband-desktop/ui/app.js). Die Bedienung beschreibt die [README des Desktop-Crates](../crates/mittagsband-desktop/README.md), Bau und Prüfung die [Entwicklerseite](../crates/mittagsband-desktop/Entwicklung.md).
 
 ## Aufbau
 

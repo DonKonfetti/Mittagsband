@@ -1,4 +1,4 @@
-# Build environment for the Linux packages, the same system as in the pipeline. See README.md.
+# Build environment for the Linux packages, the same system as in the pipeline. See docs/Entwicklung.md.
 FROM docker.io/library/ubuntu:22.04
 COPY ubuntu-packages.txt /
 RUN apt-get update \

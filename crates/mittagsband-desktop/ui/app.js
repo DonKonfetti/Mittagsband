@@ -53,7 +53,7 @@ async function openPlan(){ try{ START=await core('load') }catch(e){ trouble(e); 
    auf dem alten Stand beruht, darf dann nicht mehr gespeichert werden. Solange das Neuladen läuft, kennt ihn womöglich schon der Kern,
    aber noch nicht die Oberfläche. */
 let queue=Promise.resolve(), waiting=0, epoch=0, loading=0;
-let undone=0, sent; // gescheiterte Änderungen; zuletzt abgeschicktes Formular
+let undone=0, sent; // gescheiterte oder noch offene Änderungen; zuletzt abgeschicktes Formular
 const outdated=mine=>mine!==epoch||loading>0;
 let jobs=0, begun=0; // Aufträge, die noch nicht fertig sind; alle bisherigen
 const serial=job=>{ jobs++; begun++; const r=queue.then(job), end=()=>{ jobs--; caughtUp() }; queue=r.then(end,end); return r };
@@ -77,26 +77,27 @@ function keepFocus(){ const a=document.activeElement, area=a?.closest('#nav,#mai
   const inWishes=!!a.closest('.wf'), who=()=>inWishes&&U.pid+' '+U.ws, before=who(), key=e=>JSON.stringify([e.id,{...e.dataset}]), mine=key(a), all=()=>$$(a.tagName,area).filter(e=>key(e)===mine&&!e.disabled), n=all().indexOf(a), marked=a.type==='search'&&[a.selectionStart,a.selectionEnd];
   return ()=>{ const l=before===who()?all():[], b=l[n]||l[0]||inWishes&&before===who()&&$$(`.wf [data-cb="${a.dataset.cb||a.dataset.d}"]:not(:disabled)`).at(-1)||$('[aria-current=step]'); b?.focus({preventScroll:true}); if(marked&&b?.type==='search')b.setSelectionRange(...marked) } }
 const redraw=()=>{ const focus=keepFocus(); render(); focus() };
-/* Zwischen Drücken und Loslassen darf der Schalter nicht verschwinden, sonst geht der Klick verloren. */
+/* Zwischen Drücken und Loslassen darf der Schalter nicht verschwinden, sonst geht der Klick verloren. Auch die Leertaste löst erst beim Loslassen aus. */
 addEventListener('pointerdown',e=>{ if(e.button===0)pressed=true },true);
+addEventListener('keydown',e=>{ if(e.key===' '&&e.target.matches?.('button,[type=checkbox]'))pressed=true },true);
 addEventListener('blur',e=>{ if(e.target===window)pressed=false }); // Losgelassen wird dann womöglich außerhalb.
-for(const name of ['pointerup','pointercancel'])addEventListener(name,()=>setTimeout(()=>{ pressed=false; caughtUp() }),true);
+for(const name of ['pointerup','pointercancel','keyup'])addEventListener(name,e=>{ if(name!=='keyup'||e.key===' ')setTimeout(()=>{ pressed=false; caughtUp() }) },true);
 /* Speichert sofort. Ginge dabei etwas verloren, nennt eine Rückfrage vorher die Folgen;
    Löschbefehle fragen immer. `question` ergänzt Titel, Erklärung und Knopftext. */
 const losses=l=>{ const parts=[l.wishes&&pl(l.wishes,'Wunsch','Wünsche'),l.offers&&pl(l.offers,'Kursangebot','Kursangebote'),l.allocations&&pl(l.allocations,'Zuteilung aus fertigen Listen','Zuteilungen aus fertigen Listen'),l.means&&'Ausgleichswerte für spätere Verteilungen'].filter(Boolean);
   return [parts.length&&`Dabei ${parts.length===1&&/^1 /.test(parts[0])?'geht':'gehen'} verloren: ${parts.join(', ')}.`,l.stale.length&&`Danach veraltet: die Verteilung von ${quoted(l.stale.map(id=>S.periods.find(p=>p.id===id)))}.`].filter(Boolean).join(' ') };
 const quoted=periods=>periods.map(p=>`„${p.name} ${yl(p.year)}“`).join(', ');
-const save=(command,args,message,question={},mine=epoch)=>serial(async()=>{ try{
+const save=(command,args,message,question={},mine=epoch,form=$('#dlg form'))=>serial(async()=>{ try{
   if(outdated(mine))throw {code:'conflict'};
   let r=await core(command,{...args,confirmed:false});
   if(r.confirm){ if(!await box(question.title||'Änderung speichern?',[losses(r.confirm),question.text?.(r.confirm)].filter(Boolean).join(' ')||'Das lässt sich nicht rückgängig machen.',question.yes||'Speichern und entfernen'))return false;
     /* Die Zustimmung gilt nur für die gezeigten Folgen. */
     if(outdated(mine))throw {code:'conflict'};
     r=await core(command,{...args,confirmed:true}) }
-  if(!waiting)S=r.saved; OPT={key:'',days:null}; toast(message); render(); return true }catch(e){ if(!fieldError(e))await failed(e); return false } });
-/* Nennt der Kern ein Feld des offenen Formulars, steht die Meldung dort. */
-function fieldError(e){ const name=e?.field, at=name&&$('#dlg').open&&$(`#dlg [data-e="${name}"]`); if(!at)return false;
-  undone++; err(name,e.message.replace(/(\d{4})-(\d\d)-(\d\d)/g,'$3.$2.$1')); return true }
+  if(!waiting)S=r.saved; OPT={key:'',days:null}; toast(message); render(); return true }catch(e){ if(!fieldError(e,form))await failed(e); return false } });
+/* Nennt der Kern ein Feld des abgeschickten, noch offenen Formulars, steht die Meldung dort. */
+function fieldError(e,form){ const name=e?.field, at=name&&shown(form)&&$(`#dlg [data-e="${name}"]`); if(!at)return false;
+  err(name,e.message.replace(/(\d{4})-(\d\d)-(\d\d)/g,'$3.$2.$1')); return true }
 
 /* ---------- Dialoge ---------- */
 /* Ein offener Dialog sperrt alles dahinter auch für Screenreader und hat deshalb eine eigene Meldung. */
@@ -117,14 +118,16 @@ const chip=(n,v,t,on)=>`<label><input type="checkbox" name="${n}" value="${esc(v
 /* `look` 'bar' reiht alle Tasten zu einer einzeiligen Leiste. */
 const chips=(n,list,on,look='')=>`<div class="chips ${look}" id="c-${n}">${list.map(([v,t])=>chip(n,v,t,on.includes(v))).join('')}</div>`;
 const group=(l,body)=>`<div class="f" role="group" aria-label="${l.replace(/<.*/,'').trim()}"><span>${l}</span>${body}</div>`;
+/* Ob gerade dieses Formular offen ist: Während es speichert, lässt es sich schließen und ein anderes öffnen. */
+const shown=form=>!!form?.isConnected&&$('#dlg').open;
 /* Ein Formular im Dialog. `save` und `del` melden mit true, dass der Dialog fertig ist. Ohne `save` gibt es nur „Schließen“. */
 function dialog({title,body,save,yes='Speichern',more,del,delText,back,init,wide}){ const d=$('#dlg'); let running=false;
   d.className=wide?'wide':''; d.innerHTML=`<form novalidate><h2 id="dlg-t">${esc(title)}</h2><div class="dc">${body}</div><div class="df">${del?`<button type="button" class="del" id="d-del">${BIN}${esc(delText)}</button>`:''}${back?'<button type="button" id="d-back">Zurück</button>':''}<span class="grow"></span><button type="button" id="d-no">${save?'Abbrechen':'Schließen'}</button>${more?'<button type="button" id="d-more">Speichern und nächster</button>':''}${save?`<button class="main">${esc(yes)}</button>`:''}</div></form><div class="toast" role="status"></div>`;
   const f=$('form',d), once=async job=>{ if(running)return; running=true; try{ await (sent=job()) }finally{ running=false } };
-  const run=again=>once(async()=>{ $$('.err',f).forEach(e=>e.textContent=''); const done=await save(new FormData(f));
-    if(done){ if(again)more(); else if(done!=='open')d.close() } else if($('#dlg').open)$$('.err',f).find(e=>e.textContent)?.parentElement.querySelector('input,select')?.focus() });
+  const run=again=>once(async()=>{ $$('.err',f).forEach(e=>e.textContent=''); const done=await save(new FormData(f)); if(done==='open'||!done&&shown(f))undone++;
+    if(!shown(f))return; if(done){ if(again)more(); else d.close() } else $$('.err',f).find(e=>e.textContent)?.parentElement.querySelector('input,select')?.focus() });
   f.addEventListener('input',e=>{const x=e.target.closest('.f')?.querySelector('.err');if(x)x.textContent=''}); f.onsubmit=e=>{e.preventDefault();if(save)run(false)};
-  $('#d-no').onclick=()=>d.close(); if(more)$('#d-more').onclick=()=>run(true); if(back)$('#d-back').onclick=back; if(del)$('#d-del').onclick=()=>once(async()=>{ if(await del())d.close() });
+  $('#d-no').onclick=()=>d.close(); if(more)$('#d-more').onclick=()=>run(true); if(back)$('#d-back').onclick=back; if(del)$('#d-del').onclick=()=>once(async()=>{ if(await del()&&shown(f))d.close() });
   /* Screenreader melden nur, was sich im sichtbaren Dialog ändert. */
   if(said)setTimeout(say,100); if(!d.open)d.showModal(); init?.(f); const a=$('[autofocus]',f)||$('button.main',f)||$('#d-no'); a.focus(); a.select?.() }
 /* Merkmale zum Ankreuzen; neue entstehen, sobald sie gespeichert werden. */
@@ -152,7 +155,7 @@ function studentDlg(k){ const p=P(),y=p.year,s=k?S.students[k]:{first:'',last:''
     /* Mehrere Schüler können gleich heißen: alle zeigen, damit niemand die falsche Vorgeschichte bekommt. */
     const twin=()=>{ const n=(f.first.value.trim()+' '+f.last.value.trim()).toLowerCase(), all=Object.keys(S.students).filter(q=>full(q).toLowerCase()===n), tell=apart(all);
       $('#twin').innerHTML=all.map(t=>`<div class="note warn"><span class="grow">${esc(full(t))} ${S.years[y][t]?'gibt es in diesem Schuljahr schon':'war schon einmal erfasst'}: ${esc(tell(t))}</span>${S.years[y][t]?'':`<button type="button" data-reuse="${esc(t)}">Wieder aufnehmen</button>`}</div>`).join('');
-      for(const b of $$('[data-reuse]',f))b.onclick=async()=>{ const t=b.dataset.reuse; if(!f.grade.value){ err('grade','Bitte die Klasse wählen.'); return f.grade.focus() } const q=S.students[t]; if(await save('save_student',input(t,q.first,q.last,q.gender,f.grade.value,f.group.value,'active',null,f.part.checked),full(t)+' wurde wieder aufgenommen.'))$('#dlg').close() } };
+      for(const b of $$('[data-reuse]',f))b.onclick=async()=>{ const t=b.dataset.reuse; if(!f.grade.value){ err('grade','Bitte die Klasse wählen.'); return f.grade.focus() } const q=S.students[t]; if(await save('save_student',input(t,q.first,q.last,q.gender,f.grade.value,f.group.value,'active',null,f.part.checked),full(t)+' wurde wieder aufgenommen.')&&shown(f))$('#dlg').close() } };
     f.first.oninput=f.last.oninput=twin },
   save:async()=>{ pendingMark(); const v=new FormData($('#dlg form')), first=v.get('first').trim(), last=v.get('last').trim(), gender=k?s.gender:v.get('gender'); let ok=true;
     if(!first)ok=err('first','Bitte den Vornamen eingeben.'); if(!last)ok=err('last','Bitte den Nachnamen eingeben.'); if(!v.get('grade'))ok=err('grade','Bitte die Klasse wählen.'); if(!gender)ok=err('gender','Bitte das Geschlecht wählen.'); if(!ok)return false;
@@ -207,9 +210,9 @@ function periodDlg(p,keep){ const src=newest(), v=keep||(p?{...p,wishes:p.max}:{
     if(!x.name)ok=err('name','Bitte einen Namen eingeben.'); if(!x.days.length)ok=err('days','Bitte mindestens einen Tag wählen.'); if(!ok)return false;
     if(p)return save('save_period',{period:x},'Die Periode wurde gespeichert.');
     /* Wer das Formular inzwischen geschlossen hat, will nichts mehr anlegen. */
-    const form=$('#dlg form'), mine=epoch, closed=()=>!form.isConnected||!$('#dlg').open;
-    let plan; try{ plan=await core('plan_period',{period:x}) }catch(e){ if(closed())trouble(e); else if(!fieldError(e))await failed(e); return false }
-    if(closed())return false; if(plan.rows.length){ undone++; takeDlg(x,plan,mine); return 'open' } return newPeriod(x,plan.year,mine) },
+    const form=$('#dlg form'), mine=epoch;
+    let plan; try{ plan=await core('plan_period',{period:x}) }catch(e){ if(!shown(form))trouble(e); else if(!fieldError(e,form))await failed(e); return false }
+    if(!shown(form))return false; if(plan.rows.length){ takeDlg(x,plan,mine); return 'open' } return newPeriod(x,plan.year,mine) },
   del:p&&(()=>save('delete_period',{period:p.id},'Die Periode wurde gelöscht.',{title:`${p.name} ${yl(p.year)} löschen?`,yes:'Löschen',text:l=>`Die Kursangebote und Listen dieser Periode werden gelöscht. ${l.students?`${pl(l.students,'bereits entfernter Schüler steht','bereits entfernte Schüler stehen')} nur noch in dieser Verteilung und ${l.students===1?'wird':'werden'} ganz gelöscht. Alle anderen Schüler bleiben erhalten.`:'Die Schüler bleiben erhalten.'}`})),delText:'Periode löschen' }) }
 /* Löschen umfasst immer das ganze Schuljahr, damit ein Abbruch nichts halb Gelöschtes hinterlässt. */
 function yearsDlg(){ const list=Object.keys(S.years).map(Number).sort((a,b)=>b-a);
@@ -432,7 +435,7 @@ const A={
       if(S)await box('Die Sicherung ist eingespielt',where?{html:where}:'Sie können jetzt weiterarbeiten.','');
       else await box('Eingespielt, aber nicht geöffnet',{html:`<p>Die Sicherung ist eingespielt. Die Planung ließ sich danach aber nicht öffnen. ${esc(START.error?.message||'Bitte starten Sie Mittagsband neu.')}</p>${where}`},''); $('[data-act=backup]')?.focus() }) },
   async dely(b){ if(busy()||deleting)return; deleting=true; const y=+b.dataset.v, n=Object.keys(S.years[y]).length, all=S.periods.filter(p=>p.year===y); const done=await save('delete_school_year',{year:y},`Das Schuljahr ${yl(y)} wurde gelöscht.`,{title:`Schuljahr ${yl(y)} löschen?`,yes:'Löschen',text:l=>(all.length?`${all.length===1?'Die Periode':'Die Perioden'} ${quoted(all)} ${all.length===1?'wird':'werden'} mit allen Kursangeboten und Listen gelöscht. `:'')+(n?`Die Angaben zu ${pl(n,'Schüler','Schülern')} in diesem Schuljahr werden gelöscht. `:'')+(l.students?`${pl(l.students,'Schüler kommt danach nirgends mehr vor und wird','Schüler kommen danach nirgends mehr vor und werden')} ganz gelöscht.`:n?'Ihre Namen bleiben erhalten, weil andere Daten darauf verweisen.':'Darin sind keine Schüler erfasst.')}); deleting=false;
-    if(done&&$('#dlg').open){ if(Object.keys(S.years).length)yearsDlg(); else $('#dlg').close() } },
+    if(done&&b.isConnected&&$('#dlg').open){ if(Object.keys(S.years).length)yearsDlg(); else $('#dlg').close() } },
   news(){studentDlg()}, stud(b){studentDlg(b.dataset.v)},
   ws(b){ U.ws=b.dataset.v; render(); $('.wf input')?.focus() }, wprev(){wmove(-1)}, wnext(){wmove(1)},
   wx(b){ const d=+b.dataset.d,i=+b.dataset.i,w=[...P().wishes[U.ws][d]]; w.splice(i,1); setWishes(d,w); $(`#w${d}-${i}`)?.focus() },

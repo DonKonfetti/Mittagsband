@@ -123,13 +123,14 @@ const shown=form=>!!form?.isConnected&&$('#dlg').open;
 /* Ein Formular im Dialog. `save` und `del` melden mit true, dass der Dialog fertig ist. Ohne `save` gibt es nur „Schließen“. */
 function dialog({title,body,save,yes='Speichern',more,del,delText,back,init,wide}){ const d=$('#dlg'); let running=false;
   d.className=wide?'wide':''; d.innerHTML=`<form novalidate><h2 id="dlg-t">${esc(title)}</h2><div class="dc">${body}</div><div class="df">${del?`<button type="button" class="del" id="d-del">${BIN}${esc(delText)}</button>`:''}${back?'<button type="button" id="d-back">Zurück</button>':''}<span class="grow"></span><button type="button" id="d-no">${save?'Abbrechen':'Schließen'}</button>${more?'<button type="button" id="d-more">Speichern und nächster</button>':''}${save?`<button class="main">${esc(yes)}</button>`:''}</div></form><div class="toast" role="status"></div>`;
-  const f=$('form',d), once=async job=>{ if(running)return; running=true; try{ await (sent=job()) }finally{ running=false } };
-  const run=again=>once(async()=>{ $$('.err',f).forEach(e=>e.textContent=''); const done=await save(new FormData(f)); if(done==='open'||!done&&shown(f))undone++;
-    if(!shown(f))return; if(done){ if(again)more(); else d.close() } else $$('.err',f).find(e=>e.textContent)?.parentElement.querySelector('input,select')?.focus() });
+  const f=$('form',d), once=(job,next=()=>d.close())=>{ if(running)return; running=true;
+    return sent=(async()=>{ try{ const done=await job(), here=shown(f); if(done==='open'||!done&&here)undone++; if(done&&here)next(); return done }finally{ running=false } })() };
+  const run=again=>once(async()=>{ $$('.err',f).forEach(e=>e.textContent=''); const done=await save(new FormData(f));
+    if(!done&&shown(f))$$('.err',f).find(e=>e.textContent)?.parentElement.querySelector('input,select')?.focus(); return done },again?more:undefined);
   f.addEventListener('input',e=>{const x=e.target.closest('.f')?.querySelector('.err');if(x)x.textContent=''}); f.onsubmit=e=>{e.preventDefault();if(save)run(false)};
-  $('#d-no').onclick=()=>d.close(); if(more)$('#d-more').onclick=()=>run(true); if(back)$('#d-back').onclick=back; if(del)$('#d-del').onclick=()=>once(async()=>{ if(await del()&&shown(f))d.close() });
+  $('#d-no').onclick=()=>d.close(); if(more)$('#d-more').onclick=()=>run(true); if(back)$('#d-back').onclick=()=>running||back(); if(del)$('#d-del').onclick=()=>once(del);
   /* Screenreader melden nur, was sich im sichtbaren Dialog ändert. */
-  if(said)setTimeout(say,100); if(!d.open)d.showModal(); init?.(f); const a=$('[autofocus]',f)||$('button.main',f)||$('#d-no'); a.focus(); a.select?.() }
+  if(said)setTimeout(say,100); if(!d.open)d.showModal(); init?.(f,once); const a=$('[autofocus]',f)||$('button.main',f)||$('#d-no'); a.focus(); a.select?.() }
 /* Merkmale zum Ankreuzen; neue entstehen, sobald sie gespeichert werden. */
 const marksField=(label,on,other=[],info='')=>group(label,`${chips('marks',S.marks.filter(m=>!other.includes(m)).map(m=>[m,m]),on)}<button type="button" class="quiet" id="mknew" style="padding:0">+ Neues Merkmal</button>${info}`);
 function marksInit(f){ $('#mknew').onclick=e=>{ e.target.outerHTML='<div class="row" style="margin-top:6px"><input id="mkn" autocomplete="off" placeholder="z. B. Schulsanitäter" aria-label="Neues Merkmal" style="width:220px"><button type="button" id="mka">Hinzufügen</button></div>'; $('#mkn').focus();
@@ -149,13 +150,13 @@ function studentDlg(k){ const p=P(),y=p.year,s=k?S.students[k]:{first:'',last:''
   ${marksField('Merkmale',r.marks,r.other,r.other.length?`<p class="mut">Hat einen anderen Wert als Ja oder Nein und bleibt unverändert: ${esc(r.other.join(', '))}</p>`:'')}
   ${k?field('status',`Status im Schuljahr ${yl(y)}`,`<select name="status">${opts(STAT,r.status)}</select>`,0):''}
   <label class="ck"><input type="checkbox" name="part"${!k||p.part.includes(k)?' checked':''}>Nimmt an „${esc(p.name)} ${yl(y)}“ teil</label>${k?'<p class="mut" id="d-hint" role="status"></p>':''}`,
-  init:f=>{ marksInit(f);
+  init:(f,once)=>{ marksInit(f);
     /* Der Status ändert die Teilnahme nicht von selbst; der Hinweis verhindert Überraschungen. */
     if(k){ const hint=()=>$('#d-hint').textContent=f.status.value!=='active'&&f.part.checked?`Der Schüler ist ${STAT[f.status.value]}, wird in dieser Periode aber weiter verteilt. Zum Herausnehmen das Häkchen entfernen.`:f.status.value==='active'&&r.status!=='active'&&!f.part.checked?'Der Schüler ist aktiv, nimmt an dieser Periode aber noch nicht teil.':''; f.status.onchange=f.part.onchange=hint; return hint() }
     /* Mehrere Schüler können gleich heißen: alle zeigen, damit niemand die falsche Vorgeschichte bekommt. */
     const twin=()=>{ const n=(f.first.value.trim()+' '+f.last.value.trim()).toLowerCase(), all=Object.keys(S.students).filter(q=>full(q).toLowerCase()===n), tell=apart(all);
       $('#twin').innerHTML=all.map(t=>`<div class="note warn"><span class="grow">${esc(full(t))} ${S.years[y][t]?'gibt es in diesem Schuljahr schon':'war schon einmal erfasst'}: ${esc(tell(t))}</span>${S.years[y][t]?'':`<button type="button" data-reuse="${esc(t)}">Wieder aufnehmen</button>`}</div>`).join('');
-      for(const b of $$('[data-reuse]',f))b.onclick=async()=>{ const t=b.dataset.reuse; if(!f.grade.value){ err('grade','Bitte die Klasse wählen.'); return f.grade.focus() } const q=S.students[t]; if(await save('save_student',input(t,q.first,q.last,q.gender,f.grade.value,f.group.value,'active',null,f.part.checked),full(t)+' wurde wieder aufgenommen.')&&shown(f))$('#dlg').close() } };
+      for(const b of $$('[data-reuse]',f))b.onclick=()=>once(async()=>{ const t=b.dataset.reuse; if(!f.grade.value){ err('grade','Bitte die Klasse wählen.'); f.grade.focus(); return false } const q=S.students[t]; return save('save_student',input(t,q.first,q.last,q.gender,f.grade.value,f.group.value,'active',null,f.part.checked),full(t)+' wurde wieder aufgenommen.') }) };
     f.first.oninput=f.last.oninput=twin },
   save:async()=>{ pendingMark(); const v=new FormData($('#dlg form')), first=v.get('first').trim(), last=v.get('last').trim(), gender=k?s.gender:v.get('gender'); let ok=true;
     if(!first)ok=err('first','Bitte den Vornamen eingeben.'); if(!last)ok=err('last','Bitte den Nachnamen eingeben.'); if(!v.get('grade'))ok=err('grade','Bitte die Klasse wählen.'); if(!gender)ok=err('gender','Bitte das Geschlecht wählen.'); if(!ok)return false;
@@ -449,7 +450,13 @@ const A={
       if(e.code==='canceled')toast('Abgebrochen. Es wurde nichts geändert.'); else if(e.code!=='infeasible')await failed(e) } caughtUp() },
   stop(b){ b.disabled=true; b.textContent='Wird abgebrochen …'; halt() },
   lt(b){U.lt=b.dataset.v;render();$('[data-act=lt][aria-pressed=true]').focus()}, ld(b){U.ld=+b.dataset.v;render();$('[data-act=ld][aria-pressed=true]').focus()}, print(){ $('#print').innerHTML=printPages(); window.print() } };
-document.addEventListener('click',e=>{ if(e.target.closest('[data-part]'))return; const b=e.target.closest('[data-act]'); if(b)A[b.dataset.act](b) });
+/* Formulare zeigen gespeicherte Werte und schicken sie wieder mit. Läuft noch ein Auftrag, öffnen sie deshalb erst danach:
+   Sonst schriebe das Formular den Wert von vorher zurück, oder ein Konflikt schlösse es samt Eingaben. */
+const FORMS=['newp','editp','newc','course','offer','news','stud','years']; let wanted;
+async function openForm(b){ const mine=wanted={}, where=()=>[epoch,U.pid,U.step].join(), at=where(), hint=setTimeout(()=>toast('Bitte warten Sie, bis alles gespeichert ist.'),400);
+  while(jobs)await queue; clearTimeout(hint); if(wanted===mine&&at===where()&&!$('dialog[open]'))A[b.dataset.act](b) }
+document.addEventListener('click',e=>{ if(e.target.closest('[data-part]'))return; const b=e.target.closest('[data-act]'); if(!b)return; if(!FORMS.includes(b.dataset.act))return A[b.dataset.act](b);
+  if(!reloading())jobs?openForm(b):A[b.dataset.act](b) });
 document.addEventListener('change',async e=>{ const t=e.target;
   if(t.dataset.part){ const k=t.dataset.part,on=t.checked; await save('set_participation',{period:U.pid,student:k,included:on},`${full(k)} nimmt ${on?'':'nicht mehr '}teil.`)||rows(); $(`[data-part="${CSS.escape(k)}"]`)?.focus() }
   if(t.id==='fg'){U.fg=t.value;rows()} if(t.id==='fh'){U.fh=t.value;rows()} if(t.id==='wo'){U.open=t.checked;wlist()} });

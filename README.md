@@ -23,7 +23,7 @@ Die [fachliche Planung](docs/Mittagsband-Planung.md#ziele) beschreibt die Regeln
 - **Planen:** Schuljahre und Perioden anlegen, Schüler ins nächste Schuljahr und Kurse aus einer früheren Periode übernehmen.
 - **Bedingungen:** Kurse nach Plätzen, Klassenstufe, Geschlecht und eigenen Merkmalen begrenzen.
 - **Prüfen:** Vor dem Verteilen feststellen, ob alle einen zulässigen Platz finden, und sonst zeigen, wo Plätze fehlen.
-- **Verteilen:** Die beste Verteilung berechnen und kennzeichnen, falls die Zeit für den Nachweis nicht reicht. In einem Testfall mit 500 erfundenen Schülern dauerte das mit der CLI je nach Rechner 1,5 bis 3,7 Sekunden ([Messwerte](docs/Entwicklung.md#dauer-einer-verteilung)).
+- **Verteilen:** Nach der besten Verteilung suchen. Reicht die Zeit nicht für den Nachweis, dass es keine bessere gibt, wird die beste gefundene gespeichert und gekennzeichnet. In einem Testfall mit 500 erfundenen Schülern dauerte die Verteilung mit der CLI je nach Rechner 1,5 bis 3,7 Sekunden ([Messwerte](docs/Entwicklung.md#dauer-einer-verteilung)).
 - **Auswerten:** Kennzahlen und Listen nach Kurs und Schüler ausgeben, in der Desktop-Oberfläche auch nach Stammgruppe und zum Drucken.
 - **Sichern:** Die ganze Planung in eine Datei speichern und wieder einspielen.
 
@@ -33,7 +33,7 @@ Bedienen lässt sich Mittagsband auf drei Wegen, die denselben Datenbestand verw
 
 ## Installation
 
-Die [Installationsanleitung](docs/Installation.md) zeigt, wie Sie Mittagsband von der [Release-Seite](https://github.com/DonKonfetti/Mittagsband/releases) herunterladen, trotz der Warnungen von Windows und macOS starten, aktualisieren und entfernen. Wer möchte, kann es auch [selbst bauen](docs/Entwicklung.md#bauen-und-starten).
+Die [Installationsanleitung](docs/Installation.md) zeigt, wie Sie eine veröffentlichte Version von der [Release-Seite](https://github.com/DonKonfetti/Mittagsband/releases) herunterladen, trotz der Warnungen von Windows und macOS starten, aktualisieren und entfernen. Wer möchte, kann Mittagsband auch [selbst bauen](docs/Entwicklung.md#bauen-und-starten).
 
 ## KI-Agenten anbinden
 

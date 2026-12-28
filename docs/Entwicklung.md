@@ -15,7 +15,7 @@ Alle fachlichen Regeln stehen im Kern. HiGHS rechnet im selben Prozess; Abbruch 
 
 ## Bauen und starten
 
-Fertige Pakete gibt es bei den [Releases](https://github.com/DonKonfetti/Mittagsband/releases), siehe [Installation](Installation.md). Dieser Abschnitt beschreibt den Bau aus dem Quelltext.
+Fertige Pakete liegen jedem veröffentlichten [Release](https://github.com/DonKonfetti/Mittagsband/releases) bei, siehe [Installation](Installation.md). Dieser Abschnitt beschreibt den Bau aus dem Quelltext.
 
 Die Toolchain steht in `rust-toolchain.toml`. SQLite und HiGHS werden mitkompiliert. Das braucht einen C- und C++-Compiler, CMake und libclang (Fedora: `gcc-c++ cmake clang-libs`, Ubuntu: `g++ cmake libclang-dev`, Windows: Visual Studio Build Tools, CMake und LLVM, macOS: Xcode und CMake). Die Desktop-Oberfläche braucht unter Linux zusätzlich die Entwicklungspakete von WebKitGTK 4.1; die [Pipeline](../.github/workflows/rust.yml) nennt sie.
 

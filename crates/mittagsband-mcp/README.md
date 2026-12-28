@@ -15,8 +15,6 @@ claude mcp add --scope user mittagsband -- /pfad/mittagsband-mcp --data-dir /pfa
 codex mcp add mittagsband -- /pfad/mittagsband-mcp --data-dir /pfad/planung
 ```
 
-Der Server liegt auch in den [Paketen](../../docs/Entwicklung.md#pakete) mit CLI und Oberfläche: unter Linux als `/usr/bin/mittagsband-mcp`, unter macOS als `Mittagsband.app/Contents/MacOS/mittagsband-mcp`, unter Windows neben den anderen EXE-Dateien.
-
 | Option | Bedeutung |
 | --- | --- |
 | `--data-dir ORDNER` | Ordner mit der Planung, als vollständiger Pfad: Der Agent bestimmt, in welchem Ordner der Server startet. Ohne die Option gilt wie bei CLI und Oberfläche `.mittagsband` im Benutzerverzeichnis. Auch `--data-dir=ORDNER`; ein leerer Wert bedeutet den üblichen Ordner, für die Erweiterung von Claude Desktop. |

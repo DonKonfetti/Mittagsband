@@ -1,6 +1,6 @@
 # Steuerung durch KI-Agenten über MCP – Konzept
 
-**Status:** Konzept vom 23.12.2026, am 25.12.2026 vom Benutzer freigegeben. Umgesetzt sind M1, die [Operationen im Kern](#operationen-in-prepare_changes), M2, M3 und M4: Der [Server](../crates/mittagsband-mcp/README.md) liest und ändert die Planung und verteilt. Von M5 gibt es die [Einrichtung](MCP-Einrichtung.md); die [Abnahme](MCP-Abnahme.md) mit Claude Desktop und ChatGPT-Desktop steht aus. Die Einzelheiten dürfen sich bei der Umsetzung ändern, die Punkte unter [Entscheidungen](#entscheidungen) nur mit seiner Zustimmung. Der Abgleich mit dem Code gilt für den Stand mit Stammgruppen und eingebautem HiGHS. Den Arbeitsstand führen die [Aufgabenpakete](Aufgabenpakete.md#offen--mcp-server-über-stdio).
+**Status:** Konzept vom 23.12.2026, am 25.12.2026 vom Benutzer freigegeben. Umgesetzt sind M1, die [Operationen im Kern](#operationen-in-prepare_changes), M2, M3 und M4: Der [Server](../crates/mittagsband-mcp/README.md) liest und ändert die Planung und verteilt. Von M5 gibt es die [Einrichtung](MCP-Einrichtung.md); die [Abnahme](MCP-Abnahme.md) mit Claude Desktop und ChatGPT-Desktop ist unter Windows erfolgt und steht unter macOS aus. Die Einzelheiten dürfen sich bei der Umsetzung ändern, die Punkte unter [Entscheidungen](#entscheidungen) nur mit seiner Zustimmung. Der Abgleich mit dem Code gilt für den Stand mit Stammgruppen und eingebautem HiGHS. Den Arbeitsstand führen die [Aufgabenpakete](Aufgabenpakete.md#offen--mcp-server-über-stdio).
 
 ## Ziel
 
@@ -476,7 +476,7 @@ Die Agenten merken sich den vollständigen Pfad zum Server. Wird die Datei versc
 | --- | --- | --- |
 | **Claude Code** | `claude mcp add --scope user mittagsband -- /pfad/mittagsband-mcp`; ein vorhandener Eintrag muss vorher entfernt werden | `~/.claude.json` |
 | **Codex CLI, IDE-Erweiterung, ChatGPT-Desktop** | `codex mcp add mittagsband -- /pfad/mittagsband-mcp`; gilt auf demselben Rechner für alle drei. In ChatGPT auch unter Einstellungen → MCP servers → STDIO, danach neu starten. | `~/.codex/config.toml` |
-| **Claude Desktop** (Windows, macOS) | Erweiterung `Mittagsband-….mcpb` per Doppelklick; fragt den Datenordner ab | verwaltet Claude Desktop |
+| **Claude Desktop** (Windows, macOS) | Erweiterung `Mittagsband-….mcpb` per Drag and Drop in den Einstellungen; fragt den Datenordner ab | verwaltet Claude Desktop |
 
 **Später:**
 

@@ -66,11 +66,12 @@ async function refresh(){ due=true; if(looking||!quiet())return; looking=true; d
   caughtUp() }
 /* Anzeigen und Übernehmen ohne Pause seit `quiet`, damit kein Formular mit dem alten Stand dazwischenkommt. */
 function showStored({id,file,view}){ const focus=keepFocus(); S=view; epoch++; OPT={key:'',days:null}; U.fail=null; Object.assign(START,{file,error:null,damaged:false});
-  adopting=invoke('adopt_stored',{id}).then(()=>{},()=>{ adopting=undefined; setTimeout(resync); throw {code:'conflict'} }); adopting.catch(()=>{}); render(); focus(); toast('Die Planung wurde an anderer Stelle geändert und neu geladen.') }
+  adopting=invoke('adopt_stored',{id}).then(()=>{},()=>{ adopting=undefined; resync(); throw {code:'conflict'} }); adopting.catch(()=>{}); render(); focus(); toast('Die Planung wurde an anderer Stelle geändert und neu geladen.') }
 /* Der Fokus kehrt auf dasselbe Bedienelement zurück, aber nie in die Wünsche eines anderen Schülers. */
 function keepFocus(){ const a=document.activeElement, area=a?.closest('#nav,#main'); if(!area)return ()=>{};
   const inWishes=!!a.closest('.wf'), who=()=>inWishes&&U.pid+' '+U.ws, before=who(), key=e=>JSON.stringify([e.id,{...e.dataset}]), mine=key(a), all=()=>$$(a.tagName,area).filter(e=>key(e)===mine&&!e.disabled), n=all().indexOf(a), marked=a.type==='search'&&[a.selectionStart,a.selectionEnd];
   return ()=>{ const l=before===who()?all():[], b=l[n]||l[0]||inWishes&&before===who()&&$$(`.wf [data-cb="${a.dataset.cb||a.dataset.d}"]:not(:disabled)`).at(-1)||$('[aria-current=step]'); b?.focus({preventScroll:true}); if(marked&&b?.type==='search')b.setSelectionRange(...marked) } }
+const redraw=()=>{ const focus=keepFocus(); render(); focus() };
 /* Zwischen Drücken und Loslassen darf der Schalter nicht verschwinden, sonst geht der Klick verloren. */
 addEventListener('pointerdown',e=>{ if(e.button===0)pressed=true },true);
 addEventListener('blur',e=>{ if(e.target===window)pressed=false }); // Losgelassen wird dann womöglich außerhalb.
@@ -395,12 +396,14 @@ function printPages(){ const p=P(),r=p.result,ks=byName(assigned(r)),grade=k=>S.
 /* Laufendes im Kern abbrechen; wiederholen, falls er den Auftrag gerade erst annimmt. */
 function halt(){ U.stop=true; const again=()=>{ if(U.busy&&U.stop){ invoke('cancel'); setTimeout(again,100) } }; again() }
 const busy=()=>U.busy&&(toast(`Bitte warten Sie, bis die Verteilung fertig ist.`),true);
+/* Der Kern kennt den neuen Stand womöglich schon; eine Zustimmung zum gezeigten gälte dann für einen anderen. */
+const reloading=()=>loading>0&&(toast('Die Planung wird gerade neu geladen. Bitte versuchen Sie es noch einmal.'),true);
 let deleting=false, opening=false; // gegen doppelte Klicks
 const A={
   async again(b){ b.disabled=true; await boot() },
   async create(b){ b.disabled=true; try{ await core('create'); await boot() }catch(e){ await failed(e); await boot() } },
-  open(b){ if(busy())return; const p=S.periods.find(p=>p.id===b.dataset.v); Object.assign(U,{pid:p.id,step:p.result&&!p.result.stale?5:1,q:'',fg:'',fh:'',ws:'',fail:null}); render(); refresh() },
-  step(b){ if(busy())return; U.step=+b.dataset.v; render(); if(U.step===3)$$('.wf input').find(i=>!i.disabled&&!i.value)?.focus({preventScroll:true}); refresh() },
+  open(b){ if(busy())return; const p=S.periods.find(p=>p.id===b.dataset.v); Object.assign(U,{pid:p.id,step:p.result&&!p.result.stale?5:1,q:'',fg:'',fh:'',ws:'',fail:null}); redraw(); refresh() },
+  step(b){ if(busy())return; U.step=+b.dataset.v; redraw(); if(U.step===3)$$('.wf input').find(i=>!i.disabled&&!i.value)?.focus({preventScroll:true}); refresh() },
   newp(){ if(!busy())periodDlg() }, editp(){ if(!busy())periodDlg(P()) }, newc(){courseDlg()}, course(b){courseDlg(b.dataset.v)}, offer(b){offerDlg(b.dataset.v,+b.dataset.d,b.dataset.o)},
   years(){ if(!busy())yearsDlg() }, backup(){ if(!busy())backupDlg() },
   async about(){ if(busy())return; try{ const info=await core('about'); if(U.busy||$('dialog[open]'))return; aboutDlg(info); $('#dlg').addEventListener('close',()=>$('[data-act=about]')?.focus(),{once:true}) }catch(e){ await failed(e) } },
@@ -425,11 +428,11 @@ const A={
   news(){studentDlg()}, stud(b){studentDlg(b.dataset.v)},
   ws(b){ U.ws=b.dataset.v; render(); $('.wf input')?.focus() }, wprev(){wmove(-1)}, wnext(){wmove(1)},
   wx(b){ const d=+b.dataset.d,i=+b.dataset.i,w=[...P().wishes[U.ws][d]]; w.splice(i,1); setWishes(d,w); $(`#w${d}-${i}`)?.focus() },
-  async run(){ const p=P(), mine=epoch, gone=p.result?.leftover; if(p.result&&!await box('Neu verteilen?','Die bisherigen Listen werden durch neue ersetzt.'+(gone?` ${pl(gone,'bereits entfernter Schüler steht','bereits entfernte Schüler stehen')} nur noch darin und ${gone===1?'wird':'werden'} ganz gelöscht.`:''),'Neu verteilen'))return;
+  async run(){ if(reloading())return; const p=P(), mine=epoch, gone=p.result?.leftover; if(p.result&&!await box('Neu verteilen?','Die bisherigen Listen werden durch neue ersetzt.'+(gone?` ${pl(gone,'bereits entfernter Schüler steht','bereits entfernte Schüler stehen')} nur noch darin und ${gone===1?'wird':'werden'} ganz gelöscht.`:''),'Neu verteilen'))return;
     if(U.busy||P()?.id!==p.id)return;
     /* Die Zustimmung gilt nur für die gezeigten Folgen. */
-    if(mine!==epoch)return A.run(); begun++; U.busy='run'; U.stop=false; U.fail=null; render(); $('[data-act=stop]')?.focus(); await queue;
-    if(U.stop||mine!==epoch){ U.busy=false; render(); caughtUp(); return U.stop?toast('Abgebrochen. Es wurde nichts geändert.'):undefined }
+    if(outdated(mine))return A.run(); begun++; U.busy='run'; U.stop=false; U.fail=null; render(); $('[data-act=stop]')?.focus(); await queue;
+    if(U.stop||outdated(mine)){ U.busy=false; render(); caughtUp(); return U.stop?toast('Abgebrochen. Es wurde nichts geändert.'):reloading() }
     try{ S=await core('allocate',{period:p.id}); U.busy=false; U.step=5; render(); toast('Alle Schüler sind verteilt.') }
     catch(e){ trouble(e); U.busy=false; if(e.code==='infeasible')U.fail=e.message; render(); ($('[data-act=run]:not(:disabled)')||$('#main button'))?.focus();
       if(e.code==='canceled')toast('Abgebrochen. Es wurde nichts geändert.'); else if(e.code!=='infeasible')await failed(e) } caughtUp() },

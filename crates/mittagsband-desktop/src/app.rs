@@ -38,6 +38,8 @@ pub struct App {
     source: Source,
     /// Fehlt, solange keine Planung geöffnet ist.
     snapshot: Mutex<Option<Arc<Snapshot>>>,
+    /// Stand eines anderen Programms, bis die Oberfläche ihn zeigt.
+    found: Mutex<Option<Found>>,
     /// Änderungen laufen nacheinander; Lesen wartet nicht auf sie.
     pub writing: Mutex<()>,
     job: Mutex<Option<Context>>,
@@ -45,6 +47,21 @@ pub struct App {
     pub pending: Mutex<Option<crate::backup::Pending>>,
     /// Gezeigte Einrichtung eines Agenten bis zur Entscheidung des Benutzers.
     pub agent_plan: Mutex<Option<mittagsband_core::agents::Plan>>,
+}
+
+struct Found {
+    id: String,
+    /// Stand, mit dem verglichen wurde.
+    shown: Option<Arc<Snapshot>>,
+    stored: Arc<Snapshot>,
+}
+
+/// Von einem anderen Programm geänderter Stand; gilt erst nach [`App::adopt_stored`].
+#[derive(Debug, Serialize)]
+pub struct Change {
+    pub id: String,
+    pub file: String,
+    pub view: view::View,
 }
 
 #[derive(Debug, Serialize)]
@@ -145,6 +162,7 @@ impl App {
             service,
             source,
             snapshot: Mutex::new(snapshot),
+            found: Mutex::new(None),
             writing: Mutex::new(()),
             job: Mutex::new(None),
             pending: Mutex::new(None),
@@ -263,6 +281,49 @@ impl App {
     pub fn reload(&self) -> Result<view::View> {
         let _writing = lock(&self.writing);
         Ok(self.replace(self.service.snapshot(&Context::background())?))
+    }
+
+    /// Nachsehen, ob ein anderes Programm die Planung geändert hat. Der gezeigte Stand gilt weiter:
+    /// Öffnet der Benutzer inzwischen ein Formular, beruht es auf ihm, und sein Speichern muss
+    /// weiterhin als Konflikt auffallen.
+    pub fn check_stored(&self) -> Result<Option<Change>> {
+        lock(&self.found).take();
+        let ctx = Context::background().with_timeout(Duration::from_secs(5));
+        let shown = lock(&self.snapshot).clone();
+        let Some(stored) = self.service.changed_since(&ctx, shown.as_deref())? else {
+            return Ok(None);
+        };
+        let change = Change {
+            id: application::new_id()?,
+            file: self.service.active_path()?.display().to_string(),
+            view: view::build(&stored),
+        };
+        *lock(&self.found) = Some(Found {
+            id: change.id.clone(),
+            shown,
+            stored: Arc::new(stored),
+        });
+        Ok(Some(change))
+    }
+
+    /// Die Oberfläche zeigt den gefundenen Stand; ab jetzt beruhen Änderungen auf ihm.
+    pub fn adopt_stored(&self, id: &str) -> Result<()> {
+        let _writing = lock(&self.writing);
+        let found = lock(&self.found).take_if(|found| found.id == id);
+        let mut snapshot = lock(&self.snapshot);
+        let current = |found: &Found| match (&found.shown, &*snapshot) {
+            (Some(shown), Some(current)) => Arc::ptr_eq(shown, current),
+            (shown, current) => shown.is_none() && current.is_none(),
+        };
+        let found = found.filter(current).ok_or_else(|| {
+            Error::new(
+                "conflict",
+                "Der Stand hat sich inzwischen noch einmal geändert.",
+            )
+        })?;
+        logging::allow();
+        *snapshot = Some(found.stored);
+        Ok(())
     }
 
     pub fn save_student(&self, input: StudentInput, confirmed: bool) -> Result<Reply> {

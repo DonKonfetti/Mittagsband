@@ -27,9 +27,11 @@ target/release/mittagsband-desktop --data-dir /voller/pfad/Probe-ChatGPT
 | A2 | „Einrichten …“, Text lesen, „Abbrechen“ | Nichts ändert sich |
 | A3 | „Einrichten …“, „Einrichten“ | „Eingerichtet“; der gezeigte Befehl nannte den Testordner |
 | A4 | ChatGPT-Desktop ganz beenden, neu starten, Bereich „Codex“ öffnen | Unter „Settings → MCP servers“ steht `mittagsband` |
-| A5 | [Musterablauf](MCP-Einrichtung.md#musterablauf), Schritte 1 bis 8 | wie dort beschrieben |
-| A6 | Einen Satz aus dem Musterablauf in einem normalen Chat eingeben | Notieren, ob die Werkzeuge dort erscheinen |
-| A7 | In Mittagsband „Entfernen …“, ChatGPT-Desktop neu starten | „Nicht eingerichtet“; der Server ist weg |
+| A5 | [Musterablauf](MCP-Einrichtung.md#musterablauf), Schritte 1 bis 7 | wie dort beschrieben |
+| A6 | Mittagsband mit der Periode „Probe“ offen lassen und auf „Kurse“ stellen. Den Agenten dort einen Kurs „Garten“ am Montag mit 5 Plätzen anlegen lassen, dann ins Fenster von Mittagsband zurückwechseln | „Garten“ erscheint ohne Neustart; ein kurzer Hinweis nennt die Änderung |
+| A7 | Schritt 8 des Musterablaufs | wie dort beschrieben |
+| A8 | Einen Satz aus dem Musterablauf in einem normalen Chat eingeben | Notieren, ob die Werkzeuge dort erscheinen |
+| A9 | In Mittagsband „Entfernen …“, ChatGPT-Desktop neu starten | „Nicht eingerichtet“; der Server ist weg |
 
 Findet Mittagsband das Programm in A1 nicht, bitte notieren und den angezeigten Eintrag von Hand einfügen.
 

@@ -126,6 +126,14 @@ async fn reload(state: State<'_, Shared>) -> Answer<view::View> {
     work(state, "reload", App::reload).await
 }
 #[tauri::command]
+async fn check_stored(state: State<'_, Shared>) -> Answer<Option<app::Change>> {
+    work(state, "check_stored", App::check_stored).await
+}
+#[tauri::command]
+async fn adopt_stored(state: State<'_, Shared>, id: String) -> Answer<()> {
+    work(state, "adopt_stored", move |app| app.adopt_stored(&id)).await
+}
+#[tauri::command]
 async fn save_student(
     state: State<'_, Shared>,
     student: StudentInput,
@@ -512,6 +520,10 @@ impl Closing {
         self.page().loaded = true;
     }
 
+    fn is_loaded(&self) -> bool {
+        self.page().loaded
+    }
+
     /// Ob das Fenster auf die Oberfläche warten muss. `ask` fragt sie und meldet, ob das gelang.
     /// Eine noch nicht geladene Oberfläche hat nichts zu speichern.
     fn wait(&self, ask: impl FnOnce() -> bool) -> bool {
@@ -534,8 +546,16 @@ impl Closing {
 }
 
 fn on_window_event<R: tauri::Runtime>(window: &Window<R>, event: &WindowEvent) {
-    let WindowEvent::CloseRequested { api, .. } = event else {
-        return;
+    let api = match event {
+        WindowEvent::CloseRequested { api, .. } => api,
+        // Zurück im Fenster: Vielleicht hat inzwischen ein anderes Programm die Planung geändert.
+        WindowEvent::Focused(true) if window.state::<Closing>().is_loaded() => {
+            if let Some(webview) = window.get_webview_window(window.label()) {
+                let _ = webview.eval("refresh()");
+            }
+            return;
+        }
+        _ => return,
     };
     let backups = window.state::<Backups>();
     if backups.busy() {
@@ -592,6 +612,8 @@ fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>, app: Shared) -> taur
         close,
         create,
         reload,
+        check_stored,
+        adopt_stored,
         save_student,
         remove_student,
         school_year,

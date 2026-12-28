@@ -21,8 +21,11 @@ const U={pid:'',step:1,q:'',fg:'',fh:'',wq:'',open:false,ws:'',lt:'k',ld:1,busy:
 let START={}; // Antwort von `load`: Speicherort, Lesefehler, Rechenprogramm
 
 /* ---------- Kern ---------- */
+/* `adopting`: Zeigt die Oberfläche schon einen neuen Stand, wartet jeder Aufruf, bis auch der Kern ihn verwendet. */
+let adopting;
+const core=async(command,args)=>{ await adopting; return invoke(command,args) };
 /* Fehler sind danach immer Objekte; Tauri lehnt manche Aufrufe nur mit einem Text ab. */
-const core=(command,args)=>window.__TAURI__.core.invoke(command,args).catch(e=>{ throw e instanceof Object?e:Object.assign(new Error(e==null?'Unbekannter Fehler':String(e)),{name:'string'}) });
+const invoke=(command,args)=>window.__TAURI__.core.invoke(command,args).catch(e=>{ throw e instanceof Object?e:Object.assign(new Error(e==null?'Unbekannter Fehler':String(e)),{name:'string'}) });
 /* Unerwartete Fehler ins Betriebsprotokoll: nur Art und Stelle, denn ihr Text kann Namen enthalten.
    Fehler mit `code` hat der Kern gemeldet und schon selbst festgehalten. */
 const reported=new WeakSet(); // Derselbe Fehler kann mehrere Fehlerbehandlungen durchlaufen.
@@ -38,13 +41,36 @@ async function failed(e){ trouble(e);
 /* Gespeicherten Stand zeigen. Ist er nicht mehr lesbar, nichts Ungespeichertes stehen lassen.
    Ein offenes Formular beruht auf dem alten Stand und würde ihn beim Speichern zurückholen, daher schließen. */
 async function resync(){ try{ S=await core('reload'); epoch++; $('#dlg').close(); OPT={key:'',days:null}; render() }catch(e){ trouble(e); await boot() } }
-async function boot(){ try{ START=await core('load') }catch(e){ trouble(e); START={...START,view:null,error:{message:e?.message||String(e)}} }
+async function boot(){ booting=true; try{ START=await core('load') }catch(e){ trouble(e); START={...START,view:null,error:{message:e?.message||String(e)}} }
   S=START.view; epoch++; OPT={key:'',days:null}; if(!S)$('#dlg').close();
-  $('#trial').hidden=!START.examples; $('#solver').textContent=START.examples?'Testberechnung ohne HiGHS: gute, aber nicht garantiert beste Verteilung.':''; render() }
+  $('#trial').hidden=!START.examples; $('#solver').textContent=START.examples?'Testberechnung ohne HiGHS: gute, aber nicht garantiert beste Verteilung.':''; booting=false; render(); caughtUp() }
 /* Änderungen laufen nacheinander. `epoch` steigt, sobald der Stand neu geladen wurde: Was noch
    auf dem alten Stand beruht, darf dann nicht mehr gespeichert werden. */
 let queue=Promise.resolve(), waiting=0, epoch=0;
-const serial=job=>{ const r=queue.then(job); queue=r.then(()=>{},()=>{}); return r };
+let jobs=0, begun=0; // Aufträge, die noch nicht fertig sind; alle bisherigen
+const serial=job=>{ jobs++; begun++; const r=queue.then(job), end=()=>{ jobs--; caughtUp() }; queue=r.then(end,end); return r };
+/* ---------- Änderungen durch andere Programme ---------- */
+/* Geprüft wird beim Zurückwechseln ins Fenster (das Programm ruft dann `refresh` auf) und beim Wechsel
+   von Schritt oder Periode. Neu geladen wird nie dazwischen: Formulare, angefangene Eingaben und alles,
+   was noch gespeichert wird, beruhen auf dem gezeigten Stand. `caughtUp` holt es danach nach. */
+let booting=true, leaving=false, pressed=false, looking=false, due=false;
+const quiet=()=>!booting&&!leaving&&!pressed&&!jobs&&!U.busy&&!blocked&&!CB?.inp.isConnected&&!$('dialog[open]');
+const caughtUp=()=>{ if(due)refresh() };
+async function refresh(){ due=true; if(looking||!quiet())return; looking=true; due=false; const at=epoch+begun;
+  try{ const change=await core('check_stored'); if(change){ if(at===epoch+begun&&quiet())showStored(change); else due=true } }
+  /* Gerade gesperrt oder nicht lesbar: Der gezeigte Stand bleibt, die nächste Gelegenheit prüft wieder. */
+  catch(e){ trouble(e); due=true; return }finally{ looking=false }
+  caughtUp() }
+/* Anzeigen und Übernehmen ohne Pause seit `quiet`, damit kein Formular mit dem alten Stand dazwischenkommt. */
+function showStored({id,file,view}){ const focus=keepFocus(); S=view; epoch++; OPT={key:'',days:null}; U.fail=null; Object.assign(START,{file,error:null,damaged:false});
+  adopting=invoke('adopt_stored',{id}).then(()=>{},()=>{ setTimeout(resync) }); render(); focus(); toast('Die Planung wurde an anderer Stelle geändert und neu geladen.') }
+/* Der Fokus kehrt auf dasselbe Bedienelement zurück, aber nie in die Wünsche eines anderen Schülers. */
+function keepFocus(){ const a=document.activeElement, area=a?.closest('#nav,#main'); if(!area)return ()=>{};
+  const inWishes=!!a.closest('.wf'), who=()=>inWishes&&U.pid+' '+U.ws, before=who(), key=e=>JSON.stringify([e.id,{...e.dataset}]), mine=key(a), all=()=>$$(a.tagName,area).filter(e=>key(e)===mine), n=all().indexOf(a), marked=a.type==='search'&&[a.selectionStart,a.selectionEnd];
+  return ()=>{ const l=before===who()?all():[], b=l[n]||l[0]||$('[aria-current=step]'); b?.focus({preventScroll:true}); if(marked&&b?.type==='search')b.setSelectionRange(...marked) } }
+/* Zwischen Drücken und Loslassen darf der Schalter nicht verschwinden, sonst geht der Klick verloren. */
+addEventListener('pointerdown',e=>{ if(e.button===0)pressed=true },true);
+for(const name of ['pointerup','pointercancel'])addEventListener(name,()=>setTimeout(()=>{ pressed=false; caughtUp() }),true);
 /* Speichert sofort. Ginge dabei etwas verloren, nennt eine Rückfrage vorher die Folgen;
    Löschbefehle fragen immer. `question` ergänzt Titel, Erklärung und Knopftext. */
 const losses=l=>{ const parts=[l.wishes&&pl(l.wishes,'Wunsch','Wünsche'),l.offers&&pl(l.offers,'Kursangebot','Kursangebote'),l.allocations&&pl(l.allocations,'Zuteilung aus fertigen Listen','Zuteilungen aus fertigen Listen'),l.means&&'Ausgleichswerte für spätere Verteilungen'].filter(Boolean);
@@ -301,7 +327,7 @@ function cbOpen(inp,all=false){ const p=P(),d=+inp.dataset.cb,i=+inp.dataset.i,w
   u.innerHTML=l.map((x,n)=>`<li role="option" id="cbo${n}" data-o="${esc(x.o.id)}" aria-selected="${n===on}" class="${n===on?'on':''}"${x.no?' aria-disabled="true"':''}>${esc(cname(x.o))}${x.no?`<small>${esc(x.no)}</small>`:''}</li>`).join('')||`<li aria-disabled="true">${ok?'Kein Kurs gefunden':'Kurse werden geladen …'}</li>`;
   inp.after(u); inp.setAttribute('aria-expanded','true'); on<0?inp.removeAttribute('aria-activedescendant'):inp.setAttribute('aria-activedescendant','cbo'+on); CB={inp,d,i,all};
   u.onmousedown=e=>{ e.preventDefault(); const li=e.target.closest('li[data-o]'); if(li&&!li.hasAttribute('aria-disabled'))cbPick(li.dataset.o) } }
-function cbClose(){ if(!CB)return; const {inp,d,i}=CB; CB=null; $('.cb ul')?.remove(); if(!inp.isConnected)return; inp.setAttribute('aria-expanded','false'); inp.removeAttribute('aria-activedescendant'); const o=P().offers.find(o=>o.id===P().wishes[U.ws]?.[d]?.[i]); inp.value=o?cname(o):'' }
+function cbClose(){ if(!CB)return; const {inp,d,i}=CB; CB=null; $('.cb ul')?.remove(); if(!inp.isConnected)return; inp.setAttribute('aria-expanded','false'); inp.removeAttribute('aria-activedescendant'); const o=P().offers.find(o=>o.id===P().wishes[U.ws]?.[d]?.[i]); inp.value=o?cname(o):''; caughtUp() }
 function cbPick(o){ const {d,i}=CB; CB=null; const w=[...(P().wishes[U.ws]?.[d]||[])]; w[i]=o; setWishes(d,w); const f=$$('.wf input'); (f.slice(f.findIndex(x=>x.id===`w${d}-${i}`)+1).find(x=>!x.disabled)||$('#wnext')).focus() }
 /* Sofort anzeigen und der Reihe nach speichern, damit schnelles Tippen nicht auf den Kern wartet. */
 const lost=new Set(); let why='';
@@ -311,7 +337,7 @@ function setWishes(day,offers){ const p=P(),k=U.ws,name=full(k),mine=epoch; (p.w
     if(!waiting&&lost.size){ const text=`${why} Bitte prüfen Sie die Wünsche von ${[...lost].join(', ')} und tragen Sie Fehlendes neu ein.`; lost.clear(); why=''; await box('Wünsche nicht vollständig gespeichert',text.trim(),'') } }) }
 /* Ruft das Programm beim Schließen des Fensters auf. Geht beim Speichern etwas schief, bleibt es offen. */
 function stillBusy(){ if(blocked)$('#wait-t').textContent='Mittagsband wartet noch auf den Datenträger. Antwortet er nicht, können Sie das Fenster nach einer Minute schließen. Prüfen Sie danach, ob die Sicherung vollständig ist.' }
-async function closing(){ if(choosing)return core('close',{ready:true}); const mine=epoch; halt(); await queue; core('close',{ready:mine===epoch}) }
+async function closing(){ if(choosing)return core('close',{ready:true}); const mine=epoch; leaving=true; halt(); await queue; try{ await core('close',{ready:mine===epoch}) }finally{ leaving=false; caughtUp() } }
 function wmove(s){ const p=P(),l=U.open?byName(p.part).filter(k=>k===U.ws||!hasW(p,k)):wl(p); if(l.length<2)return toast(U.open?'Alle Schüler haben Wünsche.':'Kein weiterer Schüler in der Liste.');
   U.ws=l[(l.indexOf(U.ws)+s+l.length)%l.length]; render(); $('.wl [aria-current]')?.scrollIntoView({block:'nearest'}); $('.wf input')?.focus() }
 
@@ -367,8 +393,8 @@ let deleting=false, opening=false; // gegen doppelte Klicks
 const A={
   async again(b){ b.disabled=true; await boot() },
   async create(b){ b.disabled=true; try{ await core('create'); await boot() }catch(e){ await failed(e); await boot() } },
-  open(b){ if(busy())return; const p=S.periods.find(p=>p.id===b.dataset.v); Object.assign(U,{pid:p.id,step:p.result&&!p.result.stale?5:1,q:'',fg:'',fh:'',ws:'',fail:null}); render() },
-  step(b){ if(busy())return; U.step=+b.dataset.v; render(); if(U.step===3)$$('.wf input').find(i=>!i.disabled&&!i.value)?.focus({preventScroll:true}) },
+  open(b){ if(busy())return; const p=S.periods.find(p=>p.id===b.dataset.v); Object.assign(U,{pid:p.id,step:p.result&&!p.result.stale?5:1,q:'',fg:'',fh:'',ws:'',fail:null}); render(); refresh() },
+  step(b){ if(busy())return; U.step=+b.dataset.v; render(); if(U.step===3)$$('.wf input').find(i=>!i.disabled&&!i.value)?.focus({preventScroll:true}); refresh() },
   newp(){ if(!busy())periodDlg() }, editp(){ if(!busy())periodDlg(P()) }, newc(){courseDlg()}, course(b){courseDlg(b.dataset.v)}, offer(b){offerDlg(b.dataset.v,+b.dataset.d,b.dataset.o)},
   years(){ if(!busy())yearsDlg() }, backup(){ if(!busy())backupDlg() },
   async about(){ if(busy())return; try{ const info=await core('about'); if(U.busy||$('dialog[open]'))return; aboutDlg(info); $('#dlg').addEventListener('close',()=>$('[data-act=about]')?.focus(),{once:true}) }catch(e){ await failed(e) } },
@@ -394,11 +420,11 @@ const A={
   ws(b){ U.ws=b.dataset.v; render(); $('.wf input')?.focus() }, wprev(){wmove(-1)}, wnext(){wmove(1)},
   wx(b){ const d=+b.dataset.d,i=+b.dataset.i,w=[...P().wishes[U.ws][d]]; w.splice(i,1); setWishes(d,w); $(`#w${d}-${i}`)?.focus() },
   async run(){ const p=P(), gone=p.result?.leftover; if(p.result&&!await box('Neu verteilen?','Die bisherigen Listen werden durch neue ersetzt.'+(gone?` ${pl(gone,'bereits entfernter Schüler steht','bereits entfernte Schüler stehen')} nur noch darin und ${gone===1?'wird':'werden'} ganz gelöscht.`:''),'Neu verteilen'))return;
-    if(U.busy||P()?.id!==p.id)return; const mine=epoch; U.busy='run'; U.stop=false; U.fail=null; render(); $('[data-act=stop]')?.focus(); await queue;
-    if(U.stop||mine!==epoch){ U.busy=false; render(); return U.stop?toast('Abgebrochen. Es wurde nichts geändert.'):undefined }
+    if(U.busy||P()?.id!==p.id)return; const mine=epoch; begun++; U.busy='run'; U.stop=false; U.fail=null; render(); $('[data-act=stop]')?.focus(); await queue;
+    if(U.stop||mine!==epoch){ U.busy=false; render(); caughtUp(); return U.stop?toast('Abgebrochen. Es wurde nichts geändert.'):undefined }
     try{ S=await core('allocate',{period:p.id}); U.busy=false; U.step=5; render(); toast('Alle Schüler sind verteilt.') }
     catch(e){ trouble(e); U.busy=false; if(e.code==='infeasible')U.fail=e.message; render(); ($('[data-act=run]:not(:disabled)')||$('#main button'))?.focus();
-      if(e.code==='canceled')toast('Abgebrochen. Es wurde nichts geändert.'); else if(e.code!=='infeasible')await failed(e) } },
+      if(e.code==='canceled')toast('Abgebrochen. Es wurde nichts geändert.'); else if(e.code!=='infeasible')await failed(e) } caughtUp() },
   stop(b){ b.disabled=true; b.textContent='Wird abgebrochen …'; halt() },
   lt(b){U.lt=b.dataset.v;render();$('[data-act=lt][aria-pressed=true]').focus()}, ld(b){U.ld=+b.dataset.v;render();$('[data-act=ld][aria-pressed=true]').focus()}, print(){ $('#print').innerHTML=printPages(); window.print() } };
 document.addEventListener('click',e=>{ if(e.target.closest('[data-part]'))return; const b=e.target.closest('[data-act]'); if(b)A[b.dataset.act](b) });
@@ -414,5 +440,6 @@ document.addEventListener('keydown',e=>{ const t=e.target; if((e.ctrlKey||e.meta
   if(e.key==='ArrowDown'||e.key==='ArrowUp'){ e.preventDefault(); if(!CB)return cbOpen(t,true); if(!li.length)return; li[i]?.classList.remove('on'); li[i]?.setAttribute('aria-selected','false'); const n=li[(i+(e.key==='ArrowDown'?1:-1)+li.length)%li.length]; n.classList.add('on'); n.setAttribute('aria-selected','true'); t.setAttribute('aria-activedescendant',n.id); CB.moved=true; n.scrollIntoView({block:'nearest'}) }
   if(e.key==='Enter'){ e.preventDefault(); if(CB&&li[i]&&(CB.moved||t.value.trim()))cbPick(li[i].dataset.o); else { cbClose(); const f=$$('.wf input'); (f.slice(f.indexOf(t)+1).find(x=>!x.disabled)||$('#wnext')).focus() } }
   if(e.key==='Escape')cbClose() });
+for(const d of $$('dialog'))d.addEventListener('close',caughtUp);
 
 boot();

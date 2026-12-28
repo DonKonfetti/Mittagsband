@@ -182,7 +182,7 @@ jobs:
             echo "--- $test"
             bash tests/xvfb.sh node "tests/$test.mjs" "$EXECUTABLE" "$SCREENSHOTS/$test" || failed+=" $test"
           done
-          for test in erststart sicherung; do
+          for test in erststart sicherung aenderungen; do
             echo "--- $test"
             bash tests/xvfb.sh node "tests/$test.mjs" "$EXECUTABLE" "$cli" "$SCREENSHOTS/$test" || failed+=" $test"
           done

@@ -1077,3 +1077,47 @@ fn importing_initial_periods_and_participants_has_no_participation_notices() {
     let review = app.prepare_change(&ctx, &empty, snapshot.input).unwrap();
     assert!(review.notices().is_empty());
 }
+
+#[test]
+fn changes_of_other_programs_are_found_and_nothing_else() {
+    let (dir, app, shown) = setup();
+    let ctx = Context::background();
+    let other = Service::new(dir.path(), None);
+    let files = names(dir.path());
+    assert_eq!(app.changed_since(&ctx, Some(&shown)).unwrap(), None);
+
+    // Same number of records and characters.
+    let mut student = shown.input.students[0].clone();
+    student.first_name = student.first_name.chars().rev().collect();
+    let review = prepare_student(&other, &shown, student).unwrap();
+    let changed = other.commit(&ctx, &review).unwrap();
+    let found = app.changed_since(&ctx, Some(&shown)).unwrap();
+    assert_eq!(found.as_ref(), Some(&changed));
+    assert_eq!(app.changed_since(&ctx, Some(&changed)).unwrap(), None);
+    assert_eq!(app.changed_since(&ctx, None).unwrap(), Some(changed));
+    assert_eq!(names(dir.path()), files);
+}
+
+#[test]
+fn looking_for_changes_neither_creates_nor_hides_anything() {
+    let (_dir, _, shown) = setup();
+    let ctx = Context::background();
+    let dir = tempfile::tempdir().unwrap();
+    let app = Service::new(dir.path().join("neu"), None);
+    assert_eq!(app.changed_since(&ctx, None).unwrap(), None);
+    // The plan shown before is gone: an error, not an empty state.
+    assert_eq!(
+        error_code(app.changed_since(&ctx, Some(&shown))),
+        "not_initialized"
+    );
+    assert!(!app.directory.exists());
+
+    app.init(&ctx).unwrap();
+    let db = rusqlite::Connection::open(&app.db_path).unwrap();
+    db.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    let short = Context::background().with_timeout(std::time::Duration::from_millis(200));
+    assert!(app.changed_since(&short, Some(&shown)).is_err());
+    db.execute_batch("ROLLBACK").unwrap();
+    let found = app.changed_since(&ctx, Some(&shown)).unwrap();
+    assert_eq!(found, Some(Snapshot::default()));
+}

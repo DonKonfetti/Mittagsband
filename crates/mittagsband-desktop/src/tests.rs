@@ -940,6 +940,96 @@ fn concurrent_change_is_reported_and_reloaded() {
     saved(app.save_student(mia("p3"), false).unwrap());
 }
 
+/// Bestand mit einem weiteren Kurs, wie ihn ein KI-Agent oder die CLI anlegt.
+fn with_course(name: &str) -> String {
+    let chor = r#"{"id":"c1","name":"Chor","leader":""}"#;
+    OWN.replace(
+        chor,
+        &format!(r#"{chor},{{"id":"neu","name":"{name}","leader":""}}"#),
+    )
+}
+fn own_plan() -> (tempfile::TempDir, App) {
+    let directory = tempfile::tempdir().unwrap();
+    let app = App::own(directory.path());
+    app.create().unwrap();
+    import_own(directory.path());
+    assert!(app.start().view.is_some());
+    (directory, app)
+}
+
+#[test]
+fn changes_by_other_programs_are_shown_without_a_restart() {
+    let (directory, app) = own_plan();
+    let student = || StudentInput {
+        marks: Some(vec![]),
+        ..mia("p1")
+    };
+    assert!(app.check_stored().unwrap().is_none());
+    import_data(directory.path(), &with_course("Garten"));
+    let change = app.check_stored().unwrap().unwrap();
+    assert_eq!(change.view.courses.len(), 2);
+
+    // Bis zur Übernahme gilt der gezeigte Stand: Ein Formular darauf überschreibt nichts.
+    assert_eq!(app.snapshot_input().courses.len(), 1);
+    assert_eq!(
+        code(app.save_student(student(), false).unwrap_err()),
+        "conflict"
+    );
+    app.adopt_stored(&change.id).unwrap();
+    assert_eq!(app.snapshot_input().courses.len(), 2);
+    assert!(app.check_stored().unwrap().is_none());
+    let view = saved(app.save_student(student(), false).unwrap());
+    assert_eq!((view.courses.len(), view.students.len()), (2, 2));
+    // Eigene Änderungen gelten nicht als fremde.
+    assert!(app.check_stored().unwrap().is_none());
+}
+
+#[test]
+fn an_outdated_find_is_never_adopted() {
+    let (directory, app) = own_plan();
+    import_data(directory.path(), &with_course("Garten"));
+    let first = app.check_stored().unwrap().unwrap();
+    let second = app.check_stored().unwrap().unwrap();
+    assert_eq!(code(app.adopt_stored(&first.id).unwrap_err()), "conflict");
+    // Inzwischen neu geladen und selbst gespeichert.
+    app.reload().unwrap();
+    let student = StudentInput {
+        marks: Some(vec![]),
+        ..mia("p1")
+    };
+    saved(app.save_student(student, false).unwrap());
+    assert_eq!(code(app.adopt_stored(&second.id).unwrap_err()), "conflict");
+    assert_eq!(app.snapshot_input().students.len(), 2);
+}
+
+#[test]
+fn a_plan_created_or_restored_elsewhere_is_found() {
+    let directory = tempfile::tempdir().unwrap();
+    let (app, other) = (App::own(directory.path()), App::own(directory.path()));
+    assert!(app.start().view.is_none());
+    assert!(app.check_stored().unwrap().is_none());
+    other.create().unwrap();
+    import_own(directory.path());
+    let created = app.check_stored().unwrap().unwrap();
+    assert_eq!(created.view.periods.len(), 1);
+    app.adopt_stored(&created.id).unwrap();
+
+    let backup = directory.path().join("sicherung.json");
+    import_data(directory.path(), &with_course("Garten"));
+    other.save_backup(&backup).unwrap();
+    // Eine unlesbare Datei ist kein neuer Stand; der gezeigte bleibt.
+    std::fs::write(&app.service.db_path, "keine Datenbank").unwrap();
+    assert!(app.check_stored().is_err());
+    assert_eq!(app.snapshot_input().courses.len(), 1);
+    let preview = other.read_backup(&backup).unwrap();
+    other.restore_backup(&preview.id, "1").unwrap();
+    let restored = app.check_stored().unwrap().unwrap();
+    assert_eq!(restored.view.courses.len(), 2);
+    assert_ne!(restored.file, created.file);
+    app.adopt_stored(&restored.id).unwrap();
+    assert!(app.check_stored().unwrap().is_none());
+}
+
 #[test]
 fn test_solver_scales_to_large_schools() {
     let (_directory, app) = app(500, Duration::ZERO);
@@ -973,6 +1063,16 @@ fn zeiten_des_speicherns() {
         service.commit(&ctx, &review).unwrap();
         let committed = start.elapsed();
         view::build(&snapshot);
+        let looking = Instant::now();
+        let current = service.snapshot(&ctx).unwrap();
+        let loaded = looking.elapsed();
+        assert!(
+            service
+                .changed_since(&ctx, Some(&current))
+                .unwrap()
+                .is_none()
+        );
+        println!("Fremde Änderung suchen {:?}", looking.elapsed() - loaded);
         println!(
             "Prüfen {prepared:?}, Speichern samt Neulesen {:?}, Ansicht {:?}",
             committed - prepared,

@@ -26,6 +26,12 @@ def privacy():
     return re.search(r'pub const PRIVACY: &str = "([^"]+)";', source)[1]
 
 
+def workspace_version():
+    # tomllib needs Python 3.11, the scripts run with 3.10.
+    return re.search(r'(?ms)^\[workspace\.package\]$.*?^version = "([^"]+)"$',
+                     (ROOT / "Cargo.toml").read_text(encoding="utf-8"))[1]
+
+
 def manifest(version, system, server):
     return {
         "manifest_version": "0.3",
@@ -108,9 +114,7 @@ def main():
     names = SYSTEMS.get((platform.system(), platform.machine()))
     if names is None:
         sys.exit(f"No extension for {platform.system()} {platform.machine()}")
-    # tomllib needs Python 3.11, the scripts run with 3.10.
-    version = re.search(r'(?ms)^\[workspace\.package\]$.*?^version = "([^"]+)"$',
-                        (ROOT / "Cargo.toml").read_text(encoding="utf-8"))[1]
+    version = workspace_version()
     package = ROOT / "dist" / f"Mittagsband-{version}-{names[0]}.mcpb"
     package.parent.mkdir(exist_ok=True)
     pack(server, version, names[1], package)

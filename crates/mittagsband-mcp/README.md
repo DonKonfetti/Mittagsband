@@ -124,7 +124,7 @@ CLAUDE_CONFIG_DIR=/pfad/leer CODEX_HOME=/pfad/leer mittagsband --data-dir /pfad/
 
 ### Erweiterung für Claude Desktop
 
-`python3 scripts/mcpb.py target/release/mittagsband-mcp` packt den gebauten Server mit den Lizenzhinweisen nach `dist/`, entpackt die Datei wieder und startet den Server daraus so, wie Claude Desktop es tut. Die Pipeline macht das auf allen drei Plattformen, lädt die Datei aber nicht hoch.
+`python3 scripts/mcpb.py target/release/mittagsband-mcp` packt den gebauten Server mit den Lizenzhinweisen nach `dist/`, entpackt die Datei wieder und startet den Server daraus so, wie Claude Desktop es tut. Die Pipeline macht das auf allen drei Plattformen mit dem Server aus den Paketen. Hochgeladen wird die Datei nur für ein [Release](../../README.md#release).
 
 ### Echte Agenten
 

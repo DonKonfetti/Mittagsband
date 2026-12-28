@@ -61,7 +61,7 @@ const serial=job=>{ jobs++; begun++; const r=queue.then(job), end=()=>{ jobs--; 
 /* Geprüft wird beim Zurückwechseln ins Fenster (das Programm ruft dann `refresh` auf) und beim Wechsel
    von Schritt oder Periode. Neu geladen wird nie dazwischen: Formulare, angefangene Eingaben und alles,
    was noch gespeichert wird, beruhen auf dem gezeigten Stand. `caughtUp` holt es danach nach. */
-const pressed=new Set(); let leaving=false, looking=false, due=false;
+const pressed=new Map(); let leaving=false, looking=false, due=false;
 const quiet=()=>!loading&&!leaving&&!pressed.size&&!jobs&&!U.busy&&!blocked&&!CB?.inp.isConnected&&!$('dialog[open]');
 const caughtUp=()=>{ if(due)refresh() };
 async function refresh(){ due=true; if(looking||!quiet())return; looking=true; due=false; const at=epoch+begun;
@@ -78,10 +78,11 @@ function keepFocus(){ const a=document.activeElement, area=a?.closest('#nav,#mai
   return ()=>{ const l=before===who()?all():[], b=l[n]||l[0]||inWishes&&before===who()&&$$(`.wf [data-cb="${a.dataset.cb||a.dataset.d}"]:not(:disabled)`).at(-1)||$('[aria-current=step]'); b?.focus({preventScroll:true}); if(marked&&b?.type==='search')b.setSelectionRange(...marked) } }
 const redraw=()=>{ const focus=keepFocus(); render(); focus() };
 /* Zwischen Drücken und Loslassen darf der Schalter nicht verschwinden, sonst geht der Klick verloren. Auch die Leertaste löst erst beim Loslassen aus. */
-addEventListener('pointerdown',e=>{ if(e.button===0)pressed.add(e.pointerId) },true);
-addEventListener('keydown',e=>{ if(e.key===' '&&e.target.matches?.('button,[type=checkbox]'))pressed.add('space') },true);
+addEventListener('pointerdown',e=>{ if(e.button===0)pressed.set(e.pointerId,{}) },true);
+addEventListener('keydown',e=>{ if(e.key===' '&&e.target.matches?.('button,[type=checkbox]'))pressed.set('space',{}) },true);
 addEventListener('blur',e=>{ if(e.target===window)pressed.clear() }); // Losgelassen wird dann womöglich außerhalb.
-const released=what=>setTimeout(()=>{ pressed.delete(what); caughtUp() });
+/* Erst nach dem Klick, den das Loslassen auslöst, und nur, wenn nicht schon wieder gedrückt wurde. */
+const released=what=>{ const press=pressed.get(what); setTimeout(()=>{ if(pressed.get(what)===press)pressed.delete(what); caughtUp() }) };
 for(const name of ['pointerup','pointercancel'])addEventListener(name,e=>released(e.pointerId),true);
 addEventListener('keyup',e=>{ if(e.key===' ')released('space') },true);
 /* Speichert sofort. Ginge dabei etwas verloren, nennt eine Rückfrage vorher die Folgen;

@@ -47,7 +47,7 @@ const boot=()=>load(openPlan);
 let loads=Promise.resolve();
 function load(job){ loading++; const r=loads.then(job).finally(()=>{ loading--; caughtUp() }); loads=r.catch(()=>{}); return r }
 async function openPlan(){ try{ START=await core('load') }catch(e){ trouble(e); START={...START,view:null,error:{message:e?.message||String(e)}} }
-  S=START.view; epoch++; OPT={key:'',days:null}; if(!S)$('#dlg').close();
+  S=START.view; epoch++; OPT={key:'',days:null}; $('#dlg').close();
   $('#trial').hidden=!START.examples; $('#solver').textContent=START.examples?'Testberechnung ohne HiGHS: gute, aber nicht garantiert beste Verteilung.':''; render() }
 /* Änderungen laufen nacheinander. `epoch` steigt, sobald der Stand neu geladen wurde: Was noch
    auf dem alten Stand beruht, darf dann nicht mehr gespeichert werden. Solange das Neuladen läuft, kennt ihn womöglich schon der Kern,
@@ -405,7 +405,7 @@ const reloading=()=>loading>0&&(toast('Die Planung wird gerade neu geladen. Bitt
 let deleting=false, opening=false; // gegen doppelte Klicks
 const A={
   async again(b){ b.disabled=true; await boot() },
-  async create(b){ b.disabled=true; try{ await core('create'); await boot() }catch(e){ await failed(e); await boot() } },
+  create(b){ b.disabled=true; return serial(async()=>{ try{ await core('create') }catch(e){ await failed(e) } await boot() }) },
   open(b){ if(busy())return; const p=S.periods.find(p=>p.id===b.dataset.v); Object.assign(U,{pid:p.id,step:p.result&&!p.result.stale?5:1,q:'',fg:'',fh:'',ws:'',fail:null}); redraw(); refresh() },
   step(b){ if(busy())return; U.step=+b.dataset.v; redraw(); if(U.step===3)$$('.wf input').find(i=>!i.disabled&&!i.value)?.focus({preventScroll:true}); refresh() },
   newp(){ if(!busy())periodDlg() }, editp(){ if(!busy())periodDlg(P()) }, newc(){courseDlg()}, course(b){courseDlg(b.dataset.v)}, offer(b){offerDlg(b.dataset.v,+b.dataset.d,b.dataset.o)},

@@ -7,6 +7,7 @@ Diese Regeln gelten für das gesamte Repository. Explizite Benutzeranweisungen h
 Mittagsband ist eine lokale Kursplanung in Rust mit SQLite und dem statisch eingebundenen Solver HiGHS. CLI, Desktop-Oberfläche und MCP-Server verwenden denselben Anwendungskern. Die Desktop-Oberfläche verwendet Tauri. Zielplattformen sind Windows/x64, Linux/x64 und macOS/ARM64. Mittagsband greift nicht auf das Netz zu und startet keinen externen Solver.
 
 - [README.md](README.md): Einstieg, Architektur und Prüfkommandos.
+- [Installation.md](docs/Installation.md): Anleitung für Benutzer der fertigen Pakete.
 - [Mittagsband-Planung.md](docs/Mittagsband-Planung.md): Datenmodell, fachliche Regeln und bestätigte Entscheidungen.
 - [Aufgabenpakete.md](docs/Aufgabenpakete.md): aktueller Arbeitsstand, Prioritäten und Abnahmekriterien.
 - [Datenformat.md](docs/Datenformat.md): JSON-Dateien und Datenbank, Schema 1.

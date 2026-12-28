@@ -4,6 +4,8 @@
 
 ## Einstieg
 
+Wo die CLI nach der Installation liegt und wie sie sich unter Windows und macOS aufrufen lässt, steht in der [Installationsanleitung](Installation.md#cli-und-mcp-server-finden).
+
 ```sh
 mittagsband --data-dir ./planung init
 mittagsband --data-dir ./planung import --input examples/planning.json --strict

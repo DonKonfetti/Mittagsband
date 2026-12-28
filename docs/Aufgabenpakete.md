@@ -28,8 +28,9 @@ Entscheidung vom 23.12.2026: Es gibt noch keine Benutzer und keine alten Dateien
   - Entschieden am 27.12.2026: Die [Visual-C++-Laufzeit](Lizenzprüfung-HiGHS.md#statische-visual-c-laufzeit) bleibt statisch gelinkt. Microsofts Liste nennt einen Teil der eingebundenen Bibliotheken nicht; dieses Risiko nimmt das Projekt an.
   - Erledigt: `scripts/package.py` baut die [Pakete](../README.md#pakete) samt Lizenzhinweisen. Die Pipeline installiert das RPM unter Fedora 45 und das DEB unter Ubuntu 22.04 in je einem neuen Container, entpackt die ZIP-Dateien in einen neuen Ordner und startet jeweils alle drei Programme.
   - RPM und DEB baut nicht Tauri: Sein Bundler legt ungefragt ein fertiges GStreamer-Plugin bei, das die Lizenzhinweise nicht abdecken.
-  - Umgesetzt, aber noch nicht mit einem echten Tag erprobt: Der [Release-Workflow](../README.md#release) legt für einen Tag `v*` einen Entwurf mit allen Paketen, den `.mcpb`-Dateien und Prüfsummen an. Bis T4 abgeschlossen ist, sind Releases Vorabversionen mit dem Hinweis „nicht für echte Schülerdaten“.
-  - Offen: erster Lauf mit einem Tag, Anleitung.
+  - Erledigt: Der [Release-Workflow](../README.md#release) legt für einen Tag `v*` einen Entwurf mit allen Paketen, den `.mcpb`-Dateien und Prüfsummen an. Bis T4 abgeschlossen ist, sind Releases Vorabversionen mit dem Hinweis „nicht für echte Schülerdaten“. Der [erste Lauf vom 28.12.2026](https://github.com/DonKonfetti/Mittagsband/actions/runs/52311040936) für `v0.1.0` am Stand `fa255fb` bestand auf allen drei Systemen; die Dateien im Entwurf sind bytegleich mit den geprüften.
+  - Erledigt: [Anleitung](Installation.md) zu Installation, Warnungen wegen fehlender Signatur und Pfaden. Die Schritte für Windows und macOS stützen sich auf Angaben von Microsoft und Apple.
+  - Offen: Anleitung auf echten Rechnern mit Windows und macOS prüfen, zusammen mit T4 und M5; `v0.1.0` veröffentlichen.
 - [ ] Klären, ob das Programm auf den verwalteten Schulrechnern starten darf.
 
 Nicht enthalten sind Import und Export in der Oberfläche, eine dunkle Darstellung und weitere Einstellungen. Drucken ist unter Windows und macOS ungeprüft. Eine Verschlüsselung der Sicherungen mit Kennwort ist eine Idee; zu klären wären vergessene Kennwörter und die Verträglichkeit mit der CLI.

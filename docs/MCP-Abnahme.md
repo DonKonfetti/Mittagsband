@@ -41,7 +41,7 @@ Findet Mittagsband das Programm in A1 nicht, bitte notieren und den angezeigten 
 
 | Nr. | Schritt | Erwartet |
 | --- | --- | --- |
-| B1 | Die `.mcpb`-Datei aus dem Release oder aus `dist/` doppelklicken | Claude Desktop zeigt Name, Beschreibung mit Datenschutzhinweis und „Ordner mit der Planung“ |
+| B1 | Die `.mcpb`-Datei aus dem Release oder aus `dist/` wie in der [Anleitung](MCP-Einrichtung.md#claude-desktop) in die Erweiterungen von Claude Desktop ziehen | Claude Desktop zeigt Name, Beschreibung mit Datenschutzhinweis und „Ordner mit der Planung“ |
 | B2 | Den Ordner `Probe-Claude` wählen und installieren | Die Erweiterung ist eingeschaltet, ohne Meldung von Windows oder macOS |
 | B3 | [Musterablauf](MCP-Einrichtung.md#musterablauf), Schritte 1 bis 8 | wie dort beschrieben |
 | B4 | In Schritt 5 bis 8 auf die Nachfragen achten | Notieren, bei welchen Werkzeugen Claude Desktop fragt und ob „immer erlauben“ angeboten wird |
@@ -63,5 +63,13 @@ Danach die Testordner löschen.
 | --- | --- | --- |
 | Claude Code | Linux/x64 | [erprobt am 27.12.2026](MCP-Agentenanbindung.md#erprobt-am-27122026-m5) |
 | Codex CLI | Linux/x64 | [erprobt am 27.12.2026](MCP-Agentenanbindung.md#erprobt-am-27122026-m5) |
-| ChatGPT-Desktop | Windows oder macOS | offen |
-| Claude Desktop | Windows oder macOS | offen |
+| Claude Code: CLI und Code-Bereich der App | Windows/x64 | Server verfügbar, geprüft am 28.12.2026; Musterablauf nicht dokumentiert |
+| Codex CLI | Windows/x64 | erfolgreich getestet am 28.12.2026; Musterablauf nicht dokumentiert |
+| ChatGPT-Desktop | Windows/x64 | Teil A abgenommen am 28.12.2026 |
+| Claude Desktop | Windows/x64 | Teil B abgenommen am 28.12.2026 |
+| ChatGPT-Desktop | macOS/ARM64 | offen |
+| Claude Desktop | macOS/ARM64 | offen |
+
+Unter Windows hat der Benutzer alle Schritte der Teile A und B je einmal mit den Dateien aus dem Release-Entwurf 0.1.0 erfolgreich ausgeführt, ohne Abweichungen zu melden. In ChatGPT-Desktop erschienen die Werkzeuge auch im normalen Chat (A8). Die Erweiterung für Claude Desktop wurde per Drag and Drop installiert (B1). Bei welchen Werkzeugen Claude Desktop nachfragt (B4), ist nicht einzeln festgehalten.
+
+Installiert waren Windows 11 (10.0.26300), Claude Desktop 20.3155.2.0, ChatGPT-Desktop 26.1218.14179.0 (Paket `OpenAI.Codex`), Codex CLI 0.180.0 und Claude Code 2.1.358.

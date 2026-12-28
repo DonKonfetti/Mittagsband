@@ -44,7 +44,7 @@ Ein KI-Agent auf dem eigenen Rechner kann die Planung über den mitgelieferten M
 - „Wo fehlen am Montag Plätze?“
 - „Verteile den Herbst und gib mir die Kurslisten als CSV.“
 
-Eingerichtet wird das für Claude Code und Codex samt ChatGPT-Desktop in den Einstellungen der Oberfläche oder mit der CLI. Claude Desktop bekommt eine eigene Erweiterung; mit Claude Desktop und ChatGPT-Desktop ist die Anbindung noch nicht [abgenommen](docs/MCP-Abnahme.md).
+Eingerichtet wird das für Claude Code und Codex samt ChatGPT-Desktop in den Einstellungen der Oberfläche oder mit der CLI. Claude Desktop bekommt eine eigene Erweiterung; mit Claude Desktop und ChatGPT-Desktop ist die Anbindung unter Windows [abgenommen](docs/MCP-Abnahme.md#ergebnisse), unter macOS noch nicht.
 
 Bevor der Agent Schüler, Kurse oder Wünsche ändert, zeigt ihm der Server die Folgen. Eine Sicherung entsteht, bevor Daten verloren gehen oder eine Verteilung ersetzt wird. Ob das KI-Programm vor einem Schritt nachfragt, hängt vom Schritt und von den [Freigaben](docs/MCP-Einrichtung.md#freigaben) dort ab; eine erste Verteilung kann ohne Rückfrage starten.
 

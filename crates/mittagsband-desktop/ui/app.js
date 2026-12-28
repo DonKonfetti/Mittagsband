@@ -46,8 +46,8 @@ const boot=()=>load(openPlan);
 /* Nacheinander, sonst könnte eine überholte Antwort die Ansicht hinter den Stand des Kerns zurücksetzen. */
 let loads=Promise.resolve();
 function load(job){ loading++; const r=loads.then(job).finally(()=>{ loading--; caughtUp() }); loads=r.catch(()=>{}); return r }
-async function openPlan(){ try{ START=await core('load') }catch(e){ trouble(e); START={...START,view:null,error:{message:e?.message||String(e)}} }
-  S=START.view; epoch++; OPT={key:'',days:null}; $('#dlg').close();
+async function openPlan(){ const before=S; try{ START=await core('load') }catch(e){ trouble(e); START={...START,view:null,error:{message:e?.message||String(e)}} }
+  S=START.view; epoch++; OPT={key:'',days:null}; if(before||!S)$('#dlg').close(); // Vor der ersten Planung beruht noch kein Formular auf einem Stand.
   $('#trial').hidden=!START.examples; $('#solver').textContent=START.examples?'Testberechnung ohne HiGHS: gute, aber nicht garantiert beste Verteilung.':''; render() }
 /* Änderungen laufen nacheinander. `epoch` steigt, sobald der Stand neu geladen wurde: Was noch
    auf dem alten Stand beruht, darf dann nicht mehr gespeichert werden. Solange das Neuladen läuft, kennt ihn womöglich schon der Kern,

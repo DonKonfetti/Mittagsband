@@ -6,14 +6,16 @@ Diese Regeln gelten für das gesamte Repository. Explizite Benutzeranweisungen h
 
 Mittagsband ist eine lokale Kursplanung in Rust mit SQLite und dem statisch eingebundenen Solver HiGHS. CLI, Desktop-Oberfläche und MCP-Server verwenden denselben Anwendungskern. Die Desktop-Oberfläche verwendet Tauri. Zielplattformen sind Windows/x64, Linux/x64 und macOS/ARM64. Mittagsband greift nicht auf das Netz zu und startet keinen externen Solver.
 
-- [README.md](README.md): Einstieg, Architektur und Prüfkommandos.
+- [README.md](README.md): Übersicht über Hintergrund und Funktionen, Einstieg in die Dokumentation. Technisches gehört nicht hierher.
+- [Entwicklung.md](docs/Entwicklung.md): Architektur, Bauen, Pakete, Releases und Prüfkommandos.
 - [Installation.md](docs/Installation.md): Anleitung für Benutzer der fertigen Pakete.
 - [Mittagsband-Planung.md](docs/Mittagsband-Planung.md): Datenmodell, fachliche Regeln und bestätigte Entscheidungen.
 - [Aufgabenpakete.md](docs/Aufgabenpakete.md): aktueller Arbeitsstand, Prioritäten und Abnahmekriterien.
 - [Datenformat.md](docs/Datenformat.md): JSON-Dateien und Datenbank, Schema 1.
+- [README des Core-Crates](crates/mittagsband-core/README.md): Aufbau des Kerns.
 - [CLI-Schuljahre.md](docs/CLI-Schuljahre.md): CLI-Handbuch.
-- [README des Desktop-Crates](crates/mittagsband-desktop/README.md) und [Desktop-Stil.md](docs/Desktop-Stil.md): Oberfläche und Gestaltung.
-- [README des MCP-Crates](crates/mittagsband-mcp/README.md), [MCP-Einrichtung.md](docs/MCP-Einrichtung.md) und [MCP-Agentenanbindung.md](docs/MCP-Agentenanbindung.md): Server für KI-Agenten, Anleitung und Konzept.
+- [README](crates/mittagsband-desktop/README.md) und [Entwicklung.md](crates/mittagsband-desktop/Entwicklung.md) des Desktop-Crates, [Desktop-Stil.md](docs/Desktop-Stil.md): Bedienung, Umsetzung und Gestaltung der Oberfläche.
+- [README](crates/mittagsband-mcp/README.md) und [Entwicklung.md](crates/mittagsband-mcp/Entwicklung.md) des MCP-Crates, [MCP-Einrichtung.md](docs/MCP-Einrichtung.md) und [MCP-Agentenanbindung.md](docs/MCP-Agentenanbindung.md): Server für KI-Agenten, Anleitung und Konzept.
 - [examples/evaluation/README.md](examples/evaluation/README.md): Bewertungsfälle mit handgerechneten Erwartungen.
 - [.github/workflows/rust.yml](.github/workflows/rust.yml): technische Prüfungen und native Abnahme; [release.yml](.github/workflows/release.yml) ruft sie für Releases auf.
 
@@ -33,15 +35,15 @@ Den wechselnden Paketstatus ausschließlich in den dafür vorgesehenen Projektdo
 
 | Bereich | Verantwortung |
 | --- | --- |
-| `crates/mittagsband-core` | Fachmodell, Anwendungsschicht, Validierung, Machbarkeit, Optimierung, Ergebnisse, SQLite, Formate, Konfiguration und Solver |
+| `crates/mittagsband-core` | Fachmodell, Anwendungsschicht, Validierung, Machbarkeit, Optimierung, Ergebnisse, SQLite, Formate, Konfiguration und Solver, siehe [README](crates/mittagsband-core/README.md) |
 | `crates/mittagsband-cli` | CLI und Terminaldarstellung |
-| `crates/mittagsband-desktop` | Tauri-Oberfläche, Dateidialoge und Fenstertests, siehe [README](crates/mittagsband-desktop/README.md) |
-| `crates/mittagsband-mcp` | MCP-Server über stdio, Beschreibungen und Handbuch für Agenten, siehe [README](crates/mittagsband-mcp/README.md) |
+| `crates/mittagsband-desktop` | Tauri-Oberfläche, Dateidialoge und Fenstertests, siehe [README](crates/mittagsband-desktop/README.md) und [Entwicklung](crates/mittagsband-desktop/Entwicklung.md) |
+| `crates/mittagsband-mcp` | MCP-Server über stdio, Beschreibungen und Handbuch für Agenten, siehe [README](crates/mittagsband-mcp/README.md) und [Entwicklung](crates/mittagsband-mcp/Entwicklung.md) |
 | `scripts/acceptance.py` | Unabhängige native CLI-Abnahme und exakte Rohdatenprüfung |
 | `scripts/check-cli.py` | Offline-CLI-, Backup- und SQLite-Roundtrips |
 | `scripts/mcpb.py` | Erweiterung für Claude Desktop aus dem gebauten MCP-Server |
 | `scripts/package.py`, `packaging/` | Gemeinsame Pakete aus CLI, MCP-Server und Oberfläche; geprüft mit `scripts/check-linux-package.sh` und `scripts/check-zip.sh` |
-| `scripts/release.py`, `.github/workflows/release.yml` | Entwurf eines Releases aus den geprüften Paketen, siehe [README](README.md#release) |
+| `scripts/release.py`, `.github/workflows/release.yml` | Entwurf eines Releases aus den geprüften Paketen, siehe [Entwicklung](docs/Entwicklung.md#release) |
 | `scripts/rust-notices.py` | Generierte Drittanbieter-Lizenzhinweise aus Cargo-Metadaten und `licenses/sources` |
 
 Fachlogik im gemeinsamen Kern halten. Dateidialoge und Darstellung gehören in den Adapter; lange Arbeiten laufen außerhalb des GUI-Threads. Kein Webserver und keine Browseroberfläche im aktuellen Umfang; ein optionaler Ausbau benötigt einen eigenen Auftrag. `crates/mittagsband-desktop` verwendet ein eingebettetes WebView; Oberfläche und Kern laufen dort in einem lokalen Programm ohne Webserver.
@@ -90,7 +92,7 @@ python3 -m unittest discover -s scripts -p 'test_*.py'
 python3 scripts/check-cli.py --binary target/release/mittagsband
 ```
 
-Unter Windows `target/release/mittagsband.exe` verwenden. `--workspace` schließt die Desktop-Oberfläche ein; dafür benötigt Linux die Entwicklungspakete von WebKitGTK 4.1. Fehlen sie, `cargo test` und `cargo clippy` mit `--exclude mittagsband-desktop` ausführen und die Einschränkung nennen. Alle Builds brauchen für HiGHS einen C++-Compiler, CMake und libclang. Änderungen an Solver oder Optimierung zusätzlich mit `scripts/acceptance.py` gemäß README prüfen. Änderungen an der Oberfläche zusätzlich mit den [Fenstertests](crates/mittagsband-desktop/README.md#prüfen) prüfen; Linux benötigt eine grafische Sitzung oder Xvfb. Änderungen am Paketbau zusätzlich mit den [Paketprüfungen](README.md#pakete) prüfen.
+Unter Windows `target/release/mittagsband.exe` verwenden. `--workspace` schließt die Desktop-Oberfläche ein; dafür benötigt Linux die Entwicklungspakete von WebKitGTK 4.1. Fehlen sie, `cargo test` und `cargo clippy` mit `--exclude mittagsband-desktop` ausführen und die Einschränkung nennen. Alle Builds brauchen für HiGHS einen C++-Compiler, CMake und libclang. Änderungen an Solver oder Optimierung zusätzlich mit `scripts/acceptance.py` gemäß [Entwicklung.md](docs/Entwicklung.md#unabhängige-cli-abnahme) prüfen. Änderungen an der Oberfläche zusätzlich mit den [Fenstertests](crates/mittagsband-desktop/Entwicklung.md#prüfen) prüfen; Linux benötigt eine grafische Sitzung oder Xvfb. Änderungen am Paketbau zusätzlich mit den [Paketprüfungen](docs/Entwicklung.md#pakete) prüfen.
 
 Aufgabenpakete erst abschließen, wenn Teilaufgaben und Abnahmekriterien erfüllt sind. Vorgeschriebene dedizierte Reviews durchführen, Findings beheben und native CI-Ergebnisse für alle Zielplattformen nachvollziehbar dokumentieren. Ein lokaler Cross-Build ersetzt keine native Abnahme. Commit/Push nur im Rahmen des Auftrags; diese Datei allein ist kein Auftrag zur Veröffentlichung.
 

@@ -85,4 +85,4 @@ Die CLI zeigt sie mit `licenses`, die Oberfläche unter „Über Mittagsband“ 
 
 ## Offen
 
-- Veröffentlichung des ersten Releases, siehe Paket [T5](Aufgabenpakete.md#desktop-oberfläche). Während eines Laufs mit einem Tag stehen die Pakete einen Tag lang als Artefakte bereit, auch ohne dass ein Entwurf entsteht. Der [Release-Workflow](../README.md#release) lädt nur die geprüften Pakete und die Erweiterungen für Claude Desktop hoch; beide enthalten die Lizenzhinweise.
+- Veröffentlichung des ersten Releases, siehe Paket [T5](Aufgabenpakete.md#desktop-oberfläche). Während eines Laufs mit einem Tag stehen die Pakete einen Tag lang als Artefakte bereit, auch ohne dass ein Entwurf entsteht. Der [Release-Workflow](Entwicklung.md#release) lädt nur die geprüften Pakete und die Erweiterungen für Claude Desktop hoch; beide enthalten die Lizenzhinweise.

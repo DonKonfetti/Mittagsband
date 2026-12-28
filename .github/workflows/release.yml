@@ -1,7 +1,7 @@
 name: Release
 
 # A tag v<version> creates a draft with the packages of all systems. A person publishes it.
-# See "Release" in README.md.
+# See "Release" in docs/Entwicklung.md.
 on:
   push:
     tags: ['v*']

@@ -1,124 +1,71 @@
 # Mittagsband
 
-Mittagsband verteilt 300 bis 500 Schüler auf Kurse und berücksichtigt dabei Wünsche, Plätze, Teilnahmebedingungen und frühere Verteilungen. Alle Daten bleiben auf dem eigenen Rechner. Es gibt eine Desktop-Oberfläche und eine CLI für Windows/x64, Linux/x64 und macOS/ARM64; beide verwenden denselben Datenbestand. Ein MCP-Server lässt zusätzlich KI-Agenten wie Claude Code und Codex darin lesen und Daten pflegen.
+Mittagsband verteilt Schüler auf Kurse und berücksichtigt dabei Wünsche, Plätze, Teilnahmebedingungen und frühere Verteilungen. Das Programm läuft unter Windows/x64, Linux/x64 und macOS/ARM64. Die Planung liegt auf dem eigenen Rechner; Mittagsband selbst überträgt nichts ins Netz.
 
-Wie Sie Mittagsband herunterladen und beim ersten Start freigeben, steht in der [Installationsanleitung](docs/Installation.md). Die Verteilung berechnet der Solver HiGHS, der im Programm eingebaut ist. Weder Download noch Internetverbindung sind nötig.
+**Die Desktop-Oberfläche noch nicht für echte Schülerdaten verwenden:** Ihre [Abnahme](docs/Aufgabenpakete.md#desktop-oberfläche) steht aus. Über den MCP-Server gehen Daten an den Anbieter des KI-Agenten; auch dort [nur erfundene Daten verwenden](crates/mittagsband-mcp/README.md#datenschutz), bis die Schule das geklärt hat.
 
-**Die Desktop-Oberfläche noch nicht für echte Schülerdaten verwenden:** Ihre [Abnahme](docs/Aufgabenpakete.md#desktop-oberfläche) steht aus. Über den MCP-Server gehen Daten an den Anbieter des Agenten; auch dort [nur erfundene Daten verwenden](crates/mittagsband-mcp/README.md#datenschutz), bis die Schule das geklärt hat.
+![Kursmatrix mit Plätzen und Klassenstufen je Wochentag](docs/bilder/kurse.png)
+
+## Hintergrund
+
+Im Mittagsband einer Schule finden an festen Wochentagen mehrere Kurse gleichzeitig statt. Jeder Schüler besucht an jedem dieser Tage genau einen Kurs und darf vorher Wünsche nennen. Beliebte Kurse haben aber zu wenig Plätze, manche stehen nur bestimmten Klassenstufen offen, und wer in einem Halbjahr leer ausging, soll im nächsten bessere Chancen haben.
+
+Von Hand ist das mühsam, und ob es eine gerechtere Verteilung gäbe, lässt sich kaum erkennen. Mittagsband berechnet sie nach festen Regeln:
+
+1. Möglichst wenige Schüler gehen ganz ohne erfüllten Wunsch aus.
+2. Reicht es nicht für alle, haben die Vorrang, die bisher schlechter wegkamen.
+3. Danach gewinnt die Verteilung mit den meisten Wunschpunkten. Ein Erstwunsch zählt dabei am meisten, weitere Wünsche zählen in der Regel weniger.
+
+Die [fachliche Planung](docs/Mittagsband-Planung.md#ziele) beschreibt die Regeln genau, [Bewertungsfälle](examples/evaluation/README.md) rechnen sie an kleinen Beispielen vor.
+
+## Funktionen
+
+- **Planen:** Schuljahre und Perioden anlegen, Schüler ins nächste Schuljahr und Kurse aus einer früheren Periode übernehmen.
+- **Bedingungen:** Kurse nach Plätzen, Klassenstufe, Geschlecht und eigenen Merkmalen begrenzen.
+- **Prüfen:** Vor dem Verteilen feststellen, ob alle einen zulässigen Platz finden, und sonst zeigen, wo Plätze fehlen.
+- **Verteilen:** Die beste Verteilung berechnen und kennzeichnen, falls die Zeit für den Nachweis nicht reicht. In einem Testfall mit 500 erfundenen Schülern dauerte das mit der CLI je nach Rechner 1,5 bis 3,7 Sekunden ([Messwerte](docs/Entwicklung.md#dauer-einer-verteilung)).
+- **Auswerten:** Kennzahlen und Listen nach Kurs und Schüler ausgeben, in der Desktop-Oberfläche auch nach Stammgruppe und zum Drucken.
+- **Sichern:** Die ganze Planung in eine Datei speichern und wieder einspielen.
+
+![Fertige Kurslisten nach dem Verteilen](docs/bilder/listen.png)
+
+Bedienen lässt sich Mittagsband auf drei Wegen, die denselben Datenbestand verwenden: über die Desktop-Oberfläche, über die CLI und mit [KI-Agenten](#ki-agenten-anbinden). Zum Verteilen sind weder weitere Programme noch eine Internetverbindung nötig; der Solver HiGHS ist eingebaut.
+
+## Installation
+
+Die [Installationsanleitung](docs/Installation.md) zeigt, wie Sie Mittagsband von der [Release-Seite](https://github.com/DonKonfetti/Mittagsband/releases) herunterladen, trotz der Warnungen von Windows und macOS starten, aktualisieren und entfernen. Wer möchte, kann es auch [selbst bauen](docs/Entwicklung.md#bauen-und-starten).
+
+## KI-Agenten anbinden
+
+Ein KI-Agent auf dem eigenen Rechner kann die Planung über den mitgelieferten MCP-Server auswerten, pflegen und verteilen. Man schreibt ihm dann zum Beispiel:
+
+- „Wer hat für den Herbst noch keinen Wunsch abgegeben?“
+- „Trag diese Wunschliste ein.“
+- „Wo fehlen am Montag Plätze?“
+- „Verteile den Herbst und gib mir die Kurslisten als CSV.“
+
+Eingerichtet wird das für Claude Code und Codex samt ChatGPT-Desktop in den Einstellungen der Oberfläche oder mit der CLI. Claude Desktop bekommt eine eigene Erweiterung; mit Claude Desktop und ChatGPT-Desktop ist die Anbindung noch nicht [abgenommen](docs/MCP-Abnahme.md).
+
+Bevor der Agent Schüler, Kurse oder Wünsche ändert, zeigt ihm der Server die Folgen. Eine Sicherung entsteht, bevor Daten verloren gehen oder eine Verteilung ersetzt wird. Ob das KI-Programm vor einem Schritt nachfragt, hängt vom Schritt und von den [Freigaben](docs/MCP-Einrichtung.md#freigaben) dort ab; eine erste Verteilung kann ohne Rückfrage starten.
+
+Der Server selbst öffnet keine Netzverbindung, **der Agent überträgt aber, was er liest, an seinen Anbieter**, auch Namen und Merkmale von Kindern. Die [Anleitung](docs/MCP-Einrichtung.md) führt durch Einrichtung, Datenschutz und einen Musterablauf.
 
 ## Dokumentation
 
-- [Installation](docs/Installation.md): Herunterladen, Warnungen von Windows und macOS, Pfade, Aktualisieren und Entfernen
-- [Fachliche Planung](docs/Mittagsband-Planung.md): Datenmodell, Regeln und Verteilungsziele
-- [CLI-Handbuch](docs/CLI-Schuljahre.md)
-- [Desktop-Oberfläche](crates/mittagsband-desktop/README.md) und ihre [Gestaltung](docs/Desktop-Stil.md)
-- [KI-Agenten einrichten](docs/MCP-Einrichtung.md) und [MCP-Server](crates/mittagsband-mcp/README.md)
-- [Datenformat](docs/Datenformat.md): JSON-Dateien und Datenbank
-- [Beispieldaten](examples/README.md) und [handgerechnete Bewertungsfälle](examples/evaluation/README.md)
-- [Aufgabenpakete](docs/Aufgabenpakete.md): Arbeitsstand und offene Punkte
-- [Steuerung durch KI-Agenten über MCP](docs/MCP-Agentenanbindung.md): Konzept und Umsetzungsstand
-- [Lizenzprüfung der Programme und Bereitstellung von HiGHS](docs/Lizenzprüfung-HiGHS.md)
-
-## Bauen und starten
-
-Fertige Pakete gibt es bei den [Releases](https://github.com/DonKonfetti/Mittagsband/releases). Dieser Abschnitt beschreibt den Bau aus dem Quelltext.
-
-Die Toolchain steht in `rust-toolchain.toml`. SQLite und HiGHS werden mitkompiliert. Das braucht einen C- und C++-Compiler, CMake und libclang (Fedora: `gcc-c++ cmake clang-libs`, Ubuntu: `g++ cmake libclang-dev`, Windows: Visual Studio Build Tools, CMake und LLVM, macOS: Xcode und CMake). Die Desktop-Oberfläche braucht unter Linux zusätzlich die Entwicklungspakete von WebKitGTK 4.1; die [Pipeline](.github/workflows/rust.yml) nennt sie.
-
-```sh
-# Desktop-Oberfläche mit 200 erfundenen Schülern, ohne eigene Daten anzufassen
-cargo run --release --locked -p mittagsband-desktop -- --beispiele 200
-
-# CLI mit eigenem Datenordner
-cargo build --release --locked -p mittagsband-cli
-target/release/mittagsband --data-dir ./planung init
-target/release/mittagsband --data-dir ./planung import --input examples/planning.json --strict
-target/release/mittagsband --data-dir ./planung analyze --period p1
-target/release/mittagsband --data-dir ./planung allocate --period p1
-```
-
-Die Programme heißen `mittagsband`, `mittagsband-desktop` und `mittagsband-mcp`, unter Windows mit der Endung `.exe`. Ohne `--data-dir` verwenden alle `.mittagsband` im Benutzerverzeichnis.
-
-### Pakete
-
-`python3 scripts/package.py` baut die drei Programme einzeln und legt sie mit den Lizenzhinweisen als Paket für das eigene System in `dist/` ab. Unter Linux entstehen ohne Angabe beide Formate, mit `rpm` oder `deb` dahinter nur das eine. Die Pipeline verwendet denselben Aufruf.
-
-| System | Paket | Zusätzlich nötig für dieses Format |
+| Bereich | Anleitung und Umfang | Für Entwickler |
 | --- | --- | --- |
-| Fedora/x64 | `.rpm` mit Menüeintrag | `rpm-build` |
-| Debian, Ubuntu/x64 | `.deb` mit Menüeintrag | `dpkg-dev` |
-| Windows/x64 | `.zip`, ohne Installation nutzbar | – |
-| macOS/ARM64 | `.zip` mit `Mittagsband.app`; CLI und MCP-Server liegen darin unter `Contents/MacOS` | `tauri-cli` 2 |
+| Desktop-Oberfläche | [README](crates/mittagsband-desktop/README.md) | [Entwicklung](crates/mittagsband-desktop/Entwicklung.md), [Gestaltung](docs/Desktop-Stil.md) |
+| CLI | [Handbuch](docs/CLI-Schuljahre.md) | [Prüfungen](docs/Entwicklung.md#tests) |
+| MCP-Server | [KI-Agenten einrichten](docs/MCP-Einrichtung.md), [README](crates/mittagsband-mcp/README.md) | [Entwicklung](crates/mittagsband-mcp/Entwicklung.md), [Konzept](docs/MCP-Agentenanbindung.md) |
+| Core | [Fachliche Planung](docs/Mittagsband-Planung.md), [Datenformat](docs/Datenformat.md) | [README](crates/mittagsband-core/README.md) |
 
-Ein Linux-Paket läuft nur auf Systemen, deren glibc mindestens so neu ist wie die beim Bauen. Unter Fedora baut `python3 scripts/package.py rpm` daher ein Paket für den eigenen Rechner. Pakete für andere entstehen wie in der Pipeline unter Ubuntu 22.04, auch im Container (`docker` geht ebenso):
+Für das ganze Projekt:
 
-```sh
-podman build -t mittagsband-paketbau packaging
-podman run --rm --security-opt label=disable -v "$PWD:/source" mittagsband-paketbau
-```
-
-Die fertigen Pakete prüfen, unter Linux in einem neuen Container und ohne etwas auf dem eigenen Rechner zu installieren. `dist/` behält Pakete früherer Versionen; dann den genauen Namen angeben:
-
-```sh
-bash scripts/check-linux-package.sh dist/Mittagsband-*.rpm registry.fedoraproject.org/fedora:45 /tmp/bilder
-bash scripts/check-linux-package.sh dist/Mittagsband-*.deb docker.io/library/ubuntu:22.04 /tmp/bilder
-bash scripts/check-zip.sh dist/Mittagsband-*.zip ./neuer-ordner   # Windows (Git Bash) und macOS
-```
-
-### Release
-
-Ein Tag `v<Version>` auf `main` startet den [Release-Workflow](.github/workflows/release.yml). Er führt die ganze Pipeline aus und legt erst danach einen Entwurf an: mit den dort geprüften Paketen, den Erweiterungen für Claude Desktop und `SHA256SUMS`. Der Entwurf ist nur für Mitarbeitende mit Schreibrecht sichtbar, bis ihn jemand von Hand veröffentlicht.
-
-1. Die Version in `Cargo.toml` per Pull Request setzen, `Cargo.lock` mit committen. Vorabversionen haben genau einen Bindestrich, etwa `0.2.0-rc.1`.
-2. Den Commit auf `main` markieren: `git fetch origin`, `git tag v0.1.0 origin/main`, `git push origin v0.1.0`.
-3. Den Entwurf erst veröffentlichen, wenn der Workflow vollständig bestanden ist und die Dateien ausprobiert sind. Den Tag bis dahin nicht verschieben: Der Entwurf nennt den Commit, aus dem die Pakete stammen, und `git ls-remote origin 'refs/tags/v0.1.0*'` muss denselben zeigen (bei annotierten Tags die Zeile mit `^{}`).
-
-Passt der Tag nicht genau zur Version oder liegt der Commit nicht auf `main`, bricht der Workflow vor dem Bauen ab. Gibt es für den Tag schon einen Entwurf oder ein Release, ändert er daran nichts und schlägt am Ende fehl. Für einen neuen Versuch mit derselben Version den Entwurf samt Tag löschen (`gh release delete v0.1.0 --cleanup-tag`) und den Tag neu setzen. Eine veröffentlichte Version nicht ersetzen, sondern die Versionsnummer erhöhen.
-
-Fällt nur der letzte Job aus, genügt es, ihn erneut zu starten. Bricht er beim Hochladen ab, bleibt ein unvollständiger Entwurf zurück; ihn vorher ohne den Tag löschen (`gh release delete v0.1.0`). Die Pakete liegen ab dem Ende ihres Paketjobs einen Tag lang als Artefakte am Lauf; ist eines abgelaufen, alle Jobs erneut starten. So lange liegen sie dort auch dann, wenn ein anderes System durchfällt, und angemeldete GitHub-Benutzer können sie herunterladen. Läufe für Pull Requests und `main` laden keine Programme hoch.
-
-Bis zur Abnahme T4 ist jedes Release eine Vorabversion mit dem Hinweis „nicht für echte Schülerdaten“. Danach `--prerelease` im Workflow und den Hinweis in [release-notes.md](packaging/release-notes.md) entfernen.
-
-## Architektur
-
-| Crate | Aufgabe |
-| --- | --- |
-| `crates/mittagsband-core` | Fachmodell, exakte Scores, Prüfung, Machbarkeit, Optimierung, SQLite, Dateiformate |
-| `crates/mittagsband-cli` | Befehle und Terminalausgabe |
-| `crates/mittagsband-desktop` | Oberfläche mit Tauri; eingebettete Dateien in einem WebView, ohne Webserver |
-| `crates/mittagsband-mcp` | MCP-Server über stdio: Protokoll, Beschreibungen und Handbuch für KI-Agenten |
-
-Alle fachlichen Regeln stehen im Kern. HiGHS rechnet im selben Prozess; Abbruch und Zeitlimit wirken deshalb nur zwischen zwei Rechenschritten, und ein Absturz im Solver beendet das Programm.
-
-## Tests
-
-```sh
-cargo fmt --all -- --check
-cargo test --workspace --locked
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo build --release --locked -p mittagsband-cli
-python3 scripts/rust-notices.py --check
-python3 -m unittest discover -s scripts -p 'test_*.py'
-python3 scripts/check-cli.py --binary target/release/mittagsband
-```
-
-`-p mittagsband-cli` und `-p mittagsband-mcp` in getrennten Aufrufen bauen, sonst enthält auch die CLI die Schemas des Servers. Ohne WebKitGTK bei `test` und `clippy` `--exclude mittagsband-desktop` ergänzen. Die Python-Prüfer brauchen Python 3.10 oder neuer und keine weiteren Pakete. `check-cli.py` prüft die gebaute CLI mit Import, Backup, Datenbankinhalt und Berichten. Die Fenstertests beschreibt die [README der Oberfläche](crates/mittagsband-desktop/README.md#prüfen).
-
-Diese Tests verwenden temporäre Daten, rechnen auch mit dem eingebauten HiGHS und laden nichts herunter. Die [Pipeline](.github/workflows/rust.yml) führt sie und die CLI-Abnahme auf allen drei Zielplattformen aus.
-
-### Unabhängige CLI-Abnahme
-
-```sh
-python3 scripts/acceptance.py --binary target/release/mittagsband \
-  --work-dir /tmp/mittagsband-abnahme-neu --output /tmp/mittagsband-abnahme.json
-```
-
-Das Arbeitsverzeichnis darf noch nicht bestehen. Der Prüfer verteilt 300 und 500 erfundene Schüler in je zwei Perioden und rechnet Zulässigkeit, Scores, Historie, Zielwerte und Listen aus den Rohdaten nach. Er prüft auch abgebrochene und fehlgeschlagene Läufe, Backups und veraltete Ergebnisse sowie die neun Bewertungsfälle. Gleichwertige optimale Verteilungen gelten als richtig.
-
-Grenzen: Bei den großen Fällen prüft er den Optimalitätsnachweis des Solvers auf Widersprüche, beweist das Optimum aber nicht selbst. Gemessene Laufzeiten sind Einzelwerte. Unter Windows braucht der Abbruchtest eine gemeinsame Konsole; fehlt sie, beendet er den Prozess und vermerkt das im Bericht.
+- [Installation](docs/Installation.md): Herunterladen, Warnungen von Windows und macOS, Pfade, Aktualisieren und Entfernen
+- [Entwicklung](docs/Entwicklung.md): Architektur, Bauen, Pakete, Releases und Tests
+- [Aufgabenpakete](docs/Aufgabenpakete.md): Arbeitsstand und offene Punkte
+- [Beispieldaten](examples/README.md)
 
 ## Lizenz
 
-Mittagsband steht unter der [MIT-Lizenz](LICENSE). Die Lizenzen der verwendeten Rust-Pakete, der Rust-Standardbibliothek und weiterer eingebauter Teile stehen in den [Drittanbieter-Hinweisen](licenses/rust-THIRD_PARTY_NOTICES.txt). Was geprüft und was offen ist, steht in der [Lizenzprüfung](docs/Lizenzprüfung-HiGHS.md).
-
-Nach Änderungen an Abhängigkeiten `cargo fetch --locked` und `python3 scripts/rust-notices.py` ausführen und das Ergebnis mit committen. Enthält ein Crate seine Lizenzdatei nicht oder bringt es fremden Code mit, liegen die Texte unter `licenses/sources/`. Ein Wechsel der Rust-Version braucht dort ein neues Verzeichnis `rust-std-<Version>`; die [Anleitung](licenses/sources/rust-std-1.98.0/SOURCE.txt) liegt beim bisherigen. Die CLI zeigt die Texte mit `licenses`, die Oberfläche unter „Über Mittagsband“ → „Lizenzhinweise“.
+Mittagsband steht unter der [MIT-Lizenz](LICENSE). Die Lizenzen der verwendeten Rust-Pakete, der Rust-Standardbibliothek und weiterer eingebauter Teile stehen in den [Drittanbieter-Hinweisen](licenses/rust-THIRD_PARTY_NOTICES.txt). Die CLI zeigt sie mit `licenses`, die Oberfläche unter „Über Mittagsband“ → „Lizenzhinweise“. Was geprüft und was offen ist, steht in der [Lizenzprüfung](docs/Lizenzprüfung-HiGHS.md).

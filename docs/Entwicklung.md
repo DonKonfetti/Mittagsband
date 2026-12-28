@@ -1,0 +1,123 @@
+# Entwicklung
+
+Bauen, Pakete, Releases und Prüfungen für das ganze Projekt. Eigene Seiten haben der [Kern](../crates/mittagsband-core/README.md), die [Oberfläche](../crates/mittagsband-desktop/Entwicklung.md) und der [MCP-Server](../crates/mittagsband-mcp/Entwicklung.md). Was als Nächstes ansteht, führen die [Aufgabenpakete](Aufgabenpakete.md).
+
+## Architektur
+
+| Crate | Aufgabe |
+| --- | --- |
+| `crates/mittagsband-core` | Fachmodell, exakte Scores, Prüfung, Machbarkeit, Optimierung, SQLite, Dateiformate |
+| `crates/mittagsband-cli` | Befehle und Terminalausgabe |
+| `crates/mittagsband-desktop` | Oberfläche mit Tauri; eingebettete Dateien in einem WebView, ohne Webserver |
+| `crates/mittagsband-mcp` | MCP-Server über stdio: Protokoll, Beschreibungen und Handbuch für KI-Agenten |
+
+Alle fachlichen Regeln stehen im Kern. HiGHS rechnet im selben Prozess; Abbruch und Zeitlimit wirken deshalb nur zwischen zwei Rechenschritten, und ein Absturz im Solver beendet das Programm.
+
+## Bauen und starten
+
+Fertige Pakete gibt es bei den [Releases](https://github.com/DonKonfetti/Mittagsband/releases), siehe [Installation](Installation.md). Dieser Abschnitt beschreibt den Bau aus dem Quelltext.
+
+Die Toolchain steht in `rust-toolchain.toml`. SQLite und HiGHS werden mitkompiliert. Das braucht einen C- und C++-Compiler, CMake und libclang (Fedora: `gcc-c++ cmake clang-libs`, Ubuntu: `g++ cmake libclang-dev`, Windows: Visual Studio Build Tools, CMake und LLVM, macOS: Xcode und CMake). Die Desktop-Oberfläche braucht unter Linux zusätzlich die Entwicklungspakete von WebKitGTK 4.1; die [Pipeline](../.github/workflows/rust.yml) nennt sie.
+
+```sh
+# Desktop-Oberfläche mit 200 erfundenen Schülern, ohne eigene Daten anzufassen
+cargo run --release --locked -p mittagsband-desktop -- --beispiele 200
+
+# CLI mit eigenem Datenordner
+cargo build --release --locked -p mittagsband-cli
+target/release/mittagsband --data-dir ./planung init
+target/release/mittagsband --data-dir ./planung import --input examples/planning.json --strict
+target/release/mittagsband --data-dir ./planung analyze --period p1
+target/release/mittagsband --data-dir ./planung allocate --period p1
+```
+
+Die Programme heißen `mittagsband`, `mittagsband-desktop` und `mittagsband-mcp`, unter Windows mit der Endung `.exe`. Ohne `--data-dir` verwenden alle `.mittagsband` im Benutzerverzeichnis.
+
+## Pakete
+
+`python3 scripts/package.py` baut die drei Programme einzeln und legt sie mit den Lizenzhinweisen als Paket für das eigene System in `dist/` ab. Unter Linux entstehen ohne Angabe beide Formate, mit `rpm` oder `deb` dahinter nur das eine. Die Pipeline verwendet denselben Aufruf.
+
+| System | Paket | Zusätzlich nötig für dieses Format |
+| --- | --- | --- |
+| Fedora/x64 | `.rpm` mit Menüeintrag | `rpm-build` |
+| Debian, Ubuntu/x64 | `.deb` mit Menüeintrag | `dpkg-dev` |
+| Windows/x64 | `.zip`, ohne Installation nutzbar | – |
+| macOS/ARM64 | `.zip` mit `Mittagsband.app`; CLI und MCP-Server liegen darin unter `Contents/MacOS` | `tauri-cli` 2 |
+
+Ein Linux-Paket läuft nur auf Systemen, deren glibc mindestens so neu ist wie die beim Bauen. Unter Fedora baut `python3 scripts/package.py rpm` daher ein Paket für den eigenen Rechner. Pakete für andere entstehen wie in der Pipeline unter Ubuntu 22.04, auch im Container (`docker` geht ebenso):
+
+```sh
+podman build -t mittagsband-paketbau packaging
+podman run --rm --security-opt label=disable -v "$PWD:/source" mittagsband-paketbau
+```
+
+Die fertigen Pakete prüfen, unter Linux in einem neuen Container und ohne etwas auf dem eigenen Rechner zu installieren. `dist/` behält Pakete früherer Versionen; dann den genauen Namen angeben:
+
+```sh
+bash scripts/check-linux-package.sh dist/Mittagsband-*.rpm registry.fedoraproject.org/fedora:45 /tmp/bilder
+bash scripts/check-linux-package.sh dist/Mittagsband-*.deb docker.io/library/ubuntu:22.04 /tmp/bilder
+bash scripts/check-zip.sh dist/Mittagsband-*.zip ./neuer-ordner   # Windows (Git Bash) und macOS
+```
+
+## Release
+
+Ein Tag `v<Version>` auf `main` startet den [Release-Workflow](../.github/workflows/release.yml). Er führt die ganze Pipeline aus und legt erst danach einen Entwurf an: mit den dort geprüften Paketen, den Erweiterungen für Claude Desktop und `SHA256SUMS`. Der Entwurf ist nur für Mitarbeitende mit Schreibrecht sichtbar, bis ihn jemand von Hand veröffentlicht.
+
+1. Die Version in `Cargo.toml` per Pull Request setzen, `Cargo.lock` mit committen. Vorabversionen haben genau einen Bindestrich, etwa `0.2.0-rc.1`.
+2. Den Commit auf `main` markieren: `git fetch origin`, `git tag v0.1.0 origin/main`, `git push origin v0.1.0`.
+3. Den Entwurf erst veröffentlichen, wenn der Workflow vollständig bestanden ist und die Dateien ausprobiert sind. Den Tag bis dahin nicht verschieben: Der Entwurf nennt den Commit, aus dem die Pakete stammen, und `git ls-remote origin 'refs/tags/v0.1.0*'` muss denselben zeigen (bei annotierten Tags die Zeile mit `^{}`).
+
+Passt der Tag nicht genau zur Version oder liegt der Commit nicht auf `main`, bricht der Workflow vor dem Bauen ab. Gibt es für den Tag schon einen Entwurf oder ein Release, ändert er daran nichts und schlägt am Ende fehl. Für einen neuen Versuch mit derselben Version den Entwurf samt Tag löschen (`gh release delete v0.1.0 --cleanup-tag`) und den Tag neu setzen. Eine veröffentlichte Version nicht ersetzen, sondern die Versionsnummer erhöhen.
+
+Fällt nur der letzte Job aus, genügt es, ihn erneut zu starten. Bricht er beim Hochladen ab, bleibt ein unvollständiger Entwurf zurück; ihn vorher ohne den Tag löschen (`gh release delete v0.1.0`). Die Pakete liegen ab dem Ende ihres Paketjobs einen Tag lang als Artefakte am Lauf; ist eines abgelaufen, alle Jobs erneut starten. So lange liegen sie dort auch dann, wenn ein anderes System durchfällt, und angemeldete GitHub-Benutzer können sie herunterladen. Läufe für Pull Requests und `main` laden keine Programme hoch.
+
+Bis zur Abnahme T4 ist jedes Release eine Vorabversion mit dem Hinweis „nicht für echte Schülerdaten“. Danach `--prerelease` im Workflow und den Hinweis in [release-notes.md](../packaging/release-notes.md) entfernen.
+
+## Tests
+
+```sh
+cargo fmt --all -- --check
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo build --release --locked -p mittagsband-cli
+python3 scripts/rust-notices.py --check
+python3 -m unittest discover -s scripts -p 'test_*.py'
+python3 scripts/check-cli.py --binary target/release/mittagsband
+```
+
+`-p mittagsband-cli` und `-p mittagsband-mcp` in getrennten Aufrufen bauen, sonst enthält auch die CLI die Schemas des Servers. Ohne WebKitGTK bei `test` und `clippy` `--exclude mittagsband-desktop` ergänzen. Die Python-Prüfer brauchen Python 3.10 oder neuer und keine weiteren Pakete. `check-cli.py` prüft die gebaute CLI mit Import, Backup, Datenbankinhalt und Berichten. Die Fenstertests beschreibt die [Entwicklerseite der Oberfläche](../crates/mittagsband-desktop/Entwicklung.md#prüfen).
+
+Diese Tests verwenden temporäre Daten, rechnen auch mit dem eingebauten HiGHS und laden nichts herunter. Die [Pipeline](../.github/workflows/rust.yml) führt sie und die CLI-Abnahme auf allen drei Zielplattformen aus.
+
+### Unabhängige CLI-Abnahme
+
+```sh
+python3 scripts/acceptance.py --binary target/release/mittagsband \
+  --work-dir /tmp/mittagsband-abnahme-neu --output /tmp/mittagsband-abnahme.json
+```
+
+Das Arbeitsverzeichnis darf noch nicht bestehen. Der Prüfer verteilt 300 und 500 erfundene Schüler in je zwei Perioden und rechnet Zulässigkeit, Scores, Historie, Zielwerte und Listen aus den Rohdaten nach. Er prüft auch abgebrochene und fehlgeschlagene Läufe, Backups und veraltete Ergebnisse sowie die neun Bewertungsfälle. Gleichwertige optimale Verteilungen gelten als richtig.
+
+Grenzen: Bei den großen Fällen prüft er den Optimalitätsnachweis des Solvers auf Widersprüche, beweist das Optimum aber nicht selbst. Gemessene Laufzeiten sind Einzelwerte. Unter Windows braucht der Abbruchtest eine gemeinsame Konsole; fehlt sie, beendet er den Prozess und vermerkt das im Bericht.
+
+## Dauer einer Verteilung
+
+Zeit für `allocate` in der zweiten Periode, einschließlich Laden, Prüfen und Speichern. Alle Ergebnisse waren nachweislich optimal.
+
+| Schüler | Entwicklungsrechner (Ryzen 7 7700X, Linux) | [Pipeline](https://github.com/DonKonfetti/Mittagsband/actions/runs/52185322893): Linux / macOS / Windows |
+| --- | --- | --- |
+| 100 | 0,3 s | – |
+| 300 | 0,8 s | 1,2 / 1,4 / 1,9 s |
+| 500 | 1,5 s | 2,3 / 2,9 / 3,7 s |
+| 1.000 | 3,9 s | – |
+| 2.000 | 11,3 s | – |
+
+Stand 28.12.2026. Auf dem Entwicklungsrechner sind es Mittelwerte aus zwei bis drei Läufen, in der Pipeline Einzelwerte. Gerechnet wurde mit den erfundenen Daten aus `fixture` in `scripts/acceptance.py`: drei Kurstage mit je 41 bis 43 Angeboten, höchstens drei Wünsche je Tag und eine frühere Periode als Historie. Über 500 Schülern wuchsen die Plätze im selben Verhältnis mit, sonst reichten sie nicht für alle.
+
+Die Zahlen zeigen nur die Größenordnung. Knappe Plätze und viele Bedingungen können die Berechnung verlängern. Was nach Ablauf der Zeit gilt, steht unter [Zeitbudget](Mittagsband-Planung.md#zeitbudget).
+
+Eine feste Obergrenze für die Schülerzahl gibt es nicht. Die Prüfung vor dem Verteilen bricht aber ab, wenn es in einer Periode mehr als eine Million zulässige Kombinationen aus Schüler und Angebot gibt. Bei 120 Angeboten, die allen offenstehen, wären das gut 8.300 Schüler.
+
+## Lizenzhinweise pflegen
+
+Nach Änderungen an Abhängigkeiten `cargo fetch --locked` und `python3 scripts/rust-notices.py` ausführen und das Ergebnis mit committen. Enthält ein Crate seine Lizenzdatei nicht oder bringt es fremden Code mit, liegen die Texte unter `licenses/sources/`. Ein Wechsel der Rust-Version braucht dort ein neues Verzeichnis `rust-std-<Version>`; die [Anleitung](../licenses/sources/rust-std-1.98.0/SOURCE.txt) liegt beim bisherigen.

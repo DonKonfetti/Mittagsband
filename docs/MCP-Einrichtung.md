@@ -18,7 +18,7 @@ Der Server selbst öffnet keine Netzverbindung.
 
 ChatGPT und Claude im Browser können den Server nicht starten.
 
-`mittagsband`, `mittagsband-desktop` und `mittagsband-mcp` müssen im selben Ordner liegen. Der Agent merkt sich diesen Ort: Nach dem Verschieben neu einrichten. Unter macOS die App vorher in den Ordner „Programme“ legen.
+`mittagsband`, `mittagsband-desktop` und `mittagsband-mcp` müssen im selben Ordner liegen. Der Agent merkt sich diesen Ort: Nach dem Verschieben neu einrichten. Unter macOS die App vorher in den Ordner „Programme“ legen. Wo die Programme auf Ihrem System liegen, steht in der [Installationsanleitung](Installation.md#cli-und-mcp-server-finden).
 
 ## Einrichten in Mittagsband
 
@@ -48,13 +48,13 @@ Wird ein vorhandener Eintrag ersetzt, können dort gespeicherte Freigaben und Ze
 
 ## Claude Desktop
 
-1. Die Datei `Mittagsband-…-windows-x64.mcpb` oder `Mittagsband-…-macos-arm64.mcpb` doppelklicken oder in Claude Desktop unter „Einstellungen → Erweiterungen“ auswählen.
+1. Die Datei `Mittagsband-…-windows-x64.mcpb` oder `Mittagsband-…-macos-arm64.mcpb` von der [Release-Seite](https://github.com/DonKonfetti/Mittagsband/releases) laden und doppelklicken oder in Claude Desktop unter „Einstellungen → Erweiterungen“ auswählen.
 2. Installieren. Den „Ordner mit der Planung“ leer lassen, dann gilt wie sonst `.mittagsband` im Benutzerverzeichnis.
 3. Die Erweiterung einschalten, falls sie es nicht schon ist.
 
 Die Erweiterung enthält den Server. Nach einer neuen Version von Mittagsband auch sie erneuern: Passt ihr Stand nicht zur Datenbank, weist der Server sie ab und ändert nichts.
 
-Die Datei gibt es erst mit dem ersten Release. Selbst bauen: `cargo build --release --locked -p mittagsband-mcp`, danach `python3 scripts/mcpb.py target/release/mittagsband-mcp` (Windows: `mittagsband-mcp.exe`). Sie liegt dann in `dist/`.
+Die Datei selbst bauen: `cargo build --release --locked -p mittagsband-mcp`, danach `python3 scripts/mcpb.py target/release/mittagsband-mcp` (Windows: `mittagsband-mcp.exe`). Sie liegt dann in `dist/`.
 
 ## Freigaben
 
@@ -105,4 +105,4 @@ Acht erfundene Kinder, drei Kurse, ein Ergebnis zum Nachrechnen. Vorher einen le
 | „Auf diesem Rechner nicht gefunden“, obwohl installiert | Den angezeigten Eintrag von Hand einfügen. |
 | Der Agent kennt Mittagsband nicht | Das KI-Programm ganz beenden und neu starten. In Claude Code zeigt `/mcp` die Verbindung. |
 | ChatGPT-Desktop zeigt die Werkzeuge im Chat nicht | Den Bereich „Codex“ verwenden. In normalen Chats erscheinen lokale Server möglicherweise nicht ([bekannter Fehler](https://github.com/openai/codex/issues/38162)). |
-| Windows oder macOS blockiert den Server | Er ist nicht mit einem Zertifikat des Herstellers signiert. macOS: „Systemeinstellungen → Datenschutz & Sicherheit“. Auf verwalteten Schulrechnern entscheidet die Verwaltung. |
+| Windows oder macOS blockiert den Server | Er ist nicht mit einem Zertifikat des Herstellers signiert. Wie Sie ihn freigeben, steht in der [Installationsanleitung](Installation.md#warum-windows-und-macos-warnen). Auf verwalteten Schulrechnern entscheidet die Verwaltung. |

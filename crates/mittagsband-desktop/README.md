@@ -79,9 +79,9 @@ Fertige Pakete mit allen drei Programmen baut `scripts/package.py`, siehe [Paket
 
 Der Job „Desktop“ in der [Pipeline](../../.github/workflows/rust.yml) baut nativ unter Windows/x64, Linux/x64 (Ubuntu 22.04) und macOS/ARM64, verteilt mit dem eingebauten HiGHS und bricht eine Berechnung ab. Formatprüfung, Clippy und die übrigen Tests laufen im gemeinsamen Job für den ganzen Workspace; die Tests des Desktop-Crates laufen zusätzlich unter Ubuntu 22.04. Die Fenstertests laufen nur unter Linux. Unter macOS und Windows prüft er, ob sich ein Fenster öffnet und dabei nichts ohne Zustimmung entsteht, unter Windows auch das Schließen, kurz nach dem Öffnen wie bei geladener Oberfläche. Dafür verwendet er die Programme aus dem fertigen [Paket](../../README.md#pakete). Dateidialoge und Drucken prüft er nirgends.
 
-Bei Pull Requests und auf `main` bietet die Pipeline nur Bildschirmfotos zum Herunterladen an, weder Programme noch Pakete. Die lädt sie nur für ein [Release](../../README.md#release) hoch. Bis zum ersten selbst bauen.
+Bei Pull Requests und auf `main` bietet die Pipeline nur Bildschirmfotos zum Herunterladen an, weder Programme noch Pakete. Die lädt sie nur für ein [Release](../../README.md#release) hoch.
 
-macOS blockiert eine von einem anderen Rechner geladene App beim ersten Start, weil sie nur ad hoc und nicht mit einem Apple-Zertifikat signiert ist. Zum Testen lässt sie sich unter „Systemeinstellungen → Datenschutz & Sicherheit“ freigeben.
+macOS blockiert eine von einem anderen Rechner geladene App beim ersten Start, weil sie nur ad hoc und nicht mit einem Apple-Zertifikat signiert ist. Wie sie sich freigeben lässt und was Windows meldet, steht in der [Installationsanleitung](../../docs/Installation.md).
 
 ## Prüfen
 

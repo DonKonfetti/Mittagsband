@@ -2,12 +2,13 @@
 
 Mittagsband verteilt 300 bis 500 Schüler auf Kurse und berücksichtigt dabei Wünsche, Plätze, Teilnahmebedingungen und frühere Verteilungen. Alle Daten bleiben auf dem eigenen Rechner. Es gibt eine Desktop-Oberfläche und eine CLI für Windows/x64, Linux/x64 und macOS/ARM64; beide verwenden denselben Datenbestand. Ein MCP-Server lässt zusätzlich KI-Agenten wie Claude Code und Codex darin lesen und Daten pflegen.
 
-Zum Benutzen genügt eine ausführbare Datei. Die Verteilung berechnet der Solver HiGHS, der im Programm eingebaut ist. Weder Download noch Internetverbindung sind nötig.
+Wie Sie Mittagsband herunterladen und beim ersten Start freigeben, steht in der [Installationsanleitung](docs/Installation.md). Die Verteilung berechnet der Solver HiGHS, der im Programm eingebaut ist. Weder Download noch Internetverbindung sind nötig.
 
 **Die Desktop-Oberfläche noch nicht für echte Schülerdaten verwenden:** Ihre [Abnahme](docs/Aufgabenpakete.md#desktop-oberfläche) steht aus. Über den MCP-Server gehen Daten an den Anbieter des Agenten; auch dort [nur erfundene Daten verwenden](crates/mittagsband-mcp/README.md#datenschutz), bis die Schule das geklärt hat.
 
 ## Dokumentation
 
+- [Installation](docs/Installation.md): Herunterladen, Warnungen von Windows und macOS, Pfade, Aktualisieren und Entfernen
 - [Fachliche Planung](docs/Mittagsband-Planung.md): Datenmodell, Regeln und Verteilungsziele
 - [CLI-Handbuch](docs/CLI-Schuljahre.md)
 - [Desktop-Oberfläche](crates/mittagsband-desktop/README.md) und ihre [Gestaltung](docs/Desktop-Stil.md)
@@ -19,6 +20,8 @@ Zum Benutzen genügt eine ausführbare Datei. Die Verteilung berechnet der Solve
 - [Lizenzprüfung der Programme und Bereitstellung von HiGHS](docs/Lizenzprüfung-HiGHS.md)
 
 ## Bauen und starten
+
+Fertige Pakete gibt es bei den [Releases](https://github.com/DonKonfetti/Mittagsband/releases). Dieser Abschnitt beschreibt den Bau aus dem Quelltext.
 
 Die Toolchain steht in `rust-toolchain.toml`. SQLite und HiGHS werden mitkompiliert. Das braucht einen C- und C++-Compiler, CMake und libclang (Fedora: `gcc-c++ cmake clang-libs`, Ubuntu: `g++ cmake libclang-dev`, Windows: Visual Studio Build Tools, CMake und LLVM, macOS: Xcode und CMake). Die Desktop-Oberfläche braucht unter Linux zusätzlich die Entwicklungspakete von WebKitGTK 4.1; die [Pipeline](.github/workflows/rust.yml) nennt sie.
 

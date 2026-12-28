@@ -9,4 +9,4 @@ Jedes Paket enthält die Desktop-Oberfläche, die CLI und den MCP-Server für KI
 | Fedora/x64 | `…-linux-x64.rpm` | `…-linux-x64.mcpb` |
 | Debian, Ubuntu/x64 | `…-linux-x64.deb` | `…-linux-x64.mcpb` |
 
-Die Programme sind nicht mit einem Zertifikat von Microsoft oder Apple signiert. `SHA256SUMS` enthält die Prüfsummen aller Dateien.
+Die Programme sind nicht mit einem Zertifikat von Microsoft oder Apple signiert; Windows und macOS warnen deshalb beim ersten Start. Was dann zu tun ist, zeigt die [Installationsanleitung](https://github.com/DonKonfetti/Mittagsband/blob/main/docs/Installation.md). `SHA256SUMS` enthält die Prüfsummen aller Dateien.

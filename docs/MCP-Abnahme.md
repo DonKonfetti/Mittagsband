@@ -4,7 +4,7 @@ Schrittliste für den Test von Paket M5 unter Windows und macOS. Dauer je Progra
 
 ## Vorbereiten
 
-Am einfachsten mit den Dateien aus dem Entwurf eines [Releases](../README.md#release): das `.zip` für das eigene System entpacken und die `.mcpb`-Datei für Teil B bereitlegen. Den Entwurf sieht nur, wer bei GitHub angemeldet ist und Schreibrecht hat. Die Programme liegen unter Windows direkt im entpackten Ordner, unter macOS in `Mittagsband.app/Contents/MacOS`.
+Am einfachsten mit den Dateien aus dem Entwurf eines [Releases](../README.md#release): das `.zip` für das eigene System entpacken und die `.mcpb`-Datei für Teil B bereitlegen. Den Entwurf sieht nur, wer bei GitHub angemeldet ist und Schreibrecht hat. Dabei nach der [Installationsanleitung](Installation.md) vorgehen und notieren, wo Meldungen oder Schritte von ihr abweichen; ihre Angaben zu Windows und macOS sind noch nicht auf echten Rechnern geprüft. Sie nennt auch die Orte der Programme.
 
 Ohne Release auf dem Testrechner bauen; was dafür nötig ist, steht in der [README](../README.md#bauen-und-starten).
 

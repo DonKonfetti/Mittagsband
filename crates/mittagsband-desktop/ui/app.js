@@ -41,10 +41,14 @@ async function failed(e){ trouble(e);
   await resync(); if(S)await box('Nicht gespeichert','Die Daten wurden an anderer Stelle geändert und neu geladen. Bitte prüfen Sie den neuen Stand und geben Sie Ihre Änderung noch einmal ein.',''); else if(e.message)await box('Das hat nicht geklappt',e.message,'') }
 /* Gespeicherten Stand zeigen. Ist er nicht mehr lesbar, nichts Ungespeichertes stehen lassen.
    Ein offenes Formular beruht auf dem alten Stand und würde ihn beim Speichern zurückholen, daher schließen. */
-async function resync(){ loading++; try{ S=await core('reload'); epoch++; $('#dlg').close(); OPT={key:'',days:null}; render() }catch(e){ trouble(e); await boot() }finally{ loading--; caughtUp() } }
-async function boot(){ loading++; try{ START=await core('load') }catch(e){ trouble(e); START={...START,view:null,error:{message:e?.message||String(e)}} }
+const resync=()=>load(async()=>{ try{ S=await core('reload'); epoch++; $('#dlg').close(); OPT={key:'',days:null}; render() }catch(e){ trouble(e); await openPlan() } });
+const boot=()=>load(openPlan);
+/* Nacheinander, sonst könnte eine überholte Antwort die Ansicht hinter den Stand des Kerns zurücksetzen. */
+let loads=Promise.resolve();
+function load(job){ loading++; const r=loads.then(job).finally(()=>{ loading--; caughtUp() }); loads=r.catch(()=>{}); return r }
+async function openPlan(){ try{ START=await core('load') }catch(e){ trouble(e); START={...START,view:null,error:{message:e?.message||String(e)}} }
   S=START.view; epoch++; OPT={key:'',days:null}; if(!S)$('#dlg').close();
-  $('#trial').hidden=!START.examples; $('#solver').textContent=START.examples?'Testberechnung ohne HiGHS: gute, aber nicht garantiert beste Verteilung.':''; loading--; render(); caughtUp() }
+  $('#trial').hidden=!START.examples; $('#solver').textContent=START.examples?'Testberechnung ohne HiGHS: gute, aber nicht garantiert beste Verteilung.':''; render() }
 /* Änderungen laufen nacheinander. `epoch` steigt, sobald der Stand neu geladen wurde: Was noch
    auf dem alten Stand beruht, darf dann nicht mehr gespeichert werden. Solange das Neuladen läuft, kennt ihn womöglich schon der Kern,
    aber noch nicht die Oberfläche. */
@@ -61,8 +65,8 @@ const quiet=()=>!loading&&!leaving&&!pressed&&!jobs&&!U.busy&&!blocked&&!CB?.inp
 const caughtUp=()=>{ if(due)refresh() };
 async function refresh(){ due=true; if(looking||!quiet())return; looking=true; due=false; const at=epoch+begun;
   try{ const change=await core('check_stored'); if(change){ if(at===epoch+begun&&quiet())showStored(change); else due=true } }
-  /* Gerade gesperrt oder nicht lesbar: Der gezeigte Stand bleibt, die nächste Gelegenheit prüft wieder. */
-  catch(e){ trouble(e); due=true; return }finally{ looking=false }
+  /* Gerade gesperrt oder nicht lesbar: Der gezeigte Stand bleibt, die nächste Gelegenheit prüft wieder, eine inzwischen eingetretene sofort. */
+  catch(e){ trouble(e); if(!due){ due=true; return } }finally{ looking=false }
   caughtUp() }
 /* Anzeigen und Übernehmen ohne Pause seit `quiet`, damit kein Formular mit dem alten Stand dazwischenkommt. */
 function showStored({id,file,view}){ const focus=keepFocus(); S=view; epoch++; OPT={key:'',days:null}; U.fail=null; Object.assign(START,{file,error:null,damaged:false});

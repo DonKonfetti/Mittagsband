@@ -78,11 +78,11 @@ function keepFocus(){ const a=document.activeElement, area=a?.closest('#nav,#mai
   return ()=>{ const l=before===who()?all():[], b=l[n]||l[0]||inWishes&&before===who()&&$$(`.wf [data-cb="${a.dataset.cb||a.dataset.d}"]:not(:disabled)`).at(-1)||$('[aria-current=step]'); b?.focus({preventScroll:true}); if(marked&&b?.type==='search')b.setSelectionRange(...marked) } }
 const redraw=()=>{ const focus=keepFocus(); render(); focus() };
 /* Zwischen Drücken und Loslassen darf der Schalter nicht verschwinden, sonst geht der Klick verloren. Auch die Leertaste löst erst beim Loslassen aus. */
-addEventListener('pointerdown',e=>{ if(e.button===0)pressed.add('mouse') },true);
+addEventListener('pointerdown',e=>{ if(e.button===0)pressed.add(e.pointerId) },true);
 addEventListener('keydown',e=>{ if(e.key===' '&&e.target.matches?.('button,[type=checkbox]'))pressed.add('space') },true);
 addEventListener('blur',e=>{ if(e.target===window)pressed.clear() }); // Losgelassen wird dann womöglich außerhalb.
 const released=what=>setTimeout(()=>{ pressed.delete(what); caughtUp() });
-for(const name of ['pointerup','pointercancel'])addEventListener(name,()=>released('mouse'),true);
+for(const name of ['pointerup','pointercancel'])addEventListener(name,e=>released(e.pointerId),true);
 addEventListener('keyup',e=>{ if(e.key===' ')released('space') },true);
 /* Speichert sofort. Ginge dabei etwas verloren, nennt eine Rückfrage vorher die Folgen;
    Löschbefehle fragen immer. `question` ergänzt Titel, Erklärung und Knopftext. */

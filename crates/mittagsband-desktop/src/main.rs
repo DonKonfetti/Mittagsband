@@ -126,6 +126,14 @@ async fn reload(state: State<'_, Shared>) -> Answer<view::View> {
     work(state, "reload", App::reload).await
 }
 #[tauri::command]
+async fn check_stored(state: State<'_, Shared>) -> Answer<Option<app::Change>> {
+    work(state, "check_stored", App::check_stored).await
+}
+#[tauri::command]
+async fn adopt_stored(state: State<'_, Shared>, id: String) -> Answer<()> {
+    work(state, "adopt_stored", move |app| app.adopt_stored(&id)).await
+}
+#[tauri::command]
 async fn save_student(
     state: State<'_, Shared>,
     student: StudentInput,
@@ -497,11 +505,16 @@ struct Page {
     loaded: bool,
     /// Seit wann eine Antwort aussteht.
     asked: Option<Instant>,
+    /// Die Oberfläche hat die Frage bemerkt und speichert noch.
+    heard: bool,
 }
 
 impl Closing {
-    /// Antwortet die Oberfläche nicht, schließt ein weiterer Klick nach dieser Zeit trotzdem.
+    /// Rührt sich die Oberfläche nicht, schließt ein weiterer Klick nach dieser Zeit trotzdem.
     const PATIENCE: Duration = Duration::from_secs(3);
+    /// Speichert sie noch, gilt diese Zeit: Schon eine gesperrte Datei hält einen Vorgang
+    /// sekundenlang auf, und dahinter können weitere warten.
+    const SAVING: Duration = Duration::from_secs(60);
 
     fn page(&self) -> std::sync::MutexGuard<'_, Page> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
@@ -512,6 +525,10 @@ impl Closing {
         self.page().loaded = true;
     }
 
+    fn is_loaded(&self) -> bool {
+        self.page().loaded
+    }
+
     /// Ob das Fenster auf die Oberfläche warten muss. `ask` fragt sie und meldet, ob das gelang.
     /// Eine noch nicht geladene Oberfläche hat nichts zu speichern.
     fn wait(&self, ask: impl FnOnce() -> bool) -> bool {
@@ -520,12 +537,18 @@ impl Closing {
             return false;
         }
         match page.asked {
+            Some(since) if page.heard => since.elapsed() < Self::SAVING,
             Some(since) => since.elapsed() < Self::PATIENCE,
             None => {
+                page.heard = false;
                 page.asked = Some(Instant::now());
                 ask()
             }
         }
+    }
+
+    fn heard(&self) {
+        self.page().heard = true;
     }
 
     fn answered(&self) {
@@ -534,8 +557,16 @@ impl Closing {
 }
 
 fn on_window_event<R: tauri::Runtime>(window: &Window<R>, event: &WindowEvent) {
-    let WindowEvent::CloseRequested { api, .. } = event else {
-        return;
+    let api = match event {
+        WindowEvent::CloseRequested { api, .. } => api,
+        // Zurück im Fenster: Vielleicht hat inzwischen ein anderes Programm die Planung geändert.
+        WindowEvent::Focused(true) if window.state::<Closing>().is_loaded() => {
+            if let Some(webview) = window.get_webview_window(window.label()) {
+                let _ = webview.eval("refresh()");
+            }
+            return;
+        }
+        _ => return,
     };
     let backups = window.state::<Backups>();
     if backups.busy() {
@@ -554,6 +585,12 @@ fn on_window_event<R: tauri::Runtime>(window: &Window<R>, event: &WindowEvent) {
     } else {
         tracing::warn!("Fenster ohne Antwort der Oberfläche geschlossen");
     }
+}
+
+/// Erstes Lebenszeichen der Oberfläche auf `closing()`; die Antwort folgt, sobald alles gespeichert ist.
+#[tauri::command]
+fn closing_heard(closing: State<'_, Closing>) {
+    closing.heard();
 }
 
 /// Antwort der Oberfläche auf `closing()`: alles gespeichert oder doch offen bleiben. Bei offenem
@@ -590,8 +627,11 @@ fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>, app: Shared) -> taur
     builder.invoke_handler(tauri::generate_handler![
         load,
         close,
+        closing_heard,
         create,
         reload,
+        check_stored,
+        adopt_stored,
         save_student,
         remove_student,
         school_year,

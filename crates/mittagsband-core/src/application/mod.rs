@@ -278,6 +278,23 @@ impl Service {
         Store::read_only(ctx, &path)
     }
 
+    /// The stored state if it is not the `shown` one: another program has changed the plan,
+    /// created it or continued with a backup in a new file. Compares the records like saving
+    /// does, so every state that would be a conflict is found, whatever file it is in and however
+    /// coarse the timestamps of the file system are. Only reads; as for every reader, SQLite first
+    /// rolls back a write that a crash has interrupted, see [`Store::read_only`].
+    pub fn changed_since(
+        &self,
+        ctx: &Context,
+        shown: Option<&Snapshot>,
+    ) -> Result<Option<Snapshot>> {
+        if shown.is_none() && self.stored()?.is_none() {
+            return Ok(None);
+        }
+        let stored = self.read_only(ctx)?;
+        Ok((Some(&stored) != shown).then_some(stored))
+    }
+
     pub fn prepare_change(
         &self,
         ctx: &Context,

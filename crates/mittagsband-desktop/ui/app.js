@@ -21,8 +21,12 @@ const U={pid:'',step:1,q:'',fg:'',fh:'',wq:'',open:false,ws:'',lt:'k',ld:1,busy:
 let START={}; // Antwort von `load`: Speicherort, Lesefehler, Rechenprogramm
 
 /* ---------- Kern ---------- */
+/* `adopting`: Zeigt die Oberfläche schon einen neuen Stand, wartet jeder Aufruf, bis auch der Kern ihn verwendet.
+   Lehnt der Kern ihn ab, scheitern die wartenden als Konflikt: Ihre Eingaben beruhen auf einem Stand, den er nie hatte. */
+let adopting;
+const core=async(command,args)=>{ await adopting; return invoke(command,args) };
 /* Fehler sind danach immer Objekte; Tauri lehnt manche Aufrufe nur mit einem Text ab. */
-const core=(command,args)=>window.__TAURI__.core.invoke(command,args).catch(e=>{ throw e instanceof Object?e:Object.assign(new Error(e==null?'Unbekannter Fehler':String(e)),{name:'string'}) });
+const invoke=(command,args)=>window.__TAURI__.core.invoke(command,args).catch(e=>{ throw e instanceof Object?e:Object.assign(new Error(e==null?'Unbekannter Fehler':String(e)),{name:'string'}) });
 /* Unerwartete Fehler ins Betriebsprotokoll: nur Art und Stelle, denn ihr Text kann Namen enthalten.
    Fehler mit `code` hat der Kern gemeldet und schon selbst festgehalten. */
 const reported=new WeakSet(); // Derselbe Fehler kann mehrere Fehlerbehandlungen durchlaufen.
@@ -31,35 +35,71 @@ function trouble(e){ try{ if(reported.has(e)||e?.code&&!(e instanceof Error))ret
   core('report_error',{kind:e instanceof Error?e.name:typeof e,positions}).catch(()=>{}) }catch{} }
 addEventListener('error',e=>trouble(e.error??{stack:`app.js:${e.lineno}:${e.colno}`}));
 addEventListener('unhandledrejection',e=>trouble(e.reason));
-async function failed(e){ trouble(e);
+async function failed(e){ trouble(e); undone++;
   if(e?.code==='unclear'){ $('#dlg').close(); await resync(); return box('Bitte prüfen',e.message,'') }
   if(e?.code!=='conflict')return box('Das hat nicht geklappt',e?.message||String(e),'');
   await resync(); if(S)await box('Nicht gespeichert','Die Daten wurden an anderer Stelle geändert und neu geladen. Bitte prüfen Sie den neuen Stand und geben Sie Ihre Änderung noch einmal ein.',''); else if(e.message)await box('Das hat nicht geklappt',e.message,'') }
 /* Gespeicherten Stand zeigen. Ist er nicht mehr lesbar, nichts Ungespeichertes stehen lassen.
    Ein offenes Formular beruht auf dem alten Stand und würde ihn beim Speichern zurückholen, daher schließen. */
-async function resync(){ try{ S=await core('reload'); epoch++; $('#dlg').close(); OPT={key:'',days:null}; render() }catch(e){ trouble(e); await boot() } }
-async function boot(){ try{ START=await core('load') }catch(e){ trouble(e); START={...START,view:null,error:{message:e?.message||String(e)}} }
-  S=START.view; epoch++; OPT={key:'',days:null}; if(!S)$('#dlg').close();
+const resync=()=>load(async()=>{ try{ S=await core('reload'); epoch++; $('#dlg').close(); OPT={key:'',days:null}; render() }catch(e){ trouble(e); await openPlan() } });
+const boot=()=>load(openPlan);
+/* Nacheinander, sonst könnte eine überholte Antwort die Ansicht hinter den Stand des Kerns zurücksetzen. */
+let loads=Promise.resolve();
+function load(job){ loading++; const r=loads.then(job).finally(()=>{ loading--; caughtUp() }); loads=r.catch(()=>{}); return r }
+async function openPlan(){ const before=S; try{ START=await core('load') }catch(e){ trouble(e); START={...START,view:null,error:{message:e?.message||String(e)}} }
+  S=START.view; epoch++; OPT={key:'',days:null}; if(before||!S)$('#dlg').close(); // Vor der ersten Planung beruht noch kein Formular auf einem Stand.
   $('#trial').hidden=!START.examples; $('#solver').textContent=START.examples?'Testberechnung ohne HiGHS: gute, aber nicht garantiert beste Verteilung.':''; render() }
 /* Änderungen laufen nacheinander. `epoch` steigt, sobald der Stand neu geladen wurde: Was noch
-   auf dem alten Stand beruht, darf dann nicht mehr gespeichert werden. */
-let queue=Promise.resolve(), waiting=0, epoch=0;
-const serial=job=>{ const r=queue.then(job); queue=r.then(()=>{},()=>{}); return r };
+   auf dem alten Stand beruht, darf dann nicht mehr gespeichert werden. Solange das Neuladen läuft, kennt ihn womöglich schon der Kern,
+   aber noch nicht die Oberfläche. */
+let queue=Promise.resolve(), waiting=0, epoch=0, loading=0;
+let undone=0, sent; // gescheiterte oder noch offene Änderungen; zuletzt abgeschicktes Formular
+const outdated=mine=>mine!==epoch||loading>0;
+let jobs=0, begun=0; // Aufträge, die noch nicht fertig sind; alle bisherigen
+const serial=job=>{ jobs++; begun++; const r=queue.then(job), end=()=>{ jobs--; caughtUp() }; queue=r.then(end,end); return r };
+/* ---------- Änderungen durch andere Programme ---------- */
+/* Geprüft wird beim Zurückwechseln ins Fenster (das Programm ruft dann `refresh` auf) und beim Wechsel
+   von Schritt oder Periode. Neu geladen wird nie dazwischen: Formulare, angefangene Eingaben und alles,
+   was noch gespeichert wird, beruhen auf dem gezeigten Stand. `caughtUp` holt es danach nach. */
+const pressed=new Map(); let leaving=false, looking=false, due=false;
+const quiet=()=>!loading&&!leaving&&!pressed.size&&!jobs&&!U.busy&&!blocked&&!CB?.inp.isConnected&&!$('dialog[open]');
+const caughtUp=()=>{ if(due)refresh() };
+async function refresh(){ due=true; if(looking||!quiet())return; looking=true; due=false; const at=epoch+begun;
+  try{ const change=await core('check_stored'); if(change){ if(at===epoch+begun&&quiet())showStored(change); else due=true } }
+  /* Gerade gesperrt oder nicht lesbar: Der gezeigte Stand bleibt, die nächste Gelegenheit prüft wieder, eine inzwischen eingetretene sofort. */
+  catch(e){ trouble(e); if(!due){ due=true; return } }finally{ looking=false }
+  caughtUp() }
+/* Anzeigen und Übernehmen ohne Pause seit `quiet`, damit kein Formular mit dem alten Stand dazwischenkommt. */
+function showStored({id,file,view}){ const focus=keepFocus(); S=view; epoch++; OPT={key:'',days:null}; U.fail=null; Object.assign(START,{file,error:null,damaged:false});
+  adopting=invoke('adopt_stored',{id}).then(()=>{},()=>{ adopting=undefined; resync(); throw {code:'conflict'} }); adopting.catch(()=>{}); render(); focus(); toast('Die Planung wurde an anderer Stelle geändert und neu geladen.') }
+/* Der Fokus kehrt auf dasselbe Bedienelement zurück, aber nie in die Wünsche eines anderen Schülers. */
+function keepFocus(){ const a=document.activeElement, area=a?.closest('#nav,#main'); if(!area)return ()=>{};
+  const inWishes=!!a.closest('.wf'), who=()=>inWishes&&U.pid+' '+U.ws, before=who(), key=e=>JSON.stringify([e.id,{...e.dataset}]), mine=key(a), all=()=>$$(a.tagName,area).filter(e=>key(e)===mine&&!e.disabled), n=all().indexOf(a), marked=a.type==='search'&&[a.selectionStart,a.selectionEnd];
+  return ()=>{ const l=before===who()?all():[], b=l[n]||l[0]||inWishes&&before===who()&&$$(`.wf [data-cb="${a.dataset.cb||a.dataset.d}"]:not(:disabled)`).at(-1)||$('[aria-current=step]'); b?.focus({preventScroll:true}); if(marked&&b?.type==='search')b.setSelectionRange(...marked) } }
+const redraw=()=>{ const focus=keepFocus(); render(); focus() };
+/* Zwischen Drücken und Loslassen darf der Schalter nicht verschwinden, sonst geht der Klick verloren. Auch die Leertaste löst erst beim Loslassen aus. */
+addEventListener('pointerdown',e=>{ if(e.button===0)pressed.set(e.pointerId,{}) },true);
+addEventListener('keydown',e=>{ if(e.key===' '&&e.target.matches?.('button,[type=checkbox]'))pressed.set('space',{}) },true);
+addEventListener('blur',e=>{ if(e.target===window)pressed.clear() }); // Losgelassen wird dann womöglich außerhalb.
+/* Erst nach dem Klick, den das Loslassen auslöst, und nur, wenn nicht schon wieder gedrückt wurde. */
+const released=what=>{ const press=pressed.get(what); setTimeout(()=>{ if(pressed.get(what)===press)pressed.delete(what); caughtUp() }) };
+for(const name of ['pointerup','pointercancel'])addEventListener(name,e=>released(e.pointerId),true);
+addEventListener('keyup',e=>{ if(e.key===' ')released('space') },true);
 /* Speichert sofort. Ginge dabei etwas verloren, nennt eine Rückfrage vorher die Folgen;
    Löschbefehle fragen immer. `question` ergänzt Titel, Erklärung und Knopftext. */
 const losses=l=>{ const parts=[l.wishes&&pl(l.wishes,'Wunsch','Wünsche'),l.offers&&pl(l.offers,'Kursangebot','Kursangebote'),l.allocations&&pl(l.allocations,'Zuteilung aus fertigen Listen','Zuteilungen aus fertigen Listen'),l.means&&'Ausgleichswerte für spätere Verteilungen'].filter(Boolean);
   return [parts.length&&`Dabei ${parts.length===1&&/^1 /.test(parts[0])?'geht':'gehen'} verloren: ${parts.join(', ')}.`,l.stale.length&&`Danach veraltet: die Verteilung von ${quoted(l.stale.map(id=>S.periods.find(p=>p.id===id)))}.`].filter(Boolean).join(' ') };
 const quoted=periods=>periods.map(p=>`„${p.name} ${yl(p.year)}“`).join(', ');
-const save=(command,args,message,question={},mine=epoch)=>serial(async()=>{ try{
-  if(mine!==epoch)throw {code:'conflict'};
+const save=(command,args,message,question={},mine=epoch,form=$('#dlg form'))=>serial(async()=>{ try{
+  if(outdated(mine))throw {code:'conflict'};
   let r=await core(command,{...args,confirmed:false});
   if(r.confirm){ if(!await box(question.title||'Änderung speichern?',[losses(r.confirm),question.text?.(r.confirm)].filter(Boolean).join(' ')||'Das lässt sich nicht rückgängig machen.',question.yes||'Speichern und entfernen'))return false;
     /* Die Zustimmung gilt nur für die gezeigten Folgen. */
-    if(mine!==epoch)throw {code:'conflict'};
+    if(outdated(mine))throw {code:'conflict'};
     r=await core(command,{...args,confirmed:true}) }
-  if(!waiting)S=r.saved; OPT={key:'',days:null}; toast(message); render(); return true }catch(e){ if(!fieldError(e))await failed(e); return false } });
-/* Nennt der Kern ein Feld des offenen Formulars, steht die Meldung dort. */
-function fieldError(e){ const name=e?.field, at=name&&$('#dlg').open&&$(`#dlg [data-e="${name}"]`); if(!at)return false;
+  if(!waiting)S=r.saved; OPT={key:'',days:null}; toast(message); render(); return true }catch(e){ if(!fieldError(e,form))await failed(e); return false } });
+/* Nennt der Kern ein Feld des abgeschickten, noch offenen Formulars, steht die Meldung dort. */
+function fieldError(e,form){ const name=e?.field, at=name&&shown(form)&&$(`#dlg [data-e="${name}"]`); if(!at)return false;
   err(name,e.message.replace(/(\d{4})-(\d\d)-(\d\d)/g,'$3.$2.$1')); return true }
 
 /* ---------- Dialoge ---------- */
@@ -81,16 +121,19 @@ const chip=(n,v,t,on)=>`<label><input type="checkbox" name="${n}" value="${esc(v
 /* `look` 'bar' reiht alle Tasten zu einer einzeiligen Leiste. */
 const chips=(n,list,on,look='')=>`<div class="chips ${look}" id="c-${n}">${list.map(([v,t])=>chip(n,v,t,on.includes(v))).join('')}</div>`;
 const group=(l,body)=>`<div class="f" role="group" aria-label="${l.replace(/<.*/,'').trim()}"><span>${l}</span>${body}</div>`;
+/* Ob gerade dieses Formular offen ist: Während es speichert, lässt es sich schließen und ein anderes öffnen. */
+const shown=form=>!!form?.isConnected&&$('#dlg').open;
 /* Ein Formular im Dialog. `save` und `del` melden mit true, dass der Dialog fertig ist. Ohne `save` gibt es nur „Schließen“. */
 function dialog({title,body,save,yes='Speichern',more,del,delText,back,init,wide}){ const d=$('#dlg'); let running=false;
   d.className=wide?'wide':''; d.innerHTML=`<form novalidate><h2 id="dlg-t">${esc(title)}</h2><div class="dc">${body}</div><div class="df">${del?`<button type="button" class="del" id="d-del">${BIN}${esc(delText)}</button>`:''}${back?'<button type="button" id="d-back">Zurück</button>':''}<span class="grow"></span><button type="button" id="d-no">${save?'Abbrechen':'Schließen'}</button>${more?'<button type="button" id="d-more">Speichern und nächster</button>':''}${save?`<button class="main">${esc(yes)}</button>`:''}</div></form><div class="toast" role="status"></div>`;
-  const f=$('form',d), once=async job=>{ if(running)return; running=true; try{ await job() }finally{ running=false } };
+  const f=$('form',d), once=(job,next=()=>d.close())=>{ if(running)return; running=true;
+    return sent=(async()=>{ try{ const done=await job(), here=shown(f); if(done==='open'||!done&&here)undone++; if(done&&here)next(); return done }finally{ running=false } })() };
   const run=again=>once(async()=>{ $$('.err',f).forEach(e=>e.textContent=''); const done=await save(new FormData(f));
-    if(done){ if(again)more(); else if(done!=='open')d.close() } else if($('#dlg').open)$$('.err',f).find(e=>e.textContent)?.parentElement.querySelector('input,select')?.focus() });
+    if(!done&&shown(f))$$('.err',f).find(e=>e.textContent)?.parentElement.querySelector('input,select')?.focus(); return done },again?more:undefined);
   f.addEventListener('input',e=>{const x=e.target.closest('.f')?.querySelector('.err');if(x)x.textContent=''}); f.onsubmit=e=>{e.preventDefault();if(save)run(false)};
-  $('#d-no').onclick=()=>d.close(); if(more)$('#d-more').onclick=()=>run(true); if(back)$('#d-back').onclick=back; if(del)$('#d-del').onclick=()=>once(async()=>{ if(await del())d.close() });
+  $('#d-no').onclick=()=>d.close(); if(more)$('#d-more').onclick=()=>run(true); if(back)$('#d-back').onclick=()=>running||back(); if(del)$('#d-del').onclick=()=>once(del);
   /* Screenreader melden nur, was sich im sichtbaren Dialog ändert. */
-  if(said)setTimeout(say,100); if(!d.open)d.showModal(); init?.(f); const a=$('[autofocus]',f)||$('button.main',f)||$('#d-no'); a.focus(); a.select?.() }
+  if(said)setTimeout(say,100); if(!d.open)d.showModal(); init?.(f,once); const a=$('[autofocus]',f)||$('button.main',f)||$('#d-no'); a.focus(); a.select?.() }
 /* Merkmale zum Ankreuzen; neue entstehen, sobald sie gespeichert werden. */
 const marksField=(label,on,other=[],info='')=>group(label,`${chips('marks',S.marks.filter(m=>!other.includes(m)).map(m=>[m,m]),on)}<button type="button" class="quiet" id="mknew" style="padding:0">+ Neues Merkmal</button>${info}`);
 function marksInit(f){ $('#mknew').onclick=e=>{ e.target.outerHTML='<div class="row" style="margin-top:6px"><input id="mkn" autocomplete="off" placeholder="z. B. Schulsanitäter" aria-label="Neues Merkmal" style="width:220px"><button type="button" id="mka">Hinzufügen</button></div>'; $('#mkn').focus();
@@ -110,13 +153,13 @@ function studentDlg(k){ const p=P(),y=p.year,s=k?S.students[k]:{first:'',last:''
   ${marksField('Merkmale',r.marks,r.other,r.other.length?`<p class="mut">Hat einen anderen Wert als Ja oder Nein und bleibt unverändert: ${esc(r.other.join(', '))}</p>`:'')}
   ${k?field('status',`Status im Schuljahr ${yl(y)}`,`<select name="status">${opts(STAT,r.status)}</select>`,0):''}
   <label class="ck"><input type="checkbox" name="part"${!k||p.part.includes(k)?' checked':''}>Nimmt an „${esc(p.name)} ${yl(y)}“ teil</label>${k?'<p class="mut" id="d-hint" role="status"></p>':''}`,
-  init:f=>{ marksInit(f);
+  init:(f,once)=>{ marksInit(f);
     /* Der Status ändert die Teilnahme nicht von selbst; der Hinweis verhindert Überraschungen. */
     if(k){ const hint=()=>$('#d-hint').textContent=f.status.value!=='active'&&f.part.checked?`Der Schüler ist ${STAT[f.status.value]}, wird in dieser Periode aber weiter verteilt. Zum Herausnehmen das Häkchen entfernen.`:f.status.value==='active'&&r.status!=='active'&&!f.part.checked?'Der Schüler ist aktiv, nimmt an dieser Periode aber noch nicht teil.':''; f.status.onchange=f.part.onchange=hint; return hint() }
     /* Mehrere Schüler können gleich heißen: alle zeigen, damit niemand die falsche Vorgeschichte bekommt. */
     const twin=()=>{ const n=(f.first.value.trim()+' '+f.last.value.trim()).toLowerCase(), all=Object.keys(S.students).filter(q=>full(q).toLowerCase()===n), tell=apart(all);
       $('#twin').innerHTML=all.map(t=>`<div class="note warn"><span class="grow">${esc(full(t))} ${S.years[y][t]?'gibt es in diesem Schuljahr schon':'war schon einmal erfasst'}: ${esc(tell(t))}</span>${S.years[y][t]?'':`<button type="button" data-reuse="${esc(t)}">Wieder aufnehmen</button>`}</div>`).join('');
-      for(const b of $$('[data-reuse]',f))b.onclick=async()=>{ const t=b.dataset.reuse; if(!f.grade.value){ err('grade','Bitte die Klasse wählen.'); return f.grade.focus() } const q=S.students[t]; if(await save('save_student',input(t,q.first,q.last,q.gender,f.grade.value,f.group.value,'active',null,f.part.checked),full(t)+' wurde wieder aufgenommen.'))$('#dlg').close() } };
+      for(const b of $$('[data-reuse]',f))b.onclick=()=>once(async()=>{ const t=b.dataset.reuse; if(!f.grade.value){ err('grade','Bitte die Klasse wählen.'); f.grade.focus(); return false } const q=S.students[t]; return save('save_student',input(t,q.first,q.last,q.gender,f.grade.value,f.group.value,'active',null,f.part.checked),full(t)+' wurde wieder aufgenommen.') }) };
     f.first.oninput=f.last.oninput=twin },
   save:async()=>{ pendingMark(); const v=new FormData($('#dlg form')), first=v.get('first').trim(), last=v.get('last').trim(), gender=k?s.gender:v.get('gender'); let ok=true;
     if(!first)ok=err('first','Bitte den Vornamen eingeben.'); if(!last)ok=err('last','Bitte den Nachnamen eingeben.'); if(!v.get('grade'))ok=err('grade','Bitte die Klasse wählen.'); if(!gender)ok=err('gender','Bitte das Geschlecht wählen.'); if(!ok)return false;
@@ -170,8 +213,10 @@ function periodDlg(p,keep){ const src=newest(), v=keep||(p?{...p,wishes:p.max}:{
   save:async d=>{ const x={id:p?.id||null,name:d.get('name').trim(),start:dateOf('start',d.get('start'),'den Beginn'),end:dateOf('end',d.get('end'),'das Ende'),days:d.getAll('days').map(Number),wishes:+d.get('wishes'),source:d.get('source')||null,students:[]}; let ok=!!(x.start&&x.end);
     if(!x.name)ok=err('name','Bitte einen Namen eingeben.'); if(!x.days.length)ok=err('days','Bitte mindestens einen Tag wählen.'); if(!ok)return false;
     if(p)return save('save_period',{period:x},'Die Periode wurde gespeichert.');
-    let plan; try{ plan=await core('plan_period',{period:x}) }catch(e){ if(!fieldError(e))await failed(e); return false }
-    if(plan.rows.length){ takeDlg(x,plan); return 'open' } return newPeriod(x,plan.year) },
+    /* Wer das Formular inzwischen geschlossen hat, will nichts mehr anlegen. */
+    const form=$('#dlg form'), mine=epoch;
+    let plan; try{ plan=await core('plan_period',{period:x}) }catch(e){ if(!shown(form))trouble(e); else if(!fieldError(e,form))await failed(e); return false }
+    if(!shown(form))return false; if(plan.rows.length){ takeDlg(x,plan,mine); return 'open' } return newPeriod(x,plan.year,mine) },
   del:p&&(()=>save('delete_period',{period:p.id},'Die Periode wurde gelöscht.',{title:`${p.name} ${yl(p.year)} löschen?`,yes:'Löschen',text:l=>`Die Kursangebote und Listen dieser Periode werden gelöscht. ${l.students?`${pl(l.students,'bereits entfernter Schüler steht','bereits entfernte Schüler stehen')} nur noch in dieser Verteilung und ${l.students===1?'wird':'werden'} ganz gelöscht. Alle anderen Schüler bleiben erhalten.`:'Die Schüler bleiben erhalten.'}`})),delText:'Periode löschen' }) }
 /* Löschen umfasst immer das ganze Schuljahr, damit ein Abbruch nichts halb Gelöschtes hinterlässt. */
 function yearsDlg(){ const list=Object.keys(S.years).map(Number).sort((a,b)=>b-a);
@@ -213,14 +258,14 @@ let blocked=false, choosing=false; // `choosing`: Dateidialog offen oder Sicheru
 async function block(text,job){ const d=$('#wait'); $('#wait-t').textContent=text; blocked=true; d.oncancel=e=>e.preventDefault(); d.onclose=()=>{ if(blocked&&!d.open)d.showModal() }; d.showModal(); try{ return await job() }finally{ blocked=false; d.close() } }
 /* Der Dateidialog gehört dem Betriebssystem und sperrt dieses Fenster nicht überall. */
 async function choose(command,args){ if(blocked)return null; try{ return await block('Bitte wählen Sie die Datei im geöffneten Fenster aus.',async()=>{ await queue; choosing=true; try{ return await core(command,args) }finally{ choosing=false } }) }catch(e){ await failed(e); return null } }
-async function newPeriod(x,year){ if(!await save('save_period',{period:x},`${x.name} ${yl(year)} wurde angelegt.`))return false;
+async function newPeriod(x,year,mine){ if(!await save('save_period',{period:x},`${x.name} ${yl(year)} wurde angelegt.`,{},mine))return false;
   const p=S.periods.find(q=>q.start===x.start); if(p)Object.assign(U,{pid:p.id,step:1,q:'',fg:'',fh:'',ws:'',fail:null}); render(); return true }
-function takeDlg(x,plan){ const R=plan.rows.filter(r=>S.students[r.id]).sort((a,b)=>a.previous-b.previous||cmp(sname(a.id),sname(b.id))), same={};
+function takeDlg(x,plan,mine){ const R=plan.rows.filter(r=>S.students[r.id]).sort((a,b)=>a.previous-b.previous||cmp(sname(a.id),sname(b.id))), same={};
   for(const r of R)(same[full(r.id).toLowerCase()]??=[]).push(r.id);
   const who=id=>{ const l=same[full(id).toLowerCase()]; return l.length>1?`<small class="mut">${esc(apart(l)(id))}</small>`:'' };
   dialog({wide:true,title:`Schüler für ${yl(plan.year)} übernehmen`,yes:'Übernehmen und anlegen',back:()=>periodDlg(null,x),body:`<p>Das Schuljahr ist neu. Mittagsband übernimmt die Schüler aus ${yl(plan.source)} und erhöht die Klasse. Passen Sie nur Ausnahmen an, etwa Wiederholer.</p><p class="mut" id="tk" role="status"></p><div class="tw take"><table><thead><tr><th>Übernehmen</th><th>Name</th><th>Bisher</th><th>Neue Klasse</th></tr></thead><tbody>${R.map((r,i)=>`<tr><td><input type="checkbox" name="k" value="${i}" aria-label="${esc(full(r.id))} übernehmen"${r.selected?' checked':''}></td><td>${esc(sname(r.id))}${who(r.id)}${r.leaves?' <span class="tag no">verlässt die Schule</span>':r.status==='active'?'':` <span class="tag">${STAT[r.status]}</span>`}</td><td>${r.previous}</td><td><select name="g${i}" aria-label="Neue Klasse für ${esc(full(r.id))}">${opts(GRADES,r.grade)}</select></td></tr>`).join('')}</tbody></table></div>`,
   init:f=>{ const u=()=>$('#tk').textContent=`${$$('[name=k]:checked',f).length} von ${R.length} Schülern ausgewählt.`; f.addEventListener('change',u); u() },
-  save:d=>newPeriod({...x,students:d.getAll('k').map(i=>({id:R[i].id,grade:+d.get('g'+i)}))},plan.year) }) }
+  save:d=>newPeriod({...x,students:d.getAll('k').map(i=>({id:R[i].id,grade:+d.get('g'+i)}))},plan.year,mine) }) }
 
 /* ---------- Anzeige ---------- */
 const P=()=>S.periods.find(p=>p.id===U.pid);
@@ -290,9 +335,9 @@ function wlist(){ const p=P(); $('#wul').innerHTML=wl(p).map(k=>`<li><button dat
 
 /* Zulässige Kurse je Tag kommen einmal je Schüler vom Kern, nicht bei jedem Tastendruck. */
 let OPT={key:'',days:null};
-async function options(){ const key=U.pid+' '+U.ws; if(OPT.key===key)return; OPT={key,days:null};
-  try{ const days=await core('wish_options',{period:U.pid,student:U.ws}); if(OPT.key!==key)return; OPT.days=Object.fromEntries(Object.entries(days).map(([d,l])=>[d,new Set(l.filter(x=>x.eligible).map(x=>x.offer))])); if(CB)cbOpen(CB.inp,CB.all) }
-  catch(e){ OPT={key:'',days:null}; failed(e) } }
+async function options(){ const key=U.pid+' '+U.ws; if(OPT.key===key)return; const mine=OPT={key,days:null}; // Nach einem Neuladen zählt nur die neue Anfrage.
+  try{ const days=await core('wish_options',{period:U.pid,student:U.ws}); if(OPT!==mine)return; OPT.days=Object.fromEntries(Object.entries(days).map(([d,l])=>[d,new Set(l.filter(x=>x.eligible).map(x=>x.offer))])); if(CB)cbOpen(CB.inp,CB.all) }
+  catch(e){ if(OPT!==mine)return trouble(e); OPT={key:'',days:null}; if(e.code!=='conflict')failed(e) } }
 
 let CB=null;
 function cbOpen(inp,all=false){ const p=P(),d=+inp.dataset.cb,i=+inp.dataset.i,w=p.wishes[U.ws]?.[d]||[],q=all?'':inp.value.trim().toLowerCase(),ok=OPT.days?.[d];
@@ -301,17 +346,20 @@ function cbOpen(inp,all=false){ const p=P(),d=+inp.dataset.cb,i=+inp.dataset.i,w
   u.innerHTML=l.map((x,n)=>`<li role="option" id="cbo${n}" data-o="${esc(x.o.id)}" aria-selected="${n===on}" class="${n===on?'on':''}"${x.no?' aria-disabled="true"':''}>${esc(cname(x.o))}${x.no?`<small>${esc(x.no)}</small>`:''}</li>`).join('')||`<li aria-disabled="true">${ok?'Kein Kurs gefunden':'Kurse werden geladen …'}</li>`;
   inp.after(u); inp.setAttribute('aria-expanded','true'); on<0?inp.removeAttribute('aria-activedescendant'):inp.setAttribute('aria-activedescendant','cbo'+on); CB={inp,d,i,all};
   u.onmousedown=e=>{ e.preventDefault(); const li=e.target.closest('li[data-o]'); if(li&&!li.hasAttribute('aria-disabled'))cbPick(li.dataset.o) } }
-function cbClose(){ if(!CB)return; const {inp,d,i}=CB; CB=null; $('.cb ul')?.remove(); if(!inp.isConnected)return; inp.setAttribute('aria-expanded','false'); inp.removeAttribute('aria-activedescendant'); const o=P().offers.find(o=>o.id===P().wishes[U.ws]?.[d]?.[i]); inp.value=o?cname(o):'' }
+function cbClose(){ if(!CB)return; const {inp,d,i}=CB; CB=null; $('.cb ul')?.remove(); if(!inp.isConnected)return; inp.setAttribute('aria-expanded','false'); inp.removeAttribute('aria-activedescendant'); const o=P().offers.find(o=>o.id===P().wishes[U.ws]?.[d]?.[i]); inp.value=o?cname(o):''; caughtUp() }
 function cbPick(o){ const {d,i}=CB; CB=null; const w=[...(P().wishes[U.ws]?.[d]||[])]; w[i]=o; setWishes(d,w); const f=$$('.wf input'); (f.slice(f.findIndex(x=>x.id===`w${d}-${i}`)+1).find(x=>!x.disabled)||$('#wnext')).focus() }
 /* Sofort anzeigen und der Reihe nach speichern, damit schnelles Tippen nicht auf den Kern wartet. */
 const lost=new Set(); let why='';
 function setWishes(day,offers){ const p=P(),k=U.ws,name=full(k),mine=epoch; (p.wishes[k]??={})[day]=offers; if(p.result)p.result.stale=true; render(); waiting++;
-  serial(async()=>{ try{ if(mine!==epoch)throw null; const r=await core('set_wishes',{period:p.id,student:k,weekday:day,offers}); if(waiting===1)S=r.saved }
-    catch(e){ lost.add(name); if(e){ trouble(e); why=e.code==='conflict'?'Die Daten wurden an anderer Stelle geändert.':e.message||String(e); await resync() } } finally{ waiting-- }
+  serial(async()=>{ try{ if(outdated(mine))throw null; const r=await core('set_wishes',{period:p.id,student:k,weekday:day,offers}); if(waiting===1)S=r.saved }
+    catch(e){ undone++; lost.add(name); if(e){ trouble(e); why=e.code==='conflict'?'Die Daten wurden an anderer Stelle geändert.':e.message||String(e); await resync() } } finally{ waiting-- }
     if(!waiting&&lost.size){ const text=`${why} Bitte prüfen Sie die Wünsche von ${[...lost].join(', ')} und tragen Sie Fehlendes neu ein.`; lost.clear(); why=''; await box('Wünsche nicht vollständig gespeichert',text.trim(),'') } }) }
 /* Ruft das Programm beim Schließen des Fensters auf. Geht beim Speichern etwas schief, bleibt es offen. */
 function stillBusy(){ if(blocked)$('#wait-t').textContent='Mittagsband wartet noch auf den Datenträger. Antwortet er nicht, können Sie das Fenster nach einer Minute schließen. Prüfen Sie danach, ob die Sicherung vollständig ist.' }
-async function closing(){ if(choosing)return core('close',{ready:true}); const mine=epoch; halt(); await queue; core('close',{ready:mine===epoch}) }
+async function closing(){ if(choosing)return core('close',{ready:true}); const before=undone; leaving=true; halt(); invoke('closing_heard').catch(trouble);
+  /* Bis alles gespeichert ist, lässt sich weiterarbeiten: auch darauf warten, ebenso auf ein abgeschicktes Formular, das vor dem Speichern noch nachfragt. Danach nimmt das Fenster nichts mehr an. */
+  for(let last={};jobs||last!==sent;){ last=sent; await Promise.allSettled([queue,sent]) }
+  const ready=before===undone; document.body.inert=ready; try{ await invoke('close',{ready}) }finally{ document.body.inert=false; leaving=false; caughtUp() } }
 function wmove(s){ const p=P(),l=U.open?byName(p.part).filter(k=>k===U.ws||!hasW(p,k)):wl(p); if(l.length<2)return toast(U.open?'Alle Schüler haben Wünsche.':'Kein weiterer Schüler in der Liste.');
   U.ws=l[(l.indexOf(U.ws)+s+l.length)%l.length]; render(); $('.wl [aria-current]')?.scrollIntoView({block:'nearest'}); $('.wf input')?.focus() }
 
@@ -361,14 +409,16 @@ function printPages(){ const p=P(),r=p.result,ks=byName(assigned(r)),grade=k=>S.
 
 /* ---------- Bedienung ---------- */
 /* Laufendes im Kern abbrechen; wiederholen, falls er den Auftrag gerade erst annimmt. */
-function halt(){ U.stop=true; const again=()=>{ if(U.busy&&U.stop){ core('cancel'); setTimeout(again,100) } }; again() }
+function halt(){ U.stop=true; const again=()=>{ if(U.busy&&U.stop){ invoke('cancel'); setTimeout(again,100) } }; again() }
 const busy=()=>U.busy&&(toast(`Bitte warten Sie, bis die Verteilung fertig ist.`),true);
+/* Der Kern kennt den neuen Stand womöglich schon; eine Zustimmung zum gezeigten gälte dann für einen anderen. */
+const reloading=()=>loading>0&&(toast('Die Planung wird gerade neu geladen. Bitte versuchen Sie es noch einmal.'),true);
 let deleting=false, opening=false; // gegen doppelte Klicks
 const A={
   async again(b){ b.disabled=true; await boot() },
-  async create(b){ b.disabled=true; try{ await core('create'); await boot() }catch(e){ await failed(e); await boot() } },
-  open(b){ if(busy())return; const p=S.periods.find(p=>p.id===b.dataset.v); Object.assign(U,{pid:p.id,step:p.result&&!p.result.stale?5:1,q:'',fg:'',fh:'',ws:'',fail:null}); render() },
-  step(b){ if(busy())return; U.step=+b.dataset.v; render(); if(U.step===3)$$('.wf input').find(i=>!i.disabled&&!i.value)?.focus({preventScroll:true}) },
+  create(b){ b.disabled=true; return serial(async()=>{ try{ await core('create') }catch(e){ await failed(e) } await boot() }) },
+  open(b){ if(busy())return; const p=S.periods.find(p=>p.id===b.dataset.v); Object.assign(U,{pid:p.id,step:p.result&&!p.result.stale?5:1,q:'',fg:'',fh:'',ws:'',fail:null}); redraw(); refresh() },
+  step(b){ if(busy())return; U.step=+b.dataset.v; redraw(); if(U.step===3)$$('.wf input').find(i=>!i.disabled&&!i.value)?.focus({preventScroll:true}); refresh() },
   newp(){ if(!busy())periodDlg() }, editp(){ if(!busy())periodDlg(P()) }, newc(){courseDlg()}, course(b){courseDlg(b.dataset.v)}, offer(b){offerDlg(b.dataset.v,+b.dataset.d,b.dataset.o)},
   years(){ if(!busy())yearsDlg() }, backup(){ if(!busy())backupDlg() },
   async about(){ if(busy())return; try{ const info=await core('about'); if(U.busy||$('dialog[open]'))return; aboutDlg(info); $('#dlg').addEventListener('close',()=>$('[data-act=about]')?.focus(),{once:true}) }catch(e){ await failed(e) } },
@@ -383,27 +433,36 @@ const A={
   async restore(){ if(busy())return; const p=await choose('choose_backup'); if(!p)return;
     const plan=p.replaces==='plan', broken=p.replaces==='unreadable';
     if(!await box('Sicherung einspielen?',{html:`<p>${plan?'<b>Die Sicherung ersetzt Ihre jetzige Planung vollständig.</b> Mittagsband legt vorher automatisch eine Kopie davon an.':broken?'<b>Die Sicherung tritt an die Stelle Ihrer jetzigen Planung, die Mittagsband nicht lesen kann.</b> Die unlesbare Datei bleibt erhalten.':'Mittagsband übernimmt die Planung aus dieser Datei.'}</p>${compare(p.backup,plan&&p.current)}<p class="path">${esc(p.file)}</p>`},'Einspielen',plan||broken?'bad':'main'))return core('discard_backup',{id:p.id});
-    await serial(async()=>{ let kept; try{ kept=(await block('Die Sicherung wird eingespielt …',async()=>{ choosing=true; try{ return await core('restore_backup',{id:p.id,stamp:stamp()}) }finally{ choosing=false } })).kept }catch(e){ if(e.code!=='conflict')return failed(e); await resync(); return box('Nicht eingespielt',e.message,'') }
+    await serial(async()=>{ let kept; try{ kept=(await block('Die Sicherung wird eingespielt …',async()=>{ choosing=true; try{ return await core('restore_backup',{id:p.id,stamp:stamp()}) }finally{ choosing=false } })).kept }catch(e){ if(e.code!=='conflict')return failed(e); undone++; await resync(); return box('Nicht eingespielt',e.message,'') }
       $('#dlg').close(); Object.assign(U,{pid:'',step:1,q:'',fg:'',fh:'',ws:'',fail:null}); await boot();
       const where=kept?`<p>${plan?'Ihre vorherige Planung':'Die unlesbare Datei'} liegt weiterhin hier:</p><p class="path">${esc(kept)}</p>`:'';
       if(S)await box('Die Sicherung ist eingespielt',where?{html:where}:'Sie können jetzt weiterarbeiten.','');
       else await box('Eingespielt, aber nicht geöffnet',{html:`<p>Die Sicherung ist eingespielt. Die Planung ließ sich danach aber nicht öffnen. ${esc(START.error?.message||'Bitte starten Sie Mittagsband neu.')}</p>${where}`},''); $('[data-act=backup]')?.focus() }) },
   async dely(b){ if(busy()||deleting)return; deleting=true; const y=+b.dataset.v, n=Object.keys(S.years[y]).length, all=S.periods.filter(p=>p.year===y); const done=await save('delete_school_year',{year:y},`Das Schuljahr ${yl(y)} wurde gelöscht.`,{title:`Schuljahr ${yl(y)} löschen?`,yes:'Löschen',text:l=>(all.length?`${all.length===1?'Die Periode':'Die Perioden'} ${quoted(all)} ${all.length===1?'wird':'werden'} mit allen Kursangeboten und Listen gelöscht. `:'')+(n?`Die Angaben zu ${pl(n,'Schüler','Schülern')} in diesem Schuljahr werden gelöscht. `:'')+(l.students?`${pl(l.students,'Schüler kommt danach nirgends mehr vor und wird','Schüler kommen danach nirgends mehr vor und werden')} ganz gelöscht.`:n?'Ihre Namen bleiben erhalten, weil andere Daten darauf verweisen.':'Darin sind keine Schüler erfasst.')}); deleting=false;
-    if(done&&$('#dlg').open){ if(Object.keys(S.years).length)yearsDlg(); else $('#dlg').close() } },
+    if(done&&b.isConnected&&$('#dlg').open){ if(Object.keys(S.years).length)yearsDlg(); else $('#dlg').close() } },
   news(){studentDlg()}, stud(b){studentDlg(b.dataset.v)},
   ws(b){ U.ws=b.dataset.v; render(); $('.wf input')?.focus() }, wprev(){wmove(-1)}, wnext(){wmove(1)},
   wx(b){ const d=+b.dataset.d,i=+b.dataset.i,w=[...P().wishes[U.ws][d]]; w.splice(i,1); setWishes(d,w); $(`#w${d}-${i}`)?.focus() },
-  async run(){ const p=P(), gone=p.result?.leftover; if(p.result&&!await box('Neu verteilen?','Die bisherigen Listen werden durch neue ersetzt.'+(gone?` ${pl(gone,'bereits entfernter Schüler steht','bereits entfernte Schüler stehen')} nur noch darin und ${gone===1?'wird':'werden'} ganz gelöscht.`:''),'Neu verteilen'))return;
-    if(U.busy||P()?.id!==p.id)return; const mine=epoch; U.busy='run'; U.stop=false; U.fail=null; render(); $('[data-act=stop]')?.focus(); await queue;
-    if(U.stop||mine!==epoch){ U.busy=false; render(); return U.stop?toast('Abgebrochen. Es wurde nichts geändert.'):undefined }
+  async run(){ if(reloading())return; const p=P(), mine=epoch, gone=p.result?.leftover; if(p.result&&!await box('Neu verteilen?','Die bisherigen Listen werden durch neue ersetzt.'+(gone?` ${pl(gone,'bereits entfernter Schüler steht','bereits entfernte Schüler stehen')} nur noch darin und ${gone===1?'wird':'werden'} ganz gelöscht.`:''),'Neu verteilen'))return;
+    if(U.busy||P()?.id!==p.id)return;
+    /* Die Zustimmung gilt nur für die gezeigten Folgen. */
+    if(outdated(mine))return A.run(); begun++; U.busy='run'; U.stop=false; U.fail=null; render(); $('[data-act=stop]')?.focus(); await queue;
+    if(U.stop||outdated(mine)){ U.busy=false; render(); caughtUp(); return U.stop?toast('Abgebrochen. Es wurde nichts geändert.'):reloading() }
     try{ S=await core('allocate',{period:p.id}); U.busy=false; U.step=5; render(); toast('Alle Schüler sind verteilt.') }
     catch(e){ trouble(e); U.busy=false; if(e.code==='infeasible')U.fail=e.message; render(); ($('[data-act=run]:not(:disabled)')||$('#main button'))?.focus();
-      if(e.code==='canceled')toast('Abgebrochen. Es wurde nichts geändert.'); else if(e.code!=='infeasible')await failed(e) } },
+      if(e.code==='canceled')toast('Abgebrochen. Es wurde nichts geändert.'); else if(e.code!=='infeasible')await failed(e) } caughtUp() },
   stop(b){ b.disabled=true; b.textContent='Wird abgebrochen …'; halt() },
   lt(b){U.lt=b.dataset.v;render();$('[data-act=lt][aria-pressed=true]').focus()}, ld(b){U.ld=+b.dataset.v;render();$('[data-act=ld][aria-pressed=true]').focus()}, print(){ $('#print').innerHTML=printPages(); window.print() } };
-document.addEventListener('click',e=>{ if(e.target.closest('[data-part]'))return; const b=e.target.closest('[data-act]'); if(b)A[b.dataset.act](b) });
+/* Formulare zeigen gespeicherte Werte und schicken sie wieder mit. Läuft noch ein Auftrag, öffnen sie deshalb erst danach:
+   Sonst schriebe das Formular den Wert von vorher zurück, oder ein Konflikt schlösse es samt Eingaben.
+   „Verteilen“ nennte vorher womöglich zu wenig Folgen. Was es danach nicht mehr gibt, lässt sich auch nicht öffnen. */
+const LATER=['newp','editp','newc','course','offer','news','stud','years','run']; let wanted;
+async function afterSaving(b){ const mine=wanted={}, key=e=>JSON.stringify({...e.dataset}), target=key(b), where=()=>[epoch,U.pid,U.step].join(), at=where(), hint=setTimeout(()=>toast('Bitte warten Sie, bis alles gespeichert ist.'),400);
+  while(jobs)await queue; clearTimeout(hint); const now=$$('[data-act]:not(:disabled)').find(e=>key(e)===target); if(now&&wanted===mine&&at===where()&&!leaving&&!$('dialog[open]'))A[now.dataset.act](now) }
+document.addEventListener('click',e=>{ if(e.target.closest('[data-part]'))return; const b=e.target.closest('[data-act]'); if(!b)return; if(!LATER.includes(b.dataset.act))return A[b.dataset.act](b);
+  if(!reloading())jobs?afterSaving(b):A[b.dataset.act](b) });
 document.addEventListener('change',async e=>{ const t=e.target;
-  if(t.dataset.part){ const k=t.dataset.part,on=t.checked; await save('set_participation',{period:U.pid,student:k,included:on},`${full(k)} nimmt ${on?'':'nicht mehr '}teil.`)||rows(); $(`[data-part="${CSS.escape(k)}"]`)?.focus() }
+  if(t.dataset.part){ const k=t.dataset.part,on=t.checked; await save('set_participation',{period:U.pid,student:k,included:on},`${full(k)} nimmt ${on?'':'nicht mehr '}teil.`)||$('#rows')&&rows(); $(`[data-part="${CSS.escape(k)}"]`)?.focus() }
   if(t.id==='fg'){U.fg=t.value;rows()} if(t.id==='fh'){U.fh=t.value;rows()} if(t.id==='wo'){U.open=t.checked;wlist()} });
 document.addEventListener('input',e=>{ const t=e.target; if(t.id==='q'){U.q=t.value;rows()} if(t.id==='wq'){U.wq=t.value;wlist()} if(t.dataset.cb)cbOpen(t) });
 document.addEventListener('focusin',e=>{ if(e.target.dataset?.cb)e.target.select() });
@@ -414,5 +473,6 @@ document.addEventListener('keydown',e=>{ const t=e.target; if((e.ctrlKey||e.meta
   if(e.key==='ArrowDown'||e.key==='ArrowUp'){ e.preventDefault(); if(!CB)return cbOpen(t,true); if(!li.length)return; li[i]?.classList.remove('on'); li[i]?.setAttribute('aria-selected','false'); const n=li[(i+(e.key==='ArrowDown'?1:-1)+li.length)%li.length]; n.classList.add('on'); n.setAttribute('aria-selected','true'); t.setAttribute('aria-activedescendant',n.id); CB.moved=true; n.scrollIntoView({block:'nearest'}) }
   if(e.key==='Enter'){ e.preventDefault(); if(CB&&li[i]&&(CB.moved||t.value.trim()))cbPick(li[i].dataset.o); else { cbClose(); const f=$$('.wf input'); (f.slice(f.indexOf(t)+1).find(x=>!x.disabled)||$('#wnext')).focus() } }
   if(e.key==='Escape')cbClose() });
+for(const d of $$('dialog'))d.addEventListener('close',caughtUp);
 
 boot();

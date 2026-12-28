@@ -61,8 +61,8 @@ const serial=job=>{ jobs++; begun++; const r=queue.then(job), end=()=>{ jobs--; 
 /* Geprüft wird beim Zurückwechseln ins Fenster (das Programm ruft dann `refresh` auf) und beim Wechsel
    von Schritt oder Periode. Neu geladen wird nie dazwischen: Formulare, angefangene Eingaben und alles,
    was noch gespeichert wird, beruhen auf dem gezeigten Stand. `caughtUp` holt es danach nach. */
-let leaving=false, pressed=false, looking=false, due=false;
-const quiet=()=>!loading&&!leaving&&!pressed&&!jobs&&!U.busy&&!blocked&&!CB?.inp.isConnected&&!$('dialog[open]');
+const pressed=new Set(); let leaving=false, looking=false, due=false;
+const quiet=()=>!loading&&!leaving&&!pressed.size&&!jobs&&!U.busy&&!blocked&&!CB?.inp.isConnected&&!$('dialog[open]');
 const caughtUp=()=>{ if(due)refresh() };
 async function refresh(){ due=true; if(looking||!quiet())return; looking=true; due=false; const at=epoch+begun;
   try{ const change=await core('check_stored'); if(change){ if(at===epoch+begun&&quiet())showStored(change); else due=true } }
@@ -78,10 +78,12 @@ function keepFocus(){ const a=document.activeElement, area=a?.closest('#nav,#mai
   return ()=>{ const l=before===who()?all():[], b=l[n]||l[0]||inWishes&&before===who()&&$$(`.wf [data-cb="${a.dataset.cb||a.dataset.d}"]:not(:disabled)`).at(-1)||$('[aria-current=step]'); b?.focus({preventScroll:true}); if(marked&&b?.type==='search')b.setSelectionRange(...marked) } }
 const redraw=()=>{ const focus=keepFocus(); render(); focus() };
 /* Zwischen Drücken und Loslassen darf der Schalter nicht verschwinden, sonst geht der Klick verloren. Auch die Leertaste löst erst beim Loslassen aus. */
-addEventListener('pointerdown',e=>{ if(e.button===0)pressed=true },true);
-addEventListener('keydown',e=>{ if(e.key===' '&&e.target.matches?.('button,[type=checkbox]'))pressed=true },true);
-addEventListener('blur',e=>{ if(e.target===window)pressed=false }); // Losgelassen wird dann womöglich außerhalb.
-for(const name of ['pointerup','pointercancel','keyup'])addEventListener(name,e=>{ if(name!=='keyup'||e.key===' ')setTimeout(()=>{ pressed=false; caughtUp() }) },true);
+addEventListener('pointerdown',e=>{ if(e.button===0)pressed.add('mouse') },true);
+addEventListener('keydown',e=>{ if(e.key===' '&&e.target.matches?.('button,[type=checkbox]'))pressed.add('space') },true);
+addEventListener('blur',e=>{ if(e.target===window)pressed.clear() }); // Losgelassen wird dann womöglich außerhalb.
+const released=what=>setTimeout(()=>{ pressed.delete(what); caughtUp() });
+for(const name of ['pointerup','pointercancel'])addEventListener(name,()=>released('mouse'),true);
+addEventListener('keyup',e=>{ if(e.key===' ')released('space') },true);
 /* Speichert sofort. Ginge dabei etwas verloren, nennt eine Rückfrage vorher die Folgen;
    Löschbefehle fragen immer. `question` ergänzt Titel, Erklärung und Knopftext. */
 const losses=l=>{ const parts=[l.wishes&&pl(l.wishes,'Wunsch','Wünsche'),l.offers&&pl(l.offers,'Kursangebot','Kursangebote'),l.allocations&&pl(l.allocations,'Zuteilung aus fertigen Listen','Zuteilungen aus fertigen Listen'),l.means&&'Ausgleichswerte für spätere Verteilungen'].filter(Boolean);

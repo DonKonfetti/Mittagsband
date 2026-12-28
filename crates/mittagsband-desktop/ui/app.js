@@ -459,7 +459,7 @@ async function afterSaving(b){ const mine=wanted={}, key=e=>JSON.stringify({...e
 document.addEventListener('click',e=>{ if(e.target.closest('[data-part]'))return; const b=e.target.closest('[data-act]'); if(!b)return; if(!LATER.includes(b.dataset.act))return A[b.dataset.act](b);
   if(!reloading())jobs?afterSaving(b):A[b.dataset.act](b) });
 document.addEventListener('change',async e=>{ const t=e.target;
-  if(t.dataset.part){ const k=t.dataset.part,on=t.checked; await save('set_participation',{period:U.pid,student:k,included:on},`${full(k)} nimmt ${on?'':'nicht mehr '}teil.`)||rows(); $(`[data-part="${CSS.escape(k)}"]`)?.focus() }
+  if(t.dataset.part){ const k=t.dataset.part,on=t.checked; await save('set_participation',{period:U.pid,student:k,included:on},`${full(k)} nimmt ${on?'':'nicht mehr '}teil.`)||$('#rows')&&rows(); $(`[data-part="${CSS.escape(k)}"]`)?.focus() }
   if(t.id==='fg'){U.fg=t.value;rows()} if(t.id==='fh'){U.fh=t.value;rows()} if(t.id==='wo'){U.open=t.checked;wlist()} });
 document.addEventListener('input',e=>{ const t=e.target; if(t.id==='q'){U.q=t.value;rows()} if(t.id==='wq'){U.wq=t.value;wlist()} if(t.dataset.cb)cbOpen(t) });
 document.addEventListener('focusin',e=>{ if(e.target.dataset?.cb)e.target.select() });

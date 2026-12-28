@@ -153,9 +153,11 @@ fn with_theme(text: &str, theme: Theme) -> Result<String> {
     let mut document: DocumentMut = text.parse().context("Kein gültiges TOML")?;
     let mut value = Value::from(theme.name());
     match document.get(THEME) {
-        Some(Item::Value(old)) => *value.decor_mut() = old.decor().clone(),
-        Some(_) => bail!("{THEME} ist eine Tabelle statt eines Textes"),
         None => {}
+        Some(Item::Value(old)) if !old.is_inline_table() && !old.is_array() => {
+            *value.decor_mut() = old.decor().clone();
+        }
+        Some(_) => bail!("{THEME} ist eine Tabelle oder Liste statt eines Textes"),
     }
     document[THEME] = value.into();
     let mut new = document.to_string();
@@ -380,6 +382,8 @@ mod tests {
         for content in [
             "theme = \"dark\"\n[",
             "# Notiz\n[theme]\nx = 1\n",
+            "theme = { dark = true }\n",
+            "theme = [\"dark\"]\n",
             "theme.x = 1\n",
         ] {
             fs::write(d.join(FILE), content).unwrap();

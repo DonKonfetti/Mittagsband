@@ -4,6 +4,7 @@ use gtk::{
     gio,
     glib::{Variant, prelude::*},
 };
+use std::{cell::Cell, rc::Rc};
 
 const NAME: &str = "org.freedesktop.portal.Desktop";
 const PATH: &str = "/org/freedesktop/portal/desktop";
@@ -37,6 +38,9 @@ pub fn watch(changed: impl Fn(bool) + Clone + 'static) {
     gio::bus_get(gio::BusType::Session, gio::Cancellable::NONE, move |bus| {
         let Ok(bus) = bus else { return };
         let signal = changed.clone();
+        // Was das Signal meldet, ist neuer als eine Antwort, die noch aussteht.
+        let signalled = Rc::new(Cell::new(false));
+        let first = signalled.clone();
         let subscription = bus.subscribe_to_signal(
             Some(NAME),
             Some(INTERFACE),
@@ -47,6 +51,7 @@ pub fn watch(changed: impl Fn(bool) + Clone + 'static) {
             move |change| {
                 let values = change.parameters;
                 if values.n_children() == 3 && values.child_value(1).str() == Some(KEY) {
+                    signalled.set(true);
                     signal(prefers_dark(&values.child_value(2)));
                 }
             },
@@ -64,7 +69,9 @@ pub fn watch(changed: impl Fn(bool) + Clone + 'static) {
             -1,
             gio::Cancellable::NONE,
             move |answer| {
-                if let Ok(answer) = answer {
+                if let Ok(answer) = answer
+                    && !first.get()
+                {
                     changed(prefers_dark(&answer.child_value(0)));
                 }
             },

@@ -1,7 +1,7 @@
 // KI-Agenten in den Einstellungen: node tests/einstellungen.mjs <programm> <ausgabeordner>
 // Nur Linux. Shellskripte spielen `claude` und `codex`; echte Agenten und ihre Einstellungen bleiben außen vor.
 import {open} from './webdriver.mjs';
-import {spawn} from 'node:child_process'; import {fileURLToPath} from 'node:url';
+import {execFileSync,spawn} from 'node:child_process'; import {fileURLToPath} from 'node:url';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 const [binary,out]=process.argv.slice(2); fs.mkdirSync(out,{recursive:true});
 let bad=0; const check=(label,ok,extra='')=>{ if(!ok)bad++; console.log((ok?'OK    ':'FEHLER')+' '+label+(extra===''?'':` (${extra})`)) };
@@ -24,6 +24,7 @@ const entry=name=>fs.existsSync(file(name))?fs.readFileSync(file(name),'utf8'):'
 Object.assign(process.env,{PATH:at('agenten')+':'+process.env.PATH,HOME:at('home'),CLAUDE_CONFIG_DIR:at('home'),CODEX_HOME:at('home'),XDG_CACHE_HOME:at('xdg'),XDG_CONFIG_HOME:at('xdg'),XDG_DATA_HOME:at('xdg')});
 /* Der nachgebildete Desktop meldet erst keine Vorliebe, später Dunkel und wieder Hell. */
 const desktop=spawn('python3',[fileURLToPath(new URL('portal.py',import.meta.url))],{stdio:['pipe','pipe','inherit']}), prefers=n=>desktop.stdin.write(n+'\n');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let a; const row=name=>`[...document.querySelectorAll('#agents li')].find(l=>l.querySelector('b')?.textContent.startsWith('${name}'))`, says=(name,text)=>a.until(`${row(name)}?.textContent.includes('${text}')`,`${name}: ${text}`), ask=()=>a.until(`document.querySelector('#ask').open`,'Rückfrage'), asked=()=>a.run(`return document.querySelector('#ask').innerText`), settings=async()=>{ await a.click('Einstellungen'); await a.until(`document.querySelectorAll('#agents button').length>=2`,'Agenten erkannt') };
 try{
   await new Promise((done,fail)=>{ desktop.stdout.once('data',done); desktop.once('error',fail); desktop.once('exit',()=>fail(Error('Portal nicht gestartet'))) }); desktop.stdout.resume();
@@ -44,7 +45,7 @@ try{
   check('Es entsteht keine Planung und kein Protokoll',!fs.existsSync(dir));
   /* Darstellung: Dialog und Schalter oben rechts, gespeichert ohne Planung und beim nächsten Start wieder da. */
   const look=()=>a.run(`return [document.documentElement.dataset.theme,getComputedStyle(document.body).backgroundColor,document.querySelector('#dlg [data-act=look][aria-pressed=true]')?.textContent].join()`), shows=(want,label)=>a.until(`document.documentElement.dataset.theme==='${want}'`,label).then(()=>check(label,true)), config=path.join(dir,'config.toml');
-  const kept=async want=>{ for(let i=0;i<80;i++){ if(fs.existsSync(config)&&fs.readFileSync(config,'utf8').includes(`theme = "${want}"`))return true; await a.sleep(25) } return false };
+  const kept=async want=>{ for(let i=0;i<80;i++){ if(fs.existsSync(config)&&fs.readFileSync(config,'utf8').includes(`theme = "${want}"`))return true; await sleep(25) } return false };
   check('Darstellung folgt anfangs dem System',await look()==='light,rgb(255, 255, 255),System',await look());
   prefers(1); await shows('dark','System: Desktop wird dunkel'); prefers(2); await shows('light','System: Desktop wird hell');
   await a.click('Dunkel','#dlg'); check('Dunkel gilt sofort',await look()==='dark,rgb(22, 28, 39),Dunkel',await look()); check('Dunkel ist gespeichert, sonst entsteht nichts',await kept('dark')&&fs.readdirSync(dir).join()==='config.toml',fs.existsSync(dir)?fs.readdirSync(dir).join():''); await a.shot(out+'/einstellungen-6-dunkel.png'); await a.close(); a=null;
@@ -53,7 +54,10 @@ try{
   /* Echte Tasten: Der Schalter folgt auf die Seitenleiste. */
   await a.run(`[...document.querySelectorAll('nav button,nav a')].filter(b=>b.checkVisibility()&&!b.disabled).at(-1).focus()`); await a.keys('Tab'); check('Tab führt zum Schalter',await a.run(`return document.activeElement.id==='theme'&&document.querySelector('#theme').checkVisibility()`)); await a.keys('Space'); await shows('light','Leertaste schaltet auf Hell'); check('Schalter oben rechts wechselt',(await look()).startsWith('light,')&&await kept('light')&&fs.readFileSync(config,'utf8').startsWith('# meins\n')); check('Der Schalter nennt den nächsten Wechsel',await a.run(`return document.querySelector('#theme').getAttribute('aria-label')==='Zur dunklen Darstellung wechseln'`));
   await a.click('Einstellungen'); check('Einstellungen zeigen die Wahl des Schalters',(await look()).endsWith(',Hell')); await a.click('System','#dlg'); check('Zurück zu System',await kept('system')); prefers(1); await shows('dark','Nach der Rückkehr gilt wieder der Desktop'); await a.close(); a=null;
-  a=await open(program,['--data-dir',dir]); await a.until(`document.querySelector('#main button')`,'Startansicht'); check('Bei dunklem Desktop startet System dunkel',(await look()).startsWith('dark,')); await a.click('Einstellungen'); await a.click('Hell','#dlg'); await a.close(); a=null; check('Sofort nach der Wahl geschlossen: gespeichert',await kept('light'));
+  a=await open(program,['--data-dir',dir]); await a.until(`document.querySelector('#main button')`,'Startansicht'); check('Bei dunklem Desktop startet System dunkel',(await look()).startsWith('dark,'));
+  /* Echtes Schließen über den Fensterrahmen, während die letzten Wechsel noch gespeichert werden. */
+  await a.run(`for(let i=0;i<60;i++)setTheme(i%2?'dark':'system'); setTheme('light')`); const left=await a.run('return unsaved'); execFileSync('xdotool',['search','--onlyvisible','--name','^Mittagsband$','windowactivate','--sync']); execFileSync('xdotool',['key','alt+F4']);
+  let shut=false; for(let i=0;i<150&&!shut;i++){ await sleep(100); shut=await a.run('return false').catch(()=>true) } check('Fenster schließt von selbst',shut); await a.close().catch(()=>{}); a=null; check('Beim Schließen ist die letzte Wahl gespeichert',fs.readFileSync(config,'utf8').includes('theme = "light"'),left+' ausstehend');
   a=await open(program,['--beispiele','5']); await a.until(`document.querySelector('#rows tr')`,'Beispieldaten'); const before=changes('claude').length; await a.click('Einstellungen'); await a.until(`document.querySelector('#dlg').innerText.includes('Mit Beispieldaten')`,'Hinweis bei Beispieldaten'); check('Mit Beispieldaten startet kein Agent',changes('claude').length===before&&await a.run(`return !document.querySelector('#agents')`));
 }catch(e){ check(e.message,false); await a?.shot(out+'/fehler.png').catch(()=>{}) }
 await a?.close().catch(()=>{}); desktop.kill(); /* WebKit schreibt beim Beenden womöglich noch in seinen Cache. */ fs.rmSync(root,{recursive:true,force:true,maxRetries:10,retryDelay:100}); console.log(bad?`${bad} Prüfung(en) fehlgeschlagen`:'Alle Prüfungen bestanden'); process.exit(bad?1:0);

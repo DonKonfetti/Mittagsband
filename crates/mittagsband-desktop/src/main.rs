@@ -13,13 +13,15 @@ mod menu;
 mod planning;
 #[cfg(test)]
 mod tests;
+mod theme;
 mod view;
 
 use app::{App, Reply, Start, StudentInput, WishOption};
 use mittagsband_core::{
     agents::{Action, Client, Plan},
     application::{self, Error},
-    config, model,
+    config::{self, Theme},
+    model,
 };
 use planning::{CourseInput, OfferInput, PeriodInput, PeriodPlan};
 use std::{
@@ -566,6 +568,12 @@ fn on_window_event<R: tauri::Runtime>(window: &Window<R>, event: &WindowEvent) {
             }
             return;
         }
+        WindowEvent::ThemeChanged(shown) => {
+            if let Some(webview) = window.get_webview_window(window.label()) {
+                window.state::<theme::Chosen>().changed(&webview, *shown);
+            }
+            return;
+        }
         _ => return,
     };
     let backups = window.state::<Backups>();
@@ -612,6 +620,24 @@ fn close<R: tauri::Runtime>(
     }
 }
 
+/// Ob das Fenster gerade dunkel ist. Vor der Antwort zeigt die Seite nichts.
+#[tauri::command]
+async fn is_dark<R: tauri::Runtime>(window: WebviewWindow<R>) -> bool {
+    theme::is_dark(&window)
+}
+
+/// Darstellung sofort wechseln und merken. Sie gilt auch, wenn das Merken scheitert.
+#[tauri::command]
+async fn set_theme<R: tauri::Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, Shared>,
+    chosen: State<'_, theme::Chosen>,
+    theme: Theme,
+) -> Answer<()> {
+    chosen.apply(&window, theme);
+    work(state, "set_theme", move |app| app.save_theme(theme)).await
+}
+
 /// Fehler im JavaScript für das Betriebsprotokoll, ohne ihren Text.
 #[tauri::command]
 fn report_error(kind: &str, positions: Vec<(u32, u32)>) {
@@ -620,6 +646,7 @@ fn report_error(kind: &str, positions: Vec<(u32, u32)>) {
 
 fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>, app: Shared) -> tauri::Builder<R> {
     let builder = builder
+        .manage(theme::Chosen::new(app.theme()))
         .manage(app)
         .manage(Closing::default())
         .manage(Backups::default())
@@ -658,6 +685,8 @@ fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>, app: Shared) -> taur
         agents,
         plan_agent,
         apply_agent,
+        is_dark,
+        set_theme,
         report_error
     ])
 }
@@ -724,6 +753,7 @@ fn start() -> anyhow::Result<()> {
         }
     });
     let webview_data = temporary.as_ref().map(|d| d.path().join("webview"));
+    let chosen = app.theme();
     let mut shutdown = Some(app.clone());
     configure(tauri::Builder::default(), app)
         .setup(move |tauri| {
@@ -734,13 +764,15 @@ fn start() -> anyhow::Result<()> {
                     .title("Mittagsband")
                     .inner_size(1180.0, 780.0)
                     .min_inner_size(800.0, 600.0)
+                    .theme(theme::native(chosen))
                     .general_autofill_enabled(false)
                     .on_navigation(is_own_page)
                     .incognito(cfg!(windows));
             if let Some(directory) = webview_data {
                 window = window.data_directory(directory);
             }
-            window.build()?;
+            let window = window.build()?;
+            theme::paint(&window, theme::is_dark(&window));
             Ok(())
         })
         .build(tauri::generate_context!())?

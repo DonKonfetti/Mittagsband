@@ -91,6 +91,31 @@ fn first_start_creates_nothing_until_confirmed_and_keeps_data_afterwards() {
 }
 
 #[test]
+fn theme_is_stored_without_a_plan_and_survives_a_restart() {
+    let directory = tempfile::tempdir().unwrap();
+    let own = directory.path().join("neu");
+    let invoke = bridge(Arc::new(App::own(&own)));
+    let start = || invoke("load", serde_json::json!({})).unwrap();
+    assert_eq!(start()["theme"], "system");
+    assert!(!own.exists());
+    invoke("set_theme", serde_json::json!({"theme": "dark"})).unwrap();
+    assert_eq!(start()["theme"], "dark");
+    let files = std::fs::read_dir(&own).unwrap();
+    let files: Vec<_> = files.map(|f| f.unwrap().file_name()).collect();
+    assert_eq!(files, [config::FILE]);
+    assert!(start()["view"].is_null());
+    assert_eq!(App::own(&own).theme(), Theme::Dark);
+    assert!(invoke("set_theme", serde_json::json!({"theme": "bunt"})).is_err());
+
+    // Eine unlesbare Datei bleibt, wie sie ist, und hält das Fenster nicht auf.
+    std::fs::write(own.join(config::FILE), "[").unwrap();
+    let error = invoke("set_theme", serde_json::json!({"theme": "light"})).unwrap_err();
+    assert_eq!(error["code"], "settings_not_saved");
+    assert_eq!(std::fs::read(own.join(config::FILE)).unwrap(), b"[");
+    assert_eq!(start()["theme"], "system");
+}
+
+#[test]
 fn unreadable_plan_is_reported_and_left_unchanged() {
     let directory = tempfile::tempdir().unwrap();
     let file = directory.path().join("mittagsband.sqlite");

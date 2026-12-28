@@ -1,24 +1,50 @@
 //! Local settings with private creation and bounded time budgets.
 use anyhow::{Context, Result, bail};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
     time::Duration,
 };
-use toml_edit::Document;
+use toml_edit::{Document, DocumentMut, Value};
 
-/// Name of the settings file in the data directory. Users edit it by hand.
+/// Name of the settings file in the data directory. Users may edit it by hand.
 pub const FILE: &str = "config.toml";
 const TIME_BUDGET: &str = "time_budget_seconds";
+const THEME: &str = "theme";
 /// Contents of a new file. The values are those of [`Config::default`].
 const TEMPLATE: &str = "\
 # Einstellungen von Mittagsband
 
 # Rechenzeit einer Verteilung in Sekunden
 time_budget_seconds = 60
+
+# Darstellung der Oberfläche: \"system\", \"light\" (hell) oder \"dark\" (dunkel)
+theme = \"system\"
 ";
+
+/// Appearance of the desktop interface. The other programs ignore it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Theme {
+    /// Follow the operating system.
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+impl Theme {
+    const ALL: [Self; 3] = [Self::System, Self::Light, Self::Dark];
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Light => "light",
+            Self::Dark => "dark",
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Config {
@@ -86,12 +112,57 @@ fn parse(text: &str) -> Result<Config> {
             let seconds = item.as_integer();
             config.time_budget_seconds =
                 seconds.with_context(|| format!("{TIME_BUDGET} muss eine ganze Zahl sein"))?;
-        } else {
+        } else if key != THEME {
             config.unknown.push(key.into());
         }
     }
     budget(config.time_budget_seconds)?;
     Ok(config)
+}
+/// Other mistakes in the file do not matter here: they must not keep the window from opening.
+pub fn theme(dir: impl AsRef<Path>) -> Theme {
+    let text = fs::read_to_string(dir.as_ref().join(FILE)).unwrap_or_default();
+    let Ok(document) = Document::parse(text) else {
+        return Theme::default();
+    };
+    let name = document.get(THEME).and_then(|item| item.as_str());
+    let known = Theme::ALL.into_iter().find(|t| Some(t.name()) == name);
+    known.unwrap_or_default()
+}
+/// Creates the file if necessary. Comments and all other settings stay as they are; a file that
+/// is not valid TOML is not changed.
+pub fn save_theme(dir: impl AsRef<Path>, theme: Theme) -> Result<()> {
+    init(&dir)?;
+    let path = dir.as_ref().join(FILE);
+    let failed = || format!("Konfiguration {path:?} ändern");
+    // The file may be a link; replacing it would cut the connection.
+    let target = path.canonicalize().with_context(failed)?;
+    let text = fs::read_to_string(&target).with_context(failed)?;
+    let document: DocumentMut = text
+        .parse()
+        .context("Kein gültiges TOML")
+        .with_context(failed)?;
+    replace(&target, &with_theme(document, theme)).with_context(failed)
+}
+fn with_theme(mut document: DocumentMut, theme: Theme) -> String {
+    let mut value = Value::from(theme.name());
+    if let Some(old) = document.get(THEME).and_then(|item| item.as_value()) {
+        *value.decor_mut() = old.decor().clone();
+    }
+    document[THEME] = value.into();
+    document.to_string()
+}
+/// Readers see either the old or the new contents.
+fn replace(path: &Path, text: &str) -> Result<()> {
+    let parent = path.parent().context("Verzeichnis fehlt")?;
+    let mut file = tempfile::NamedTempFile::with_prefix_in(".config-", parent)?;
+    file.write_all(text.as_bytes())?;
+    #[cfg(unix)]
+    file.as_file()
+        .set_permissions(fs::metadata(path)?.permissions())?;
+    file.as_file().sync_all()?;
+    file.persist(path)?;
+    Ok(())
 }
 pub fn init(dir: impl AsRef<Path>) -> Result<()> {
     let dir = dir.as_ref();
@@ -229,11 +300,82 @@ mod tests {
     }
     #[test]
     fn unknown_settings_are_ignored_and_named() {
-        let text =
-            "theme = \"dark\"\ntime_budget_seconds = 90\ntime_budget_secnds = 5\n[neu]\nx = 1\n";
+        let text = "farbe = 1\ntheme = 7\ntime_budget_seconds = 90\ntime_budget_secnds = 5\n[neu]\nx = 1\n";
         let config = parse(text).unwrap();
         assert_eq!(config.time_budget_seconds, 90);
-        assert_eq!(config.unknown, ["theme", "time_budget_secnds", "neu"]);
+        assert_eq!(config.unknown, ["farbe", "time_budget_secnds", "neu"]);
+        assert!(!serde_json::to_string(&config).unwrap().contains("farbe"));
+    }
+    #[test]
+    fn an_unusable_theme_follows_the_system() {
+        let d = temp();
+        assert_eq!(theme(&d), Theme::System);
+        for (content, expected) in [
+            ("theme = \"dark\"", Theme::Dark),
+            ("time_budget_seconds = 0\ntheme = \"light\"", Theme::Light),
+            ("theme = \"system\"", Theme::System),
+            ("theme = \"Dark\"", Theme::System),
+            ("theme = 1", Theme::System),
+            ("[theme]\ndark = true", Theme::System),
+            ("theme = \"dark\"\n[", Theme::System),
+        ] {
+            fs::write(d.join(FILE), content).unwrap();
+            assert_eq!(theme(&d), expected, "{content}");
+        }
+        fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn saving_the_theme_keeps_everything_else() {
+        let d = temp().join("neu");
+        save_theme(&d, Theme::Dark).unwrap();
+        assert_eq!(theme(&d), Theme::Dark);
+        let expected = TEMPLATE.replace("theme = \"system\"", "theme = \"dark\"");
+        assert_eq!(fs::read_to_string(d.join(FILE)).unwrap(), expected);
+        assert_eq!(load(&d).unwrap(), Config::default());
+        for (before, after) in [
+            (
+                "# Kopf\ntheme   =  \"dark\" # abends\nfremd = [1,  2]\n[neu]\nx = 1 # y\n",
+                "# Kopf\ntheme   =  \"light\" # abends\nfremd = [1,  2]\n[neu]\nx = 1 # y\n",
+            ),
+            (
+                "time_budget_seconds = 0 # falsch\n[neu]\nx = 1\n",
+                "time_budget_seconds = 0 # falsch\ntheme = \"light\"\n[neu]\nx = 1\n",
+            ),
+            ("", "theme = \"light\"\n"),
+        ] {
+            fs::write(d.join(FILE), before).unwrap();
+            save_theme(&d, Theme::Light).unwrap();
+            assert_eq!(fs::read_to_string(d.join(FILE)).unwrap(), after);
+        }
+        // Not even a single file is left over.
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 1);
+        fs::remove_dir_all(d.parent().unwrap()).unwrap();
+    }
+    #[test]
+    fn saving_the_theme_leaves_an_unreadable_file_alone() {
+        let d = temp();
+        fs::write(d.join(FILE), "theme = \"dark\"\n[").unwrap();
+        assert!(save_theme(&d, Theme::Light).is_err());
+        let text = fs::read_to_string(d.join(FILE)).unwrap();
+        assert_eq!(text, "theme = \"dark\"\n[");
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 1);
+        fs::remove_dir_all(d).unwrap();
+    }
+    #[cfg(unix)]
+    #[test]
+    fn saving_the_theme_keeps_links_and_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = temp();
+        let target = d.join("anderswo.toml");
+        fs::write(&target, "").unwrap();
+        fs::set_permissions(&target, fs::Permissions::from_mode(0o640)).unwrap();
+        std::os::unix::fs::symlink(&target, d.join(FILE)).unwrap();
+        save_theme(&d, Theme::Dark).unwrap();
+        assert!(fs::symlink_metadata(d.join(FILE)).unwrap().is_symlink());
+        assert_eq!(fs::read_to_string(&target).unwrap(), "theme = \"dark\"\n");
+        let mode = fs::metadata(&target).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o640);
+        fs::remove_dir_all(d).unwrap();
     }
     #[test]
     fn init_rejects_file() {

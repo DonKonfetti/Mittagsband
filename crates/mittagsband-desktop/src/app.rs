@@ -7,7 +7,7 @@ use crate::{
 use anyhow::Result;
 use mittagsband_core::{
     application::{self, AttributeChanges, Current, Error, Operation, Service},
-    config,
+    config::{self, Theme},
     context::Context,
     domain::Attributes,
     model::{Dataset, Student, StudentStatus, StudentYear},
@@ -68,6 +68,8 @@ pub struct Change {
 #[derive(Debug, Serialize)]
 pub struct Start {
     pub examples: bool,
+    /// Gewählte Darstellung.
+    pub theme: Theme,
     pub file: String,
     /// Fehlt beim ersten Start und wenn die Planung nicht lesbar ist.
     pub view: Option<view::View>,
@@ -199,6 +201,7 @@ impl App {
         let file = self.service.active_path();
         Start {
             examples: self.is_example(),
+            theme: self.theme(),
             file: file
                 .unwrap_or_else(|_| self.service.db_path.clone())
                 .display()
@@ -224,6 +227,22 @@ impl App {
         let _writing = lock(&self.writing);
         self.service.init(&Context::background())?;
         Ok(())
+    }
+
+    pub fn theme(&self) -> Theme {
+        config::theme(&self.service.directory)
+    }
+
+    /// Eigene Einstellung ohne Planung: Vor dem ersten Anlegen entsteht dabei nur `config.toml`.
+    pub fn save_theme(&self, theme: Theme) -> Result<()> {
+        config::save_theme(&self.service.directory, theme).map_err(|cause| {
+            let file = self.service.directory.join(config::FILE);
+            let message = format!(
+                "Die Darstellung gilt nur, bis Sie Mittagsband schließen. Sie ließ sich nicht speichern in {}.",
+                file.display()
+            );
+            cause.context(Error::new("settings_not_saved", &message))
+        })
     }
 
     fn backend(&self) -> Box<dyn Backend> {

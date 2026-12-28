@@ -14,6 +14,8 @@ const BIN='<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="c
 const LOGO='<svg viewBox="0 0 96 96" width="26" height="26" aria-hidden="true"><rect width="96" height="96" rx="24" fill="#294cb4"/><rect x="18" y="20" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="40" y="20" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="62" y="20" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="18" y="62" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="40" y="62" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="62" y="62" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="18" y="40" width="60" height="16" rx="5" fill="#ffc94d"/></svg>'; // wie icons/icon.svg
 const EXTERN='<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5M11.5 9.5v4h-9v-9h4"/></svg>';
 const TICK='<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M3 8.5l3.3 3.3L13 5"/></svg>';
+const SUN='<svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.2v1.6M8 13.2v1.6M1.2 8h1.6M13.2 8h1.6M3.2 3.2l1.1 1.1M11.7 11.7l1.1 1.1M3.2 12.8l1.1-1.1M11.7 4.3l1.1-1.1"/></svg>';
+const MOON='<svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M13.6 9.9A6 6 0 0 1 6.1 2.4a6 6 0 1 0 7.5 7.5z"/></svg>';
 const pl=(n,a,b)=>`${n} ${n===1?a:b}`;
 
 let S=null;
@@ -47,7 +49,7 @@ const boot=()=>load(openPlan);
 let loads=Promise.resolve();
 function load(job){ loading++; const r=loads.then(job).finally(()=>{ loading--; caughtUp() }); loads=r.catch(()=>{}); return r }
 async function openPlan(){ const before=S; try{ START=await core('load') }catch(e){ trouble(e); START={...START,view:null,error:{message:e?.message||String(e)}} }
-  S=START.view; epoch++; OPT={key:'',days:null}; if(before||!S)$('#dlg').close(); // Vor der ersten Planung beruht noch kein Formular auf einem Stand.
+  theme??=START.theme; S=START.view; epoch++; OPT={key:'',days:null}; if(before||!S)$('#dlg').close(); // Vor der ersten Planung beruht noch kein Formular auf einem Stand.
   $('#trial').hidden=!START.examples; $('#solver').textContent=START.examples?'Testberechnung ohne HiGHS: gute, aber nicht garantiert beste Verteilung.':''; render() }
 /* Änderungen laufen nacheinander. `epoch` steigt, sobald der Stand neu geladen wurde: Was noch
    auf dem alten Stand beruht, darf dann nicht mehr gespeichert werden. Solange das Neuladen läuft, kennt ihn womöglich schon der Kern,
@@ -227,9 +229,21 @@ function yearsDlg(){ const list=Object.keys(S.years).map(Number).sort((a,b)=>b-a
 function backupDlg(){ dialog({title:'Daten sichern',body:`<ul class="years"><li><span class="grow"><b>Sicherung speichern</b><small>Sichert die gesamte Planung in eine Datei, am besten auf einem USB-Stick oder Netzlaufwerk. Sie enthält Schülerdaten und ist nicht verschlüsselt.</small></span><button type="button" class="main" data-act="savebackup" autofocus>Speichern …</button></li>
   <li><span class="grow"><b>Sicherung einspielen</b><small>Holt den Stand einer früheren Sicherung zurück. Vorher sehen Sie, was sie enthält.</small></span><button type="button" data-act="restore">Auswählen …</button></li></ul>`,
   init:()=>$('#dlg').addEventListener('close',()=>($('[data-act=backup]')||$('#main button'))?.focus(),{once:true}) }) }
+/* ---------- Darstellung ---------- */
+/* Ob es dunkel ist, sagt das Programm: beim Start auf Nachfrage, danach ruft es `showTheme` auf. `style.css` richtet sich nach `data-theme`.
+   Der Schalter oben rechts legt immer Hell oder Dunkel fest, „System“ gibt es nur in den Einstellungen.
+   `theme` kommt nur beim ersten Laden aus der Datei: Scheitert das Speichern, gilt die Wahl trotzdem weiter. */
+const THEME={system:'System',light:'Hell',dark:'Dunkel'}, root=document.documentElement; let theme, themes=Promise.resolve();
+const isDark=()=>root.dataset.theme==='dark';
+function showTheme(dark=isDark()){ root.dataset.theme=dark?'dark':'light'; const b=$('#theme'), to=dark?'hellen':'dunklen'; b.innerHTML=dark?SUN:MOON; b.title=`Zur ${to} Darstellung wechseln`; b.setAttribute('aria-label',b.title); b.hidden=false;
+  for(const x of $$('#dlg [data-act=look]'))x.setAttribute('aria-pressed',x.dataset.v===theme) }
+/* Nacheinander, damit nach schnellen Klicks der letzte gespeichert ist. */
+function setTheme(to){ theme=to; showTheme(to==='system'?isDark():to==='dark'); themes=themes.then(()=>invoke('set_theme',{theme:to})).catch(e=>{ trouble(e); return box('Nicht gespeichert',e?.message||String(e),'') }) }
+invoke('is_dark').catch(e=>trouble(e)).then(dark=>showTheme(!!dark));
 /* ---------- Einstellungen ---------- */
-/* Bisher nur die KI-Agenten; weitere Bereiche bekommen eine eigene <section>. */
-function settingsDlg(){ dialog({title:'Einstellungen',wide:true,body:`<section class="set" aria-labelledby="set-ag"><h3 id="set-ag">KI-Agenten</h3>${START.examples?'<p class="mut">Mit Beispieldaten lassen sich keine KI-Agenten einrichten.</p>':`
+/* Jeder Bereich hat eine eigene <section>. */
+function settingsDlg(){ dialog({title:'Einstellungen',wide:true,body:`<section class="set" aria-labelledby="set-th"><h3 id="set-th">Darstellung</h3><div><div class="seg" role="group" aria-labelledby="set-th">${Object.entries(THEME).map(([k,t])=>`<button type="button" data-act="look" data-v="${k}" aria-pressed="${k===theme}">${t}</button>`).join('')}</div></div><p class="mut">„System“ richtet sich nach der Einstellung dieses Rechners. Gedruckt wird immer hell.</p></section>
+  <section class="set" aria-labelledby="set-ag"><h3 id="set-ag">KI-Agenten</h3>${START.examples?'<p class="mut">Mit Beispieldaten lassen sich keine KI-Agenten einrichten.</p>':`
   <p class="mut">Ein KI-Programm auf diesem Rechner kann die Planung für Sie auswerten, ändern und verteilen. Dazu muss Mittagsband dort eingetragen sein.</p><div class="note warn" id="privacy" hidden></div>
   <ul class="years" id="agents"><li class="mut" role="status">Installierte Programme werden gesucht …</li></ul>`}</section>`,
   init:()=>{ $('#dlg').addEventListener('close',()=>$('[data-act=settings]')?.focus(),{once:true}); if(!START.examples)core('agents').then(agentList).catch(agentFailed) } }) }
@@ -451,6 +465,7 @@ const A={
     try{ S=await core('allocate',{period:p.id}); U.busy=false; U.step=5; render(); toast('Alle Schüler sind verteilt.') }
     catch(e){ trouble(e); U.busy=false; if(e.code==='infeasible')U.fail=e.message; render(); ($('[data-act=run]:not(:disabled)')||$('#main button'))?.focus();
       if(e.code==='canceled')toast('Abgebrochen. Es wurde nichts geändert.'); else if(e.code!=='infeasible')await failed(e) } caughtUp() },
+  theme(){ setTheme(isDark()?'light':'dark') }, look(b){ setTheme(b.dataset.v) },
   stop(b){ b.disabled=true; b.textContent='Wird abgebrochen …'; halt() },
   lt(b){U.lt=b.dataset.v;render();$('[data-act=lt][aria-pressed=true]').focus()}, ld(b){U.ld=+b.dataset.v;render();$('[data-act=ld][aria-pressed=true]').focus()}, print(){ $('#print').innerHTML=printPages(); window.print() } };
 /* Formulare zeigen gespeicherte Werte und schicken sie wieder mit. Läuft noch ein Auftrag, öffnen sie deshalb erst danach:

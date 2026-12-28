@@ -70,6 +70,7 @@ function keepFocus(){ const a=document.activeElement, area=a?.closest('#nav,#mai
   return ()=>{ const l=before===who()?all():[], b=l[n]||l[0]||$('[aria-current=step]'); b?.focus({preventScroll:true}); if(marked&&b?.type==='search')b.setSelectionRange(...marked) } }
 /* Zwischen Drücken und Loslassen darf der Schalter nicht verschwinden, sonst geht der Klick verloren. */
 addEventListener('pointerdown',e=>{ if(e.button===0)pressed=true },true);
+addEventListener('blur',e=>{ if(e.target===window)pressed=false }); // Losgelassen wird dann womöglich außerhalb.
 for(const name of ['pointerup','pointercancel'])addEventListener(name,()=>setTimeout(()=>{ pressed=false; caughtUp() }),true);
 /* Speichert sofort. Ginge dabei etwas verloren, nennt eine Rückfrage vorher die Folgen;
    Löschbefehle fragen immer. `question` ergänzt Titel, Erklärung und Knopftext. */
@@ -316,9 +317,9 @@ function wlist(){ const p=P(); $('#wul').innerHTML=wl(p).map(k=>`<li><button dat
 
 /* Zulässige Kurse je Tag kommen einmal je Schüler vom Kern, nicht bei jedem Tastendruck. */
 let OPT={key:'',days:null};
-async function options(){ const key=U.pid+' '+U.ws; if(OPT.key===key)return; OPT={key,days:null};
-  try{ const days=await core('wish_options',{period:U.pid,student:U.ws}); if(OPT.key!==key)return; OPT.days=Object.fromEntries(Object.entries(days).map(([d,l])=>[d,new Set(l.filter(x=>x.eligible).map(x=>x.offer))])); if(CB)cbOpen(CB.inp,CB.all) }
-  catch(e){ OPT={key:'',days:null}; failed(e) } }
+async function options(){ const key=U.pid+' '+U.ws; if(OPT.key===key)return; const mine=OPT={key,days:null}; // Nach einem Neuladen zählt nur die neue Anfrage.
+  try{ const days=await core('wish_options',{period:U.pid,student:U.ws}); if(OPT!==mine)return; OPT.days=Object.fromEntries(Object.entries(days).map(([d,l])=>[d,new Set(l.filter(x=>x.eligible).map(x=>x.offer))])); if(CB)cbOpen(CB.inp,CB.all) }
+  catch(e){ if(OPT!==mine)return trouble(e); OPT={key:'',days:null}; failed(e) } }
 
 let CB=null;
 function cbOpen(inp,all=false){ const p=P(),d=+inp.dataset.cb,i=+inp.dataset.i,w=p.wishes[U.ws]?.[d]||[],q=all?'':inp.value.trim().toLowerCase(),ok=OPT.days?.[d];
@@ -419,8 +420,10 @@ const A={
   news(){studentDlg()}, stud(b){studentDlg(b.dataset.v)},
   ws(b){ U.ws=b.dataset.v; render(); $('.wf input')?.focus() }, wprev(){wmove(-1)}, wnext(){wmove(1)},
   wx(b){ const d=+b.dataset.d,i=+b.dataset.i,w=[...P().wishes[U.ws][d]]; w.splice(i,1); setWishes(d,w); $(`#w${d}-${i}`)?.focus() },
-  async run(){ const p=P(), gone=p.result?.leftover; if(p.result&&!await box('Neu verteilen?','Die bisherigen Listen werden durch neue ersetzt.'+(gone?` ${pl(gone,'bereits entfernter Schüler steht','bereits entfernte Schüler stehen')} nur noch darin und ${gone===1?'wird':'werden'} ganz gelöscht.`:''),'Neu verteilen'))return;
-    if(U.busy||P()?.id!==p.id)return; const mine=epoch; begun++; U.busy='run'; U.stop=false; U.fail=null; render(); $('[data-act=stop]')?.focus(); await queue;
+  async run(){ const p=P(), mine=epoch, gone=p.result?.leftover; if(p.result&&!await box('Neu verteilen?','Die bisherigen Listen werden durch neue ersetzt.'+(gone?` ${pl(gone,'bereits entfernter Schüler steht','bereits entfernte Schüler stehen')} nur noch darin und ${gone===1?'wird':'werden'} ganz gelöscht.`:''),'Neu verteilen'))return;
+    if(U.busy||P()?.id!==p.id)return;
+    /* Die Zustimmung gilt nur für die gezeigten Folgen. */
+    if(mine!==epoch)return A.run(); begun++; U.busy='run'; U.stop=false; U.fail=null; render(); $('[data-act=stop]')?.focus(); await queue;
     if(U.stop||mine!==epoch){ U.busy=false; render(); caughtUp(); return U.stop?toast('Abgebrochen. Es wurde nichts geändert.'):undefined }
     try{ S=await core('allocate',{period:p.id}); U.busy=false; U.step=5; render(); toast('Alle Schüler sind verteilt.') }
     catch(e){ trouble(e); U.busy=false; if(e.code==='infeasible')U.fail=e.message; render(); ($('[data-act=run]:not(:disabled)')||$('#main button'))?.focus();

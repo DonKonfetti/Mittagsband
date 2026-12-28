@@ -12,9 +12,9 @@ Der Server selbst öffnet keine Netzverbindung.
 
 | Programm | Einrichtung |
 | --- | --- |
-| Claude Code | in Mittagsband oder mit der CLI |
+| Claude Code: CLI und Code-Bereich der Claude-App | in Mittagsband oder mit der CLI; ein Eintrag gilt für beide |
 | Codex: CLI, IDE-Erweiterung und ChatGPT-Desktop | in Mittagsband oder mit der CLI; ein Eintrag gilt für alle drei |
-| Claude Desktop (Windows, macOS) | eigene Erweiterung, Datei mit der Endung `.mcpb` |
+| Claude Desktop: normaler Chat (Windows, macOS) | eigene Erweiterung, Datei mit der Endung `.mcpb` |
 
 ChatGPT und Claude im Browser können den Server nicht starten.
 
@@ -48,9 +48,13 @@ Wird ein vorhandener Eintrag ersetzt, können dort gespeicherte Freigaben und Ze
 
 ## Claude Desktop
 
-1. Die Datei `Mittagsband-…-windows-x64.mcpb` oder `Mittagsband-…-macos-arm64.mcpb` von der [Release-Seite](https://github.com/DonKonfetti/Mittagsband/releases) laden und doppelklicken oder in Claude Desktop unter „Einstellungen → Erweiterungen“ auswählen.
-2. Installieren. Den „Ordner mit der Planung“ leer lassen, dann gilt wie sonst `.mittagsband` im Benutzerverzeichnis.
-3. Die Erweiterung einschalten, falls sie es nicht schon ist.
+Die Erweiterung ist für den normalen Chat gedacht. Der Code-Bereich der App verwendet in lokalen Sitzungen den Eintrag von Claude Code und braucht sie nicht.
+
+1. Die Datei `Mittagsband-…-windows-x64.mcpb` oder `Mittagsband-…-macos-arm64.mcpb` von der [Release-Seite](https://github.com/DonKonfetti/Mittagsband/releases) laden. Nicht entpacken oder umbenennen.
+2. In Claude Desktop „Einstellungen → Desktop-App“ öffnen und „Erweiterungen verwalten“ wählen. In älteren Versionen liegen die Erweiterungen direkt unter „Einstellungen → Erweiterungen“.
+3. Die Datei in dieses Fenster ziehen.
+4. Installieren. Den „Ordner mit der Planung“ leer lassen, dann gilt wie sonst `.mittagsband` im Benutzerverzeichnis.
+5. Die Erweiterung einschalten, falls sie es nicht schon ist.
 
 Die Erweiterung enthält den Server. Nach einer neuen Version von Mittagsband auch sie erneuern: Passt ihr Stand nicht zur Datenbank, weist der Server sie ab und ändert nichts.
 
@@ -104,5 +108,6 @@ Acht erfundene Kinder, drei Kurse, ein Ergebnis zum Nachrechnen. Vorher einen le
 | „Eingetragen ist ein anderes Programm“ oder „mit anderen Angaben“ | „Neu einrichten …“ trägt dieses Mittagsband und die geöffnete Planung ein. |
 | „Auf diesem Rechner nicht gefunden“, obwohl installiert | Den angezeigten Eintrag von Hand einfügen. |
 | Der Agent kennt Mittagsband nicht | Das KI-Programm ganz beenden und neu starten. In Claude Code zeigt `/mcp` die Verbindung. |
+| Claude Desktop nimmt die `.mcpb`-Datei beim Hochladen von Plugins nicht an | Sie ist eine Erweiterung, kein Plugin; Umbenennen in `.zip` hilft nicht. Wie [oben](#claude-desktop) beschrieben installieren. |
 | ChatGPT-Desktop zeigt die Werkzeuge im Chat nicht | Den Bereich „Codex“ verwenden. In normalen Chats erscheinen lokale Server möglicherweise nicht ([bekannter Fehler](https://github.com/openai/codex/issues/38162)). |
 | Windows oder macOS blockiert den Server | Er ist nicht mit einem Zertifikat des Herstellers signiert. Wie Sie ihn freigeben, steht in der [Installationsanleitung](Installation.md#warum-windows-und-macos-warnen). Auf verwalteten Schulrechnern entscheidet die Verwaltung. |

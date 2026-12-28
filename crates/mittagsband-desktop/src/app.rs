@@ -7,6 +7,7 @@ use crate::{
 use anyhow::Result;
 use mittagsband_core::{
     application::{self, AttributeChanges, Current, Error, Operation, Service},
+    config,
     context::Context,
     domain::Attributes,
     model::{Dataset, Student, StudentStatus, StudentYear},
@@ -236,7 +237,7 @@ impl App {
         Ok(match self.source {
             Source::Own => {
                 let config = self.service.configuration().map_err(|cause| {
-                    let file = self.service.directory.join("config.json");
+                    let file = self.service.directory.join(config::FILE);
                     let message = format!("Die Einstellungen in {} sind ungültig.", file.display());
                     cause.context(Error::new("invalid", &message))
                 })?;

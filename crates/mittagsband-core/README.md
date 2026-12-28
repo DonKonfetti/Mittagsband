@@ -16,7 +16,7 @@ Was er tut, beschreiben die [fachliche Planung](../../docs/Mittagsband-Planung.m
 | `optimization` | Die drei Ziele nacheinander, gerechnet mit dem eingebauten HiGHS |
 | `results` | Listen und Kennzahlen aus gespeicherten Ergebnissen |
 | `store` | SQLite: Schema, Transaktionen, Revisionsschutz, Prüfung gespeicherter Ergebnisse |
-| `config`, `context` | Einstellungen in `config.json`; Abbruch und Zeitbudget |
+| `config`, `context` | Einstellungen in `config.toml`; Abbruch und Zeitbudget |
 | `journal` | [Betriebsprotokoll](../mittagsband-desktop/README.md#betriebsprotokoll) ohne personenbezogene Daten |
 | `agents` | MCP-Server in KI-Agenten eintragen und entfernen |
 

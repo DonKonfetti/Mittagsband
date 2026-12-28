@@ -18,7 +18,7 @@ pub struct Overview {
     pub data_directory: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
-    /// Missing if `config.json` cannot be read.
+    /// Missing if `config.toml` cannot be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub settings: Option<Config>,
     pub students: usize,
@@ -118,7 +118,7 @@ impl Service {
             open_steps: vec![],
         };
         if overview.settings.is_none() {
-            let message = "Die Einstellungen in config.json sind nicht lesbar. Verteilungen sind erst nach der Korrektur möglich.";
+            let message = "Die Einstellungen in config.toml sind nicht lesbar. Verteilungen sind erst nach der Korrektur möglich.";
             let step = OpenStep::new("settings_unreadable", message);
             overview.open_steps.push(step);
         }

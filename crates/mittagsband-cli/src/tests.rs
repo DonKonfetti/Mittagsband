@@ -189,7 +189,30 @@ fn init_import_export_roundtrip_and_force_reset() {
     let empty: Value =
         serde_json::from_str(&invoke(dir.path(), &["export", "--output", "-"]).1).unwrap();
     assert!(empty["input"]["students"].as_array().unwrap().is_empty());
-    assert!(dir.path().join("config.json").exists());
+    assert!(dir.path().join("config.toml").exists());
+}
+#[test]
+fn unknown_settings_are_named_and_ignored() {
+    let dir = tempfile::tempdir().unwrap();
+    init_fixture(dir.path());
+    let clean = invoke(dir.path(), &["export", "--output", "-"]);
+    assert_eq!(clean.2, "");
+    let settings = "time_budget_secnds = 5\n\"\\u001b[31m\" = 1\n";
+    fs::write(dir.path().join("config.toml"), settings).unwrap();
+    let (result, out, err) = invoke(dir.path(), &["export", "--output", "-"]);
+    result.unwrap();
+    assert_eq!(out, clean.1);
+    assert_eq!(
+        err,
+        concat!(
+            "Warnung: Unbekannte Einstellung \"time_budget_secnds\" in config.toml wird ignoriert.\n",
+            "Warnung: Unbekannte Einstellung \"\\u{1b}[31m\" in config.toml wird ignoriert.\n"
+        )
+    );
+    fs::write(dir.path().join("config.toml"), "time_budget_seconds = 0").unwrap();
+    let (result, out, _) = invoke(dir.path(), &["export", "--output", "-"]);
+    assert!(result.is_err());
+    assert_eq!(out, "");
 }
 #[test]
 fn analyze_json_does_not_save() {

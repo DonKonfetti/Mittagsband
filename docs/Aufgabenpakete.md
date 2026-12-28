@@ -30,7 +30,7 @@ Entscheidung vom 23.12.2026: Es gibt noch keine Benutzer und keine alten Dateien
   - RPM und DEB baut nicht Tauri: Sein Bundler legt ungefragt ein fertiges GStreamer-Plugin bei, das die Lizenzhinweise nicht abdecken.
   - Erledigt: Der [Release-Workflow](Entwicklung.md#release) legt für einen Tag `v*` einen Entwurf mit allen Paketen, den `.mcpb`-Dateien und Prüfsummen an. Bis T4 abgeschlossen ist, sind Releases Vorabversionen mit dem Hinweis „nicht für echte Schülerdaten“. Der [erste Lauf vom 28.12.2026](https://github.com/DonKonfetti/Mittagsband/actions/runs/52311040936) für `v0.1.0` am Stand `fa255fb` bestand auf allen drei Systemen; die Dateien im Entwurf sind bytegleich mit den geprüften.
   - Erledigt: [Anleitung](Installation.md) zu Installation, Warnungen wegen fehlender Signatur und Pfaden. Die Schritte für Windows und macOS stützen sich auf Angaben von Microsoft und Apple.
-  - Offen: Anleitung auf echten Rechnern mit Windows und macOS prüfen, zusammen mit T4 und M5; `v0.1.0` veröffentlichen.
+  - Offen: Anleitung auf echten Rechnern mit Windows und macOS prüfen, zusammen mit T4 und M5; den Entwurf von `v0.1.0` neu bauen, weil er die Einstellungen noch aus `config.json` statt `config.toml` liest; `v0.1.0` veröffentlichen.
 - [ ] Klären, ob das Programm auf den verwalteten Schulrechnern starten darf.
 
 Nicht enthalten sind Import und Export in der Oberfläche, eine dunkle Darstellung und weitere Einstellungen. Drucken ist unter Windows und macOS ungeprüft. Eine Verschlüsselung der Sicherungen mit Kennwort ist eine Idee; zu klären wären vergessene Kennwörter und die Verträglichkeit mit der CLI.

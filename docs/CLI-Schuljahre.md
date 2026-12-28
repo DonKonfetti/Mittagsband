@@ -23,9 +23,9 @@ Globale Optionen stehen vor dem Befehl. Ohne `--data-dir` gilt `.mittagsband` im
 | `mittagsband.sqlite` | Planung; gemeinsam mit der Desktop-Oberfläche. `--db DATEI` wählt eine andere. |
 | `mittagsband-wiederhergestellt-1.sqlite` | Entsteht, wenn die Oberfläche eine beschädigte Planung durch eine Sicherung ersetzt. Beide Programme verwenden dann die Datei mit der höchsten Nummer. |
 | `mittagsband.sqlite.allocation.lock` | Leere Sperrdatei; verhindert zwei Verteilungen zugleich. |
-| `config.json` | Wird von Hand gepflegt: `time_budget_seconds` (Standard 60). Unbekannte Schlüssel, `null` und nichtpositive Zeitbudgets führen zum Abbruch. |
+| `config.toml` | Wird von Hand gepflegt: `time_budget_seconds` (Standard 60). Kommentare beginnen mit `#`. Unbekannte Einstellungen ignoriert das Programm; die CLI nennt sie auf stderr. Ungültiges TOML und Zeitbudgets, die keine positive ganze Zahl sind, führen zum Abbruch. |
 
-Wunschmaximum und Scores gehören zur Periode, nicht in `config.json`.
+Wunschmaximum und Scores gehören zur Periode, nicht in `config.toml`.
 
 `init` legt Verzeichnis, Konfiguration und Datenbank an und lässt vorhandene Daten bestehen. Andere Befehle legen keine Datenbank an. Leere, fremde oder mit einer anderen Version angelegte Dateien werden unverändert abgewiesen. Handelt es sich um eine leere Datei oder eine SQLite-Datenbank, baut `init --force` sie neu auf:
 
@@ -36,7 +36,7 @@ mittagsband --data-dir ./planung init --force
 
 Vorher andere Programme schließen und eine Sicherung anlegen. Das geschieht in einem Schritt; Konfiguration und andere Datenbanken bleiben erhalten. Während einer Verteilung wird das Zurücksetzen abgelehnt. Auch eine beschädigte Datenbank wird geleert, soweit SQLite sie noch lesen kann; soll sie erhalten bleiben, vorher kopieren. Kann SQLite die Datei nicht lesen, endet der Befehl mit einem Fehler: Datei verschieben oder mit `--db` einen anderen Pfad wählen.
 
-Nur der angemeldete Benutzer darf Datenbank und Begleitdateien lesen; bestehende Datenbanken erhalten diesen Schutz beim Öffnen. Für `config.json` gilt das nur unter Linux und macOS und nur, wenn das Programm sie angelegt hat; sonst gelten die Rechte der Datei oder des Ordners. Ist die Datenbank gerade belegt, wartet ein Befehl bis zu fünf Sekunden.
+Nur der angemeldete Benutzer darf Datenbank und Begleitdateien lesen; bestehende Datenbanken erhalten diesen Schutz beim Öffnen. Für `config.toml` gilt das nur unter Linux und macOS und nur, wenn das Programm sie angelegt hat; sonst gelten die Rechte der Datei oder des Ordners. Ist die Datenbank gerade belegt, wartet ein Befehl bis zu fünf Sekunden.
 
 Meldet das Betriebssystem erst beim letzten Schritt des Speicherns einen Fehler, liest der Befehl den gespeicherten Stand nach. Ist die Änderung gespeichert, endet er wie sonst mit Exitcode 0. Sonst nennt die Meldung, dass nichts geändert wurde oder dass der Ausgang unklar ist; dann den Stand prüfen, etwa mit `export`, bevor der Befehl wiederholt wird. Das gilt auch für `init --force`.
 

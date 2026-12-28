@@ -139,11 +139,11 @@ fn invalid_settings_are_explained_when_allocating() {
     app.create().unwrap();
     import_own(directory.path());
     app.reload().unwrap();
-    let config = directory.path().join("config.json");
-    std::fs::write(&config, r#"{"time_budget_seconds":0}"#).unwrap();
+    let config = directory.path().join("config.toml");
+    std::fs::write(&config, "time_budget_seconds = 0").unwrap();
     let error = mittagsband_core::application::describe(&app.allocate("p1").unwrap_err());
     assert_eq!(error.code, "invalid");
-    assert!(error.message.contains("config.json"));
+    assert!(error.message.contains("config.toml"));
     assert!(app.reload().unwrap().periods[0].result.is_none());
 }
 
@@ -1256,12 +1256,20 @@ fn a_backup_brings_back_the_saved_plan_and_keeps_the_replaced_one() {
     assert_eq!(app.save_backup(&bare).unwrap(), file.display().to_string());
     assert_eq!(code(app.save_backup(&bare).unwrap_err()), "backup_exists");
     app.save_backup(&file).unwrap();
-    for bad in [
-        stick.join("fehlt/x.json"),
-        directory.path().join("config.json"),
-    ] {
-        assert_eq!(code(app.save_backup(&bad).unwrap_err()), "backup_storage");
-    }
+    let missing = stick.join("fehlt/x.json");
+    assert_eq!(
+        code(app.save_backup(&missing).unwrap_err()),
+        "backup_storage"
+    );
+    // Auch die Einstellungen bleiben, weil jede Sicherung auf „.json“ endet.
+    let settings = directory.path().join(config::FILE);
+    let content = std::fs::read(&settings).unwrap();
+    assert!(
+        app.save_backup(&settings)
+            .unwrap()
+            .ends_with("config.toml.json")
+    );
+    assert_eq!(std::fs::read(&settings).unwrap(), content);
 
     // Ohne vorherige Auswahl gibt es nichts einzuspielen.
     assert_eq!(code(app.restore_backup("", "1").unwrap_err()), "conflict");

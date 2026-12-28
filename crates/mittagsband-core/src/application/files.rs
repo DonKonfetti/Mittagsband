@@ -22,7 +22,7 @@ pub(crate) fn export_target(dir: &Path, db: &Path, dest: &Path) -> Result<PathBu
         sidecar("-wal"),
         sidecar("-shm"),
         sidecar(".allocation.lock"),
-        clean_absolute(&dir.join("config.json"))?,
+        clean_absolute(&dir.join(crate::config::FILE))?,
     ];
     if let Ok(canonical) = canonical {
         protected.push(canonical.clone());
@@ -124,7 +124,7 @@ mod tests {
                 assert!(export_target(dir.path(), &db, &link).is_err());
             }
         }
-        assert!(export_target(dir.path(), &db, &dir.path().join("config.json")).is_err());
+        assert!(export_target(dir.path(), &db, &dir.path().join(crate::config::FILE)).is_err());
         assert!(export_target(dir.path(), &db, &dir.path().join("backup.json")).is_ok());
     }
 
@@ -139,7 +139,7 @@ mod tests {
             "data.sqlite-journal",
             "data.sqlite-wal",
             "data.sqlite-shm",
-            "config.json",
+            "config.toml",
             "logs/mittagsband.log",
             "logs/Mittagsband.4.LOG",
             "logs/mittagsband.lock",
@@ -155,7 +155,7 @@ mod tests {
         {
             let alias = dir.path().join("alias");
             std::os::unix::fs::symlink(dir.path(), &alias).unwrap();
-            for name in ["data.sqlite-wal", "data.sqlite-shm", "config.json"] {
+            for name in ["data.sqlite-wal", "data.sqlite-shm", "config.toml"] {
                 assert!(export_target(dir.path(), &db, &alias.join(name)).is_err());
             }
             // `..` behind a link leads to the parent of its target.

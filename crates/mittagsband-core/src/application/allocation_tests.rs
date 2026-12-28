@@ -149,8 +149,8 @@ fn unsuitable_orders_are_refused_before_the_calculation() {
     drop(lock);
 
     // The budget comes from the settings unless the order names one.
-    let settings = f.dir.path().join("config.json");
-    fs::write(&settings, r#"{"time_budget_seconds": 7}"#).unwrap();
+    let settings = f.dir.path().join("config.toml");
+    fs::write(&settings, "time_budget_seconds = 7").unwrap();
     let mut order = good.clone();
     assert_eq!(
         f.app.prepare_allocation(&ctx(), &order).unwrap().seconds(),
@@ -161,7 +161,7 @@ fn unsuitable_orders_are_refused_before_the_calculation() {
         f.app.prepare_allocation(&ctx(), &order).unwrap().seconds(),
         7
     );
-    fs::write(&settings, "[]").unwrap();
+    fs::write(&settings, "[").unwrap();
     assert_eq!(refused(&|_| ()).0, "settings_unreadable");
     fs::remove_file(&settings).unwrap();
 

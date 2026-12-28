@@ -364,7 +364,7 @@ class Runner:
         self.config(directory)
 
     def config(self, directory, seconds=60):
-        write_json(directory / "config.json", {"time_budget_seconds": seconds})
+        (directory / "config.toml").write_text(f"time_budget_seconds = {seconds}\n", encoding="utf-8")
 
     def import_data(self, directory, data, strict=False, success=True):
         self.sequence += 1

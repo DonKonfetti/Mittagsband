@@ -83,7 +83,7 @@ Antworten mit `code` und `message` sind Fehler. `field` nennt die falsche Angabe
 | `no_result` | Es gibt noch kein Ergebnis; `start_allocation` verwenden |
 | `allocation_running` | Eine Verteilung läuft oder bricht gerade ab; mit `get_job` abwarten |
 | `job_unknown` | Server neu gestartet oder Kennung falsch; `get_overview` zeigt, was gilt |
-| `settings_unreadable` | `config.json` ist fehlerhaft; dem Benutzer die Meldung nennen, er korrigiert sie von Hand |
+| `settings_unreadable` | `config.toml` ist fehlerhaft; dem Benutzer die Meldung nennen, er korrigiert sie von Hand |
 | `infeasible` | Bewiesen: nicht genug zulässige Plätze |
 | `time_limit` | Die Zeit reichte nicht; sagt nichts über Lösbarkeit |
 | `database_in_use` | Ein anderes Programm speichert oder verteilt gerade; kurz warten und denselben Aufruf wiederholen, ein Plan bleibt gültig |

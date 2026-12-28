@@ -79,4 +79,4 @@ jobs:
           fi
           # A prerelease until the acceptance T4 in docs/Aufgabenpakete.md is done; the notes say so, too.
           gh release create "$TAG" --verify-tag --draft --prerelease --title "Mittagsband ${TAG#v}" \
-            --notes-file packaging/release-notes.md release/*
+            --notes "$(cat packaging/release-notes.md; printf '\nGebaut und geprüft am Commit %s.' "$tagged")" release/*

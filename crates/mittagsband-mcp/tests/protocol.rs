@@ -994,9 +994,37 @@ fn exit(child: &mut Child) -> Option<ExitStatus> {
     None
 }
 
+/// Führt einen Test in einem eigenen Prozess aus; dort liefert der Aufruf `false`.
+///
+/// Startet ein anderer Test gerade ein Programm, hält dessen Prozess bis zum `exec` auch die Pipes
+/// dieses Tests offen. Ein geschlossenes Leseende ist dann noch nicht zu, und die nächste Antwort
+/// des Servers gelingt, statt zu scheitern.
+fn isolated(test: &str) -> bool {
+    const ALONE: &str = "MITTAGSBAND_TEST_ALONE";
+    if std::env::var_os(ALONE).is_some() {
+        return false;
+    }
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([test, "--exact", "--nocapture"])
+        .env(ALONE, "1")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout);
+    // Ein falscher Name fände keinen Test und wäre auch ein Erfolg.
+    assert!(
+        output.status.success() && text.contains("1 passed"),
+        "{text}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    true
+}
+
 /// Der Agent hört nicht mehr zu, lässt stdin aber offen.
 #[test]
 fn a_broken_output_ends_the_allocation_and_the_server() {
+    if isolated("a_broken_output_ends_the_allocation_and_the_server") {
+        return;
+    }
     let (directory, service) = planning(&large());
     let before = service.snapshot(&Context::background()).unwrap();
     let (mut child, mut stdin, mut stdout) = start_by_hand(directory.path());

@@ -451,12 +451,13 @@ const A={
   stop(b){ b.disabled=true; b.textContent='Wird abgebrochen …'; halt() },
   lt(b){U.lt=b.dataset.v;render();$('[data-act=lt][aria-pressed=true]').focus()}, ld(b){U.ld=+b.dataset.v;render();$('[data-act=ld][aria-pressed=true]').focus()}, print(){ $('#print').innerHTML=printPages(); window.print() } };
 /* Formulare zeigen gespeicherte Werte und schicken sie wieder mit. Läuft noch ein Auftrag, öffnen sie deshalb erst danach:
-   Sonst schriebe das Formular den Wert von vorher zurück, oder ein Konflikt schlösse es samt Eingaben. */
-const FORMS=['newp','editp','newc','course','offer','news','stud','years']; let wanted;
-async function openForm(b){ const mine=wanted={}, where=()=>[epoch,U.pid,U.step].join(), at=where(), hint=setTimeout(()=>toast('Bitte warten Sie, bis alles gespeichert ist.'),400);
-  while(jobs)await queue; clearTimeout(hint); if(wanted===mine&&at===where()&&!$('dialog[open]'))A[b.dataset.act](b) }
-document.addEventListener('click',e=>{ if(e.target.closest('[data-part]'))return; const b=e.target.closest('[data-act]'); if(!b)return; if(!FORMS.includes(b.dataset.act))return A[b.dataset.act](b);
-  if(!reloading())jobs?openForm(b):A[b.dataset.act](b) });
+   Sonst schriebe das Formular den Wert von vorher zurück, oder ein Konflikt schlösse es samt Eingaben.
+   „Verteilen“ nennte vorher womöglich zu wenig Folgen. Was es danach nicht mehr gibt, lässt sich auch nicht öffnen. */
+const LATER=['newp','editp','newc','course','offer','news','stud','years','run']; let wanted;
+async function afterSaving(b){ const mine=wanted={}, key=e=>JSON.stringify({...e.dataset}), target=key(b), where=()=>[epoch,U.pid,U.step].join(), at=where(), hint=setTimeout(()=>toast('Bitte warten Sie, bis alles gespeichert ist.'),400);
+  while(jobs)await queue; clearTimeout(hint); const now=$$('[data-act]:not(:disabled)').find(e=>key(e)===target); if(now&&wanted===mine&&at===where()&&!leaving&&!$('dialog[open]'))A[now.dataset.act](now) }
+document.addEventListener('click',e=>{ if(e.target.closest('[data-part]'))return; const b=e.target.closest('[data-act]'); if(!b)return; if(!LATER.includes(b.dataset.act))return A[b.dataset.act](b);
+  if(!reloading())jobs?afterSaving(b):A[b.dataset.act](b) });
 document.addEventListener('change',async e=>{ const t=e.target;
   if(t.dataset.part){ const k=t.dataset.part,on=t.checked; await save('set_participation',{period:U.pid,student:k,included:on},`${full(k)} nimmt ${on?'':'nicht mehr '}teil.`)||rows(); $(`[data-part="${CSS.escape(k)}"]`)?.focus() }
   if(t.id==='fg'){U.fg=t.value;rows()} if(t.id==='fh'){U.fh=t.value;rows()} if(t.id==='wo'){U.open=t.checked;wlist()} });

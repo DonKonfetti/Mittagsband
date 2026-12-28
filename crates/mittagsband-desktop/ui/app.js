@@ -371,7 +371,7 @@ function setWishes(day,offers){ const p=P(),k=U.ws,name=full(k),mine=epoch; (p.w
     if(!waiting&&lost.size){ const text=`${why} Bitte prüfen Sie die Wünsche von ${[...lost].join(', ')} und tragen Sie Fehlendes neu ein.`; lost.clear(); why=''; await box('Wünsche nicht vollständig gespeichert',text.trim(),'') } }) }
 /* Ruft das Programm beim Schließen des Fensters auf. Geht beim Speichern etwas schief, bleibt es offen. */
 function stillBusy(){ if(blocked)$('#wait-t').textContent='Mittagsband wartet noch auf den Datenträger. Antwortet er nicht, können Sie das Fenster nach einer Minute schließen. Prüfen Sie danach, ob die Sicherung vollständig ist.' }
-async function closing(){ if(choosing)return core('close',{ready:true}); const before=undone; leaving=true; halt(); invoke('closing_heard').catch(trouble);
+async function closing(){ invoke('closing_heard').catch(trouble); if(choosing){ await themes; return core('close',{ready:true}) } const before=undone; leaving=true; halt();
   /* Bis alles gespeichert ist, lässt sich weiterarbeiten: auch darauf warten, ebenso auf ein abgeschicktes Formular, das vor dem Speichern noch nachfragt. Danach nimmt das Fenster nichts mehr an. */
   for(let last={};jobs||unsaved||last!==sent;){ last=sent; await Promise.allSettled([queue,sent,themes]) }
   const ready=before===undone; document.body.inert=ready; try{ await invoke('close',{ready}) }finally{ document.body.inert=false; leaving=false; caughtUp() } }

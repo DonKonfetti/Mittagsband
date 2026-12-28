@@ -53,7 +53,7 @@ async function openPlan(){ try{ START=await core('load') }catch(e){ trouble(e); 
    auf dem alten Stand beruht, darf dann nicht mehr gespeichert werden. Solange das Neuladen läuft, kennt ihn womöglich schon der Kern,
    aber noch nicht die Oberfläche. */
 let queue=Promise.resolve(), waiting=0, epoch=0, loading=0;
-let undone=0; // gescheiterte Änderungen
+let undone=0, sent; // gescheiterte Änderungen; zuletzt abgeschicktes Formular
 const outdated=mine=>mine!==epoch||loading>0;
 let jobs=0, begun=0; // Aufträge, die noch nicht fertig sind; alle bisherigen
 const serial=job=>{ jobs++; begun++; const r=queue.then(job), end=()=>{ jobs--; caughtUp() }; queue=r.then(end,end); return r };
@@ -93,10 +93,10 @@ const save=(command,args,message,question={},mine=epoch)=>serial(async()=>{ try{
     /* Die Zustimmung gilt nur für die gezeigten Folgen. */
     if(outdated(mine))throw {code:'conflict'};
     r=await core(command,{...args,confirmed:true}) }
-  if(!waiting)S=r.saved; OPT={key:'',days:null}; toast(message); render(); return true }catch(e){ if(fieldError(e))undone++; else await failed(e); return false } });
+  if(!waiting)S=r.saved; OPT={key:'',days:null}; toast(message); render(); return true }catch(e){ if(!fieldError(e))await failed(e); return false } });
 /* Nennt der Kern ein Feld des offenen Formulars, steht die Meldung dort. */
 function fieldError(e){ const name=e?.field, at=name&&$('#dlg').open&&$(`#dlg [data-e="${name}"]`); if(!at)return false;
-  err(name,e.message.replace(/(\d{4})-(\d\d)-(\d\d)/g,'$3.$2.$1')); return true }
+  undone++; err(name,e.message.replace(/(\d{4})-(\d\d)-(\d\d)/g,'$3.$2.$1')); return true }
 
 /* ---------- Dialoge ---------- */
 /* Ein offener Dialog sperrt alles dahinter auch für Screenreader und hat deshalb eine eigene Meldung. */
@@ -120,7 +120,7 @@ const group=(l,body)=>`<div class="f" role="group" aria-label="${l.replace(/<.*/
 /* Ein Formular im Dialog. `save` und `del` melden mit true, dass der Dialog fertig ist. Ohne `save` gibt es nur „Schließen“. */
 function dialog({title,body,save,yes='Speichern',more,del,delText,back,init,wide}){ const d=$('#dlg'); let running=false;
   d.className=wide?'wide':''; d.innerHTML=`<form novalidate><h2 id="dlg-t">${esc(title)}</h2><div class="dc">${body}</div><div class="df">${del?`<button type="button" class="del" id="d-del">${BIN}${esc(delText)}</button>`:''}${back?'<button type="button" id="d-back">Zurück</button>':''}<span class="grow"></span><button type="button" id="d-no">${save?'Abbrechen':'Schließen'}</button>${more?'<button type="button" id="d-more">Speichern und nächster</button>':''}${save?`<button class="main">${esc(yes)}</button>`:''}</div></form><div class="toast" role="status"></div>`;
-  const f=$('form',d), once=async job=>{ if(running)return; running=true; try{ await job() }finally{ running=false } };
+  const f=$('form',d), once=async job=>{ if(running)return; running=true; try{ await (sent=job()) }finally{ running=false } };
   const run=again=>once(async()=>{ $$('.err',f).forEach(e=>e.textContent=''); const done=await save(new FormData(f));
     if(done){ if(again)more(); else if(done!=='open')d.close() } else if($('#dlg').open)$$('.err',f).find(e=>e.textContent)?.parentElement.querySelector('input,select')?.focus() });
   f.addEventListener('input',e=>{const x=e.target.closest('.f')?.querySelector('.err');if(x)x.textContent=''}); f.onsubmit=e=>{e.preventDefault();if(save)run(false)};
@@ -209,7 +209,7 @@ function periodDlg(p,keep){ const src=newest(), v=keep||(p?{...p,wishes:p.max}:{
     /* Wer das Formular inzwischen geschlossen hat, will nichts mehr anlegen. */
     const form=$('#dlg form'), mine=epoch, closed=()=>!form.isConnected||!$('#dlg').open;
     let plan; try{ plan=await core('plan_period',{period:x}) }catch(e){ if(closed())trouble(e); else if(!fieldError(e))await failed(e); return false }
-    if(closed())return false; if(plan.rows.length){ takeDlg(x,plan,mine); return 'open' } return newPeriod(x,plan.year,mine) },
+    if(closed())return false; if(plan.rows.length){ undone++; takeDlg(x,plan,mine); return 'open' } return newPeriod(x,plan.year,mine) },
   del:p&&(()=>save('delete_period',{period:p.id},'Die Periode wurde gelöscht.',{title:`${p.name} ${yl(p.year)} löschen?`,yes:'Löschen',text:l=>`Die Kursangebote und Listen dieser Periode werden gelöscht. ${l.students?`${pl(l.students,'bereits entfernter Schüler steht','bereits entfernte Schüler stehen')} nur noch in dieser Verteilung und ${l.students===1?'wird':'werden'} ganz gelöscht. Alle anderen Schüler bleiben erhalten.`:'Die Schüler bleiben erhalten.'}`})),delText:'Periode löschen' }) }
 /* Löschen umfasst immer das ganze Schuljahr, damit ein Abbruch nichts halb Gelöschtes hinterlässt. */
 function yearsDlg(){ const list=Object.keys(S.years).map(Number).sort((a,b)=>b-a);
@@ -349,9 +349,9 @@ function setWishes(day,offers){ const p=P(),k=U.ws,name=full(k),mine=epoch; (p.w
     if(!waiting&&lost.size){ const text=`${why} Bitte prüfen Sie die Wünsche von ${[...lost].join(', ')} und tragen Sie Fehlendes neu ein.`; lost.clear(); why=''; await box('Wünsche nicht vollständig gespeichert',text.trim(),'') } }) }
 /* Ruft das Programm beim Schließen des Fensters auf. Geht beim Speichern etwas schief, bleibt es offen. */
 function stillBusy(){ if(blocked)$('#wait-t').textContent='Mittagsband wartet noch auf den Datenträger. Antwortet er nicht, können Sie das Fenster nach einer Minute schließen. Prüfen Sie danach, ob die Sicherung vollständig ist.' }
-async function closing(){ if(choosing)return core('close',{ready:true}); const before=undone; leaving=true; halt();
-  /* Bis alles gespeichert ist, lässt sich weiterarbeiten: auch darauf warten. Danach nimmt das Fenster nichts mehr an. */
-  do await queue; while(jobs);
+async function closing(){ if(choosing)return core('close',{ready:true}); const before=undone; leaving=true; halt(); invoke('closing_heard').catch(trouble);
+  /* Bis alles gespeichert ist, lässt sich weiterarbeiten: auch darauf warten, ebenso auf ein abgeschicktes Formular, das vor dem Speichern noch nachfragt. Danach nimmt das Fenster nichts mehr an. */
+  for(let last={};jobs||last!==sent;){ last=sent; await Promise.allSettled([queue,sent]) }
   const ready=before===undone; document.body.inert=ready; try{ await invoke('close',{ready}) }finally{ document.body.inert=false; leaving=false; caughtUp() } }
 function wmove(s){ const p=P(),l=U.open?byName(p.part).filter(k=>k===U.ws||!hasW(p,k)):wl(p); if(l.length<2)return toast(U.open?'Alle Schüler haben Wünsche.':'Kein weiterer Schüler in der Liste.');
   U.ws=l[(l.indexOf(U.ws)+s+l.length)%l.length]; render(); $('.wl [aria-current]')?.scrollIntoView({block:'nearest'}); $('.wf input')?.focus() }

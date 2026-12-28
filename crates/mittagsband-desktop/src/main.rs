@@ -505,11 +505,16 @@ struct Page {
     loaded: bool,
     /// Seit wann eine Antwort aussteht.
     asked: Option<Instant>,
+    /// Die Oberfläche hat die Frage bemerkt und speichert noch.
+    heard: bool,
 }
 
 impl Closing {
-    /// Antwortet die Oberfläche nicht, schließt ein weiterer Klick nach dieser Zeit trotzdem.
+    /// Rührt sich die Oberfläche nicht, schließt ein weiterer Klick nach dieser Zeit trotzdem.
     const PATIENCE: Duration = Duration::from_secs(3);
+    /// Speichert sie noch, gilt diese Zeit: Schon eine gesperrte Datei hält einen Vorgang
+    /// sekundenlang auf, und dahinter können weitere warten.
+    const SAVING: Duration = Duration::from_secs(60);
 
     fn page(&self) -> std::sync::MutexGuard<'_, Page> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
@@ -532,12 +537,18 @@ impl Closing {
             return false;
         }
         match page.asked {
+            Some(since) if page.heard => since.elapsed() < Self::SAVING,
             Some(since) => since.elapsed() < Self::PATIENCE,
             None => {
+                page.heard = false;
                 page.asked = Some(Instant::now());
                 ask()
             }
         }
+    }
+
+    fn heard(&self) {
+        self.page().heard = true;
     }
 
     fn answered(&self) {
@@ -576,6 +587,12 @@ fn on_window_event<R: tauri::Runtime>(window: &Window<R>, event: &WindowEvent) {
     }
 }
 
+/// Erstes Lebenszeichen der Oberfläche auf `closing()`; die Antwort folgt, sobald alles gespeichert ist.
+#[tauri::command]
+fn closing_heard(closing: State<'_, Closing>) {
+    closing.heard();
+}
+
 /// Antwort der Oberfläche auf `closing()`: alles gespeichert oder doch offen bleiben. Bei offenem
 /// Dateidialog darf das Fenster schließen, während einer Sicherung nicht.
 #[tauri::command]
@@ -610,6 +627,7 @@ fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>, app: Shared) -> taur
     builder.invoke_handler(tauri::generate_handler![
         load,
         close,
+        closing_heard,
         create,
         reload,
         check_stored,

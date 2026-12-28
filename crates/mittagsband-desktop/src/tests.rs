@@ -1420,6 +1420,20 @@ fn only_a_loaded_page_delays_closing() {
     };
     closing.page().asked = Some(long_ago);
     assert!(!closing.wait(|| panic!("Schon gefragt")));
+
+    // Speichert die Oberfläche noch, verwirft ein weiterer Klick nichts, auch nicht nach Sekunden.
+    closing.heard();
+    assert!(closing.wait(|| panic!("Schon gefragt")));
+    let Some(long_ago) = Instant::now().checked_sub(Duration::from_secs(61)) else {
+        return;
+    };
+    closing.page().asked = Some(long_ago);
+    assert!(!closing.wait(|| panic!("Schon gefragt")));
+
+    // Jede neue Frage braucht ein eigenes Lebenszeichen.
+    closing.answered();
+    assert!(closing.wait(|| true));
+    assert!(!closing.page().heard);
 }
 
 #[test]

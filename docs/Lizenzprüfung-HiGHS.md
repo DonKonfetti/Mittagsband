@@ -85,4 +85,4 @@ Die CLI zeigt sie mit `licenses`, die Oberfläche unter „Über Mittagsband“ 
 
 ## Offen
 
-- Release-Workflow, siehe Paket [T5](Aufgabenpakete.md#desktop-oberfläche). Bis dahin gibt es keine Programme zum Herunterladen; auch danach lädt die Pipeline sie nur bei Releases hoch.
+- Erstes Release, siehe Paket [T5](Aufgabenpakete.md#desktop-oberfläche). Bis dahin gibt es keine Programme zum Herunterladen. Der [Release-Workflow](../README.md#release) lädt nur die geprüften Pakete und die Erweiterungen für Claude Desktop hoch; beide enthalten die Lizenzhinweise.

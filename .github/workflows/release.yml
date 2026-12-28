@@ -1,0 +1,82 @@
+name: Release
+
+# A tag v<version> creates a draft with the packages of all systems. A person publishes it.
+# See "Release" in README.md.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+# Never two drafts for one tag. The group must differ from the one in rust.yml, which uses the
+# name of this workflow when it is called from here.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: Check tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - name: Tag matches the version
+        run: python3 scripts/release.py check-tag "$GITHUB_REF_NAME"
+      - name: Tagged commit is on main
+        run: |
+          git merge-base --is-ancestor HEAD origin/main || {
+            echo "$GITHUB_REF_NAME is not on main"
+            exit 1
+          }
+
+  test:
+    name: Test
+    needs: tag
+    uses: ./.github/workflows/rust.yml
+    with:
+      release: true
+
+  draft:
+    name: Create draft
+    # Only after all checks on all systems.
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      # The files that the jobs have tested. Nothing is built here.
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          pattern: release-*
+          path: release
+          merge-multiple: true
+      - name: Check that all files are there and write the checksums
+        run: python3 scripts/release.py sums release
+      - name: Create the draft, never change an existing release
+        shell: bash
+        run: |
+          tagged=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          if [ "$tagged" != "$(git rev-parse HEAD)" ]; then
+            echo "$TAG has moved to $tagged since this run started"
+            exit 1
+          fi
+          # The list also contains drafts, for which gh would create a second one.
+          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == env.TAG) | .html_url')
+          if [ -n "$existing" ]; then
+            echo "$TAG already has a release or draft; delete the draft first: $existing"
+            exit 1
+          fi
+          # A prerelease until the acceptance T4 in docs/Aufgabenpakete.md is done; the notes say so, too.
+          gh release create "$TAG" --verify-tag --draft --prerelease --title "Mittagsband ${TAG#v}" \
+            --notes-file packaging/release-notes.md release/*

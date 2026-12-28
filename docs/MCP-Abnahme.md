@@ -4,7 +4,9 @@ Schrittliste für den Test von Paket M5 unter Windows und macOS. Dauer je Progra
 
 ## Vorbereiten
 
-Fertige Dateien gibt es erst mit dem Release. Bis dahin auf dem Testrechner bauen; was dafür nötig ist, steht in der [README](../README.md#bauen-und-starten).
+Am einfachsten mit den Dateien aus dem Entwurf eines [Releases](../README.md#release): das `.zip` für das eigene System entpacken und die `.mcpb`-Datei für Teil B bereitlegen. Den Entwurf sieht nur, wer bei GitHub angemeldet ist und Schreibrecht hat. Die Programme liegen unter Windows direkt im entpackten Ordner, unter macOS in `Mittagsband.app/Contents/MacOS`.
+
+Ohne Release auf dem Testrechner bauen; was dafür nötig ist, steht in der [README](../README.md#bauen-und-starten).
 
 ```sh
 cargo build --release --locked -p mittagsband-cli
@@ -13,7 +15,7 @@ cargo build --release --locked -p mittagsband-desktop
 python3 scripts/mcpb.py target/release/mittagsband-mcp       # Windows: python scripts/mcpb.py target/release/mittagsband-mcp.exe
 ```
 
-Danach zwei leere Ordner für die Testplanungen anlegen, etwa `Probe-ChatGPT` und `Probe-Claude`. **Die Oberfläche immer mit dem Testordner starten**, sonst wird die eigene Planung eingetragen:
+Danach zwei leere Ordner für die Testplanungen anlegen, etwa `Probe-ChatGPT` und `Probe-Claude`. **Die Oberfläche immer mit dem Testordner starten**, sonst wird die eigene Planung eingetragen. Bei Dateien aus dem Release statt `target/release` den Ordner der Programme angeben:
 
 ```sh
 target/release/mittagsband-desktop --data-dir /voller/pfad/Probe-ChatGPT
@@ -37,7 +39,7 @@ Findet Mittagsband das Programm in A1 nicht, bitte notieren und den angezeigten 
 
 | Nr. | Schritt | Erwartet |
 | --- | --- | --- |
-| B1 | Die Datei aus `dist/` doppelklicken | Claude Desktop zeigt Name, Beschreibung mit Datenschutzhinweis und „Ordner mit der Planung“ |
+| B1 | Die `.mcpb`-Datei aus dem Release oder aus `dist/` doppelklicken | Claude Desktop zeigt Name, Beschreibung mit Datenschutzhinweis und „Ordner mit der Planung“ |
 | B2 | Den Ordner `Probe-Claude` wählen und installieren | Die Erweiterung ist eingeschaltet, ohne Meldung von Windows oder macOS |
 | B3 | [Musterablauf](MCP-Einrichtung.md#musterablauf), Schritte 1 bis 8 | wie dort beschrieben |
 | B4 | In Schritt 5 bis 8 auf die Nachfragen achten | Notieren, bei welchen Werkzeugen Claude Desktop fragt und ob „immer erlauben“ angeboten wird |

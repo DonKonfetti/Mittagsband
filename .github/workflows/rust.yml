@@ -5,6 +5,13 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # Only release.yml calls this workflow; all other runs upload neither programs nor packages.
+  workflow_call:
+    inputs:
+      release:
+        description: Hand over the tested packages for the draft of a release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -89,14 +96,12 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: ./scripts/check-windows-imports.ps1 target/release/${{ matrix.mcp_server }}
-      - name: Pack and start the Claude Desktop extension
-        run: python3 scripts/mcpb.py target/release/${{ matrix.mcp_server }}
       - name: Independent native CLI acceptance
         run: |
           mkdir -p dist
           python3 scripts/acceptance.py --binary "$GITHUB_WORKSPACE/target/release/${{ matrix.executable }}" --work-dir "$RUNNER_TEMP/mittagsband-rust-native" --output "$GITHUB_WORKSPACE/dist/native-acceptance.json"
       # Only the report: on a public repository, uploading a program would distribute it. That is
-      # reserved for releases (T5 in docs/Aufgabenpakete.md).
+      # reserved for releases, see the job below.
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         if: ${{ always() }}
         with:
@@ -116,14 +121,17 @@ jobs:
           - runner: windows-2022
             target: x86_64-pc-windows-msvc
             executable: mittagsband-desktop.exe
+            mcp_server: mittagsband-mcp.exe
           # The oldest supported system: the programs need at least the glibc they were built with.
           - runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             executable: mittagsband-desktop
+            mcp_server: mittagsband-mcp
             screenshots: mittagsband-desktop-linux-amd64-screenshots
           - runner: macos-15
             target: aarch64-apple-darwin
             executable: mittagsband-desktop
+            mcp_server: mittagsband-mcp
             screenshots: mittagsband-desktop-darwin-arm64-screenshots
     defaults:
       run:
@@ -168,6 +176,8 @@ jobs:
         env:
           CARGO_NET_OFFLINE: 'true'
         run: python3 ../../scripts/package.py
+      - name: Pack and start the Claude Desktop extension with the server of the packages
+        run: python3 ../../scripts/mcpb.py ../../target/release/${{ matrix.mcp_server }}
       - name: Desktop tests on the oldest supported system
         if: runner.os == 'Linux'
         run: cargo test --release --locked --offline --no-fail-fast
@@ -190,9 +200,8 @@ jobs:
             echo "Failed:$failed"
             exit 1
           fi
-      # The packages are tested in the job that builds them and never uploaded: on a public
-      # repository that would distribute them. Uploads are reserved for releases (T5 in
-      # docs/Aufgabenpakete.md).
+      # The packages are tested in the job that builds them. Only a release uploads them, in the
+      # last step: on a public repository that distributes them.
       - name: Verify the RPM in a Fedora container
         if: runner.os == 'Linux'
         run: bash ../../scripts/check-linux-package.sh ../../dist/*.rpm registry.fedoraproject.org/fedora:45 "$SCREENSHOTS/packages"
@@ -225,3 +234,16 @@ jobs:
           name: ${{ matrix.screenshots }}
           path: screenshots/**/*.png
           if-no-files-found: warn
+      # After all checks of this job. release.yml puts these files unchanged into the draft.
+      - name: Hand over the tested packages for the release
+        if: ${{ inputs.release }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/Mittagsband-*
+          if-no-files-found: error
+          # The files are compressed already.
+          compression-level: 0
+          retention-days: 1
+          # Running all jobs again replaces the files of the previous attempt.
+          overwrite: true

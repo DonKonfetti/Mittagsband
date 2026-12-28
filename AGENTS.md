@@ -14,7 +14,7 @@ Mittagsband ist eine lokale Kursplanung in Rust mit SQLite und dem statisch eing
 - [README des Desktop-Crates](crates/mittagsband-desktop/README.md) und [Desktop-Stil.md](docs/Desktop-Stil.md): Oberfläche und Gestaltung.
 - [README des MCP-Crates](crates/mittagsband-mcp/README.md), [MCP-Einrichtung.md](docs/MCP-Einrichtung.md) und [MCP-Agentenanbindung.md](docs/MCP-Agentenanbindung.md): Server für KI-Agenten, Anleitung und Konzept.
 - [examples/evaluation/README.md](examples/evaluation/README.md): Bewertungsfälle mit handgerechneten Erwartungen.
-- [.github/workflows/rust.yml](.github/workflows/rust.yml): technische Prüfungen und native Abnahme.
+- [.github/workflows/rust.yml](.github/workflows/rust.yml): technische Prüfungen und native Abnahme; [release.yml](.github/workflows/release.yml) ruft sie für Releases auf.
 
 Den wechselnden Paketstatus ausschließlich in den dafür vorgesehenen Projektdokumenten pflegen. Offene Vorschläge sind keine beschlossenen Anforderungen. Fachliche Widersprüche benennen und klären. Die Entwicklungsgeschichte vor der Veröffentlichung liegt in einem privaten Archiv; nicht darauf verlinken und nichts daraus übernehmen, ohne den Benutzer zu fragen.
 
@@ -40,6 +40,7 @@ Den wechselnden Paketstatus ausschließlich in den dafür vorgesehenen Projektdo
 | `scripts/check-cli.py` | Offline-CLI-, Backup- und SQLite-Roundtrips |
 | `scripts/mcpb.py` | Erweiterung für Claude Desktop aus dem gebauten MCP-Server |
 | `scripts/package.py`, `packaging/` | Gemeinsame Pakete aus CLI, MCP-Server und Oberfläche; geprüft mit `scripts/check-linux-package.sh` und `scripts/check-zip.sh` |
+| `scripts/release.py`, `.github/workflows/release.yml` | Entwurf eines Releases aus den geprüften Paketen, siehe [README](README.md#release) |
 | `scripts/rust-notices.py` | Generierte Drittanbieter-Lizenzhinweise aus Cargo-Metadaten und `licenses/sources` |
 
 Fachlogik im gemeinsamen Kern halten. Dateidialoge und Darstellung gehören in den Adapter; lange Arbeiten laufen außerhalb des GUI-Threads. Kein Webserver und keine Browseroberfläche im aktuellen Umfang; ein optionaler Ausbau benötigt einen eigenen Auftrag. `crates/mittagsband-desktop` verwendet ein eingebettetes WebView; Oberfläche und Kern laufen dort in einem lokalen Programm ohne Webserver.

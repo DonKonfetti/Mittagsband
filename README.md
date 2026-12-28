@@ -62,6 +62,20 @@ bash scripts/check-linux-package.sh dist/Mittagsband-*.deb docker.io/library/ubu
 bash scripts/check-zip.sh dist/Mittagsband-*.zip ./neuer-ordner   # Windows (Git Bash) und macOS
 ```
 
+### Release
+
+Ein Tag `v<Version>` auf `main` startet den [Release-Workflow](.github/workflows/release.yml). Er führt die ganze Pipeline aus und legt erst danach einen Entwurf an: mit den dort geprüften Paketen, den Erweiterungen für Claude Desktop und `SHA256SUMS`. Der Entwurf ist nur für Mitarbeitende mit Schreibrecht sichtbar, bis ihn jemand von Hand veröffentlicht.
+
+1. Die Version in `Cargo.toml` per Pull Request setzen, `Cargo.lock` mit committen. Vorabversionen haben genau einen Bindestrich, etwa `0.2.0-rc.1`.
+2. Den Commit auf `main` markieren: `git fetch origin`, `git tag v0.1.0 origin/main`, `git push origin v0.1.0`.
+3. Den Entwurf erst veröffentlichen, wenn der Workflow vollständig bestanden ist und die Dateien ausprobiert sind. Den Tag bis dahin nicht verschieben: Der Entwurf nennt den Commit, aus dem die Pakete stammen, und `git ls-remote origin 'refs/tags/v0.1.0*'` muss denselben zeigen (bei annotierten Tags die Zeile mit `^{}`).
+
+Passt der Tag nicht genau zur Version oder liegt der Commit nicht auf `main`, bricht der Workflow vor dem Bauen ab. Gibt es für den Tag schon einen Entwurf oder ein Release, ändert er daran nichts und schlägt am Ende fehl. Für einen neuen Versuch mit derselben Version den Entwurf samt Tag löschen (`gh release delete v0.1.0 --cleanup-tag`) und den Tag neu setzen. Eine veröffentlichte Version nicht ersetzen, sondern die Versionsnummer erhöhen.
+
+Fällt nur der letzte Job aus, genügt es, ihn erneut zu starten. Bricht er beim Hochladen ab, bleibt ein unvollständiger Entwurf zurück; ihn vorher ohne den Tag löschen (`gh release delete v0.1.0`). Die Pakete liegen ab dem Ende ihres Paketjobs einen Tag lang als Artefakte am Lauf; ist eines abgelaufen, alle Jobs erneut starten. So lange liegen sie dort auch dann, wenn ein anderes System durchfällt, und angemeldete GitHub-Benutzer können sie herunterladen. Läufe für Pull Requests und `main` laden keine Programme hoch.
+
+Bis zur Abnahme T4 ist jedes Release eine Vorabversion mit dem Hinweis „nicht für echte Schülerdaten“. Danach `--prerelease` im Workflow und den Hinweis in [release-notes.md](packaging/release-notes.md) entfernen.
+
 ## Architektur
 
 | Crate | Aufgabe |

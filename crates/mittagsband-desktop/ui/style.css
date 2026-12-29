@@ -1,11 +1,13 @@
 :root{color-scheme:light;--bg:#fff;--side:#f3f5f9;--ink:#1b2940;--mut:#52627b;--line:#dde4ef;--edge:#7b889d;--blue:#294cb4;--soft:#edf1ff;--ok:#1c6b45;--okbg:#e3f3ea;--warn:#7a4b00;--warnbg:#fdf0d5;--bad:#a3261f;--badbg:#fdeae8;
 --field:#fff;--pop:#fff;--sel:#dbe4ff;--cell:#b9c7ef;--dash:#b8c2d3;--ring:#8fa8f0;--fill:#294cb4;--fillh:#1f3c94;--okfill:#1c6b45;--badfill:#a3261f;--badfillh:#851d17;
---delline:#c4766f;--delh:#fad7d3;--warnline:#c98a1b;--bar:#1b2940;--shadow:#1b294050;--veil:#1b294080}
+--delline:#c4766f;--delh:#fad7d3;--warnline:#c98a1b;--bar:#1b2940;--shadow:#1b294050;--veil:#1b294080;
+--arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%2352627b' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 4.2l4 4 4-4'/%3E%3C/svg%3E")}
 /* Dunkel nur am Bildschirm, gedruckt wird hell. Farben für Text sind heller als die gleichnamigen Flächen (fill), auf denen weiß steht.
    `--bg` steht auch in src/theme.rs. */
 @media screen{:root[data-theme=dark]{color-scheme:dark;--bg:#161c27;--side:#1c2432;--ink:#e6ebf4;--mut:#a3b0c6;--line:#2e394c;--edge:#6d7b93;--blue:#9db4ff;--soft:#233052;--ok:#7fd3a5;--okbg:#17382a;--warn:#f0c070;--warnbg:#3d2f12;--bad:#ff9d94;--badbg:#44211f;
 --field:#1d2533;--pop:#1e2636;--sel:#2d3f73;--cell:#3f5490;--dash:#5a6880;--ring:#8fa8f0;--fill:#3f62cf;--fillh:#3453b4;--okfill:#237a50;--badfill:#b8332b;--badfillh:#9c2820;
---delline:#a35a54;--delh:#5a2b28;--warnline:#c98a1b;--bar:#34425e;--shadow:#00000090;--veil:#000000a0}:root[data-theme=dark] ::placeholder{color:var(--mut);opacity:1}}
+--delline:#a35a54;--delh:#5a2b28;--warnline:#c98a1b;--bar:#34425e;--shadow:#00000090;--veil:#000000a0;
+--arrow:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23a3b0c6' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 4.2l4 4 4-4'/%3E%3C/svg%3E")}:root[data-theme=dark] ::placeholder{color:var(--mut);opacity:1}}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0}:root:not([data-theme]) body{display:none}
 body{font:15px/1.45 "Liberation Sans",Arial,Helvetica,sans-serif;color:var(--ink);background:var(--bg);display:flex;flex-direction:column}
@@ -24,7 +26,9 @@ button.del svg{vertical-align:-3px;margin-right:7px}
 button:disabled{cursor:not-allowed;opacity:.45}
 :focus-visible{outline:3px solid var(--ring);outline-offset:1px}
 input:not([type=checkbox]):not([type=radio]),select{height:38px;width:100%;border:1px solid var(--edge);border-radius:7px;background:var(--field);padding:0 11px}
-select:disabled,input:disabled:not([type=checkbox]){background:var(--side)!important;color:var(--mut);opacity:1;cursor:not-allowed}
+/* Pfeil selbst zeichnen: Er steht so weit vom Rand wie links der Text; den eigenen Pfeil setzt jedes WebView anders. */
+select{appearance:none;background:var(--field) var(--arrow) right 10px center/12px no-repeat;padding-right:30px}
+select:disabled,input:disabled:not([type=checkbox]){background-color:var(--side)!important;color:var(--mut);opacity:1;cursor:not-allowed}
 input[type=checkbox],input[type=radio]{width:18px;height:18px;margin:0;accent-color:var(--blue);flex:none}
 /* Kästchen selbst zeichnen, damit sie in jedem WebView gleich aussehen */
 input[type=checkbox]{appearance:none;border:1.5px solid var(--edge);border-radius:5px;background:var(--field) center/14px no-repeat;cursor:pointer}
@@ -140,7 +144,7 @@ dialog h2{padding:20px 24px 0}.dc{padding:16px 24px;overflow:auto;display:grid;g
 .chips.bar label{flex:1;min-width:0;padding:6px 0;border-width:0;border-radius:0}.chips.bar label+label{border-left:1px solid var(--line)}
 .chips.bar label:first-child{border-radius:6px 0 0 6px}.chips.bar label:last-child{border-radius:0 6px 6px 0}
 /* Erzwungene Farben (Windows-Kontrastmodus) ersetzen Flächen; die Auswahl braucht dort Systemfarben. */
-@media(forced-colors:active){input[type=checkbox]{appearance:auto;background:none!important}
+@media(forced-colors:active){select{appearance:auto;background-image:none;padding-right:11px}input[type=checkbox]{appearance:auto;background:none!important}
 .chips label:has(:checked){forced-color-adjust:none;background:Highlight!important;border-color:HighlightText!important;color:HighlightText}
 .seg button[aria-pressed=true]{forced-color-adjust:none;background:Highlight;color:HighlightText}
 .chips label:hover:not(:has(:disabled)){text-decoration:underline}

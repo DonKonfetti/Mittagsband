@@ -20,7 +20,7 @@ Gestaltungsregeln der Tauri-Oberfläche. Alle Farben und Maße stehen in [`ui/st
 
 ## Formulare
 
-- Beschriftungen stehen dicht über ihrer Eingabe. Ein roter Stern markiert Pflichtfelder. Einzeilige Felder sind 38 Pixel hoch und richten Text, Platzhalter und Cursor vertikal mittig aus.
+- Beschriftungen stehen dicht über ihrer Eingabe. Ein roter Stern markiert Pflichtfelder. Einzeilige Felder sind 38 Pixel hoch und richten Text, Platzhalter und Cursor vertikal mittig aus. Den Pfeil von Auswahllisten zeichnet `style.css` selbst, mit gleichem Randabstand wie der Text; bei erzwungenen Farben gilt der des Systems.
 - Neue Eingaben verwenden `field`, `group` und `dialog` aus `ui/app.js`. Damit stehen Fehler am Feld, das erste fehlerhafte Feld erhält den Fokus, und die Meldung verschwindet bei der nächsten Eingabe.
 - Mehrfachauswahlen verwenden `chips`: einzelne Tasten ohne Kästchen, Ausgewähltes ist blau gefüllt, die Breite ändert sich beim Anklicken nicht. Die Klassen 1 bis 10 bilden mit `chips(…,'bar')` eine zusammenhängende, immer einzeilige Leiste mit dünnen Trennlinien.
 - Jede Taste enthält ein echtes, nur optisch verstecktes Kontrollkästchen. Es darf nicht mit `display:none` entfallen, sonst fehlen Tabulator, Leertaste und die Ansage durch Vorlesehilfen. Der Fokusrahmen liegt um die Taste; `overflow:hidden` würde ihn in der Leiste abschneiden.

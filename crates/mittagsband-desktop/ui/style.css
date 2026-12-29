@@ -108,7 +108,8 @@ label.f{display:block}label.f>span,.f>span{display:block;font-size:14px;margin-b
 .check .go{min-height:48px;font-size:17px;padding:0 30px}
 progress{width:100%;height:12px;accent-color:var(--blue)}
 .kpi{display:flex;gap:10px 34px;flex-wrap:wrap;margin-bottom:16px}.kpi b{font-size:26px;display:block;line-height:1.1}
-.seg{display:inline-flex;border:1px solid var(--edge);border-radius:7px;overflow:hidden}.seg button{border:0;border-radius:0}.seg button[aria-pressed=true]{background:var(--fill);color:#fff;font-weight:700}.seg button:focus-visible{outline-color:currentColor;outline-offset:-4px}
+/* Den Rahmen zeichnen die Tasten selbst. Ein Rahmen um die Gruppe wird auf gebrochenen Pixeln anders gerundet als die Tasten, die ihn dann überdecken. */
+.seg{display:inline-flex}.seg button{border-width:1px 0;border-radius:0}.seg button:first-child{border-left-width:1px;border-radius:7px 0 0 7px}.seg button:last-child{border-right-width:1px;border-radius:0 7px 7px 0}.seg button[aria-pressed=true]{background:var(--fill);color:#fff;font-weight:700}.seg button:focus-visible{outline-color:currentColor;outline-offset:-4px}
 .lists{columns:3 260px;column-gap:26px}.lists section{break-inside:avoid;padding-bottom:22px}.lists h3{border-bottom:1px solid var(--edge);padding-bottom:4px;margin-bottom:4px;display:flex;justify-content:space-between;gap:8px}
 .lists div{display:flex;justify-content:space-between;padding:2px 0;gap:8px}
 /* Feste Spalten, damit die Tabellen aller Stammgruppen fluchten */

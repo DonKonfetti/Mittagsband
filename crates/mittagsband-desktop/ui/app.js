@@ -14,6 +14,8 @@ const BIN='<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="c
 const LOGO='<svg viewBox="0 0 96 96" width="26" height="26" aria-hidden="true"><rect width="96" height="96" rx="24" fill="#294cb4"/><rect x="18" y="20" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="40" y="20" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="62" y="20" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="18" y="62" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="40" y="62" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="62" y="62" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="18" y="40" width="60" height="16" rx="5" fill="#ffc94d"/></svg>'; // wie icons/icon.svg
 const EXTERN='<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5M11.5 9.5v4h-9v-9h4"/></svg>';
 const TICK='<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M3 8.5l3.3 3.3L13 5"/></svg>';
+const SUN='<svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.2v1.6M8 13.2v1.6M1.2 8h1.6M13.2 8h1.6M3.2 3.2l1.1 1.1M11.7 11.7l1.1 1.1M3.2 12.8l1.1-1.1M11.7 4.3l1.1-1.1"/></svg>';
+const MOON='<svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M13.6 9.9A6 6 0 0 1 6.1 2.4a6 6 0 1 0 7.5 7.5z"/></svg>';
 const pl=(n,a,b)=>`${n} ${n===1?a:b}`;
 
 let S=null;
@@ -227,9 +229,22 @@ function yearsDlg(){ const list=Object.keys(S.years).map(Number).sort((a,b)=>b-a
 function backupDlg(){ dialog({title:'Daten sichern',body:`<ul class="years"><li><span class="grow"><b>Sicherung speichern</b><small>Sichert die gesamte Planung in eine Datei, am besten auf einem USB-Stick oder Netzlaufwerk. Sie enthält Schülerdaten und ist nicht verschlüsselt.</small></span><button type="button" class="main" data-act="savebackup" autofocus>Speichern …</button></li>
   <li><span class="grow"><b>Sicherung einspielen</b><small>Holt den Stand einer früheren Sicherung zurück. Vorher sehen Sie, was sie enthält.</small></span><button type="button" data-act="restore">Auswählen …</button></li></ul>`,
   init:()=>$('#dlg').addEventListener('close',()=>($('[data-act=backup]')||$('#main button'))?.focus(),{once:true}) }) }
+/* ---------- Darstellung ---------- */
+/* Hell und Dunkel gelten sofort. Ob das System dunkel ist, sagt das Programm: beim Start auf Nachfrage, danach ruft es `systemTheme` auf. `style.css` richtet sich nach `data-theme`.
+   Der Schalter oben rechts legt immer Hell oder Dunkel fest, „System“ gibt es nur in den Einstellungen. */
+const THEME={system:'System',light:'Hell',dark:'Dunkel'}, root=document.documentElement; let theme, systemDark, themes=Promise.resolve(), unsaved=0;
+const isDark=()=>theme==='system'?!!systemDark:theme==='dark';
+function systemTheme(dark){ systemDark=dark; if(theme)showTheme() }
+function showTheme(){ const dark=isDark(); root.dataset.theme=dark?'dark':'light'; const b=$('#theme'), to=dark?'hellen':'dunklen'; b.innerHTML=dark?SUN:MOON; b.title=`Zur ${to} Darstellung wechseln`; b.setAttribute('aria-label',b.title); b.hidden=false;
+  for(const x of $$('#dlg [data-act=look]'))x.setAttribute('aria-pressed',x.dataset.v===theme) }
+/* Nacheinander, damit nach schnellen Klicks der letzte gespeichert ist. */
+function setTheme(to){ theme=to; showTheme(); unsaved++; themes=themes.then(()=>invoke('set_theme',{theme:to})).catch(e=>{ trouble(e); box('Nicht gespeichert',e?.message||String(e),'') }).finally(()=>unsaved--) }
+/* Eine Meldung, die vor der Antwort kam, ist neuer als diese. */
+invoke('shown_theme').catch(e=>{ trouble(e); return {theme:'system',dark:false} }).then(r=>{ theme=r.theme; systemDark??=r.dark; showTheme() });
 /* ---------- Einstellungen ---------- */
-/* Bisher nur die KI-Agenten; weitere Bereiche bekommen eine eigene <section>. */
-function settingsDlg(){ dialog({title:'Einstellungen',wide:true,body:`<section class="set" aria-labelledby="set-ag"><h3 id="set-ag">KI-Agenten</h3>${START.examples?'<p class="mut">Mit Beispieldaten lassen sich keine KI-Agenten einrichten.</p>':`
+/* Jeder Bereich hat eine eigene <section>. */
+function settingsDlg(){ dialog({title:'Einstellungen',wide:true,body:`<section class="set" aria-labelledby="set-th"><h3 id="set-th">Darstellung</h3><div><div class="seg" role="group" aria-labelledby="set-th">${Object.entries(THEME).map(([k,t])=>`<button type="button" data-act="look" data-v="${k}" aria-pressed="${k===theme}">${t}</button>`).join('')}</div></div><p class="mut">„System“ richtet sich nach der Einstellung dieses Rechners. Gedruckt wird immer hell.</p></section>
+  <section class="set" aria-labelledby="set-ag"><h3 id="set-ag">KI-Agenten</h3>${START.examples?'<p class="mut">Mit Beispieldaten lassen sich keine KI-Agenten einrichten.</p>':`
   <p class="mut">Ein KI-Programm auf diesem Rechner kann die Planung für Sie auswerten, ändern und verteilen. Dazu muss Mittagsband dort eingetragen sein.</p><div class="note warn" id="privacy" hidden></div>
   <ul class="years" id="agents"><li class="mut" role="status">Installierte Programme werden gesucht …</li></ul>`}</section>`,
   init:()=>{ $('#dlg').addEventListener('close',()=>$('[data-act=settings]')?.focus(),{once:true}); if(!START.examples)core('agents').then(agentList).catch(agentFailed) } }) }
@@ -356,9 +371,9 @@ function setWishes(day,offers){ const p=P(),k=U.ws,name=full(k),mine=epoch; (p.w
     if(!waiting&&lost.size){ const text=`${why} Bitte prüfen Sie die Wünsche von ${[...lost].join(', ')} und tragen Sie Fehlendes neu ein.`; lost.clear(); why=''; await box('Wünsche nicht vollständig gespeichert',text.trim(),'') } }) }
 /* Ruft das Programm beim Schließen des Fensters auf. Geht beim Speichern etwas schief, bleibt es offen. */
 function stillBusy(){ if(blocked)$('#wait-t').textContent='Mittagsband wartet noch auf den Datenträger. Antwortet er nicht, können Sie das Fenster nach einer Minute schließen. Prüfen Sie danach, ob die Sicherung vollständig ist.' }
-async function closing(){ if(choosing)return core('close',{ready:true}); const before=undone; leaving=true; halt(); invoke('closing_heard').catch(trouble);
+async function closing(){ invoke('closing_heard').catch(trouble); if(choosing){ await themes; return core('close',{ready:true}) } const before=undone; leaving=true; halt();
   /* Bis alles gespeichert ist, lässt sich weiterarbeiten: auch darauf warten, ebenso auf ein abgeschicktes Formular, das vor dem Speichern noch nachfragt. Danach nimmt das Fenster nichts mehr an. */
-  for(let last={};jobs||last!==sent;){ last=sent; await Promise.allSettled([queue,sent]) }
+  for(let last={};jobs||unsaved||last!==sent;){ last=sent; await Promise.allSettled([queue,sent,themes]) }
   const ready=before===undone; document.body.inert=ready; try{ await invoke('close',{ready}) }finally{ document.body.inert=false; leaving=false; caughtUp() } }
 function wmove(s){ const p=P(),l=U.open?byName(p.part).filter(k=>k===U.ws||!hasW(p,k)):wl(p); if(l.length<2)return toast(U.open?'Alle Schüler haben Wünsche.':'Kein weiterer Schüler in der Liste.');
   U.ws=l[(l.indexOf(U.ws)+s+l.length)%l.length]; render(); $('.wl [aria-current]')?.scrollIntoView({block:'nearest'}); $('.wf input')?.focus() }
@@ -451,6 +466,7 @@ const A={
     try{ S=await core('allocate',{period:p.id}); U.busy=false; U.step=5; render(); toast('Alle Schüler sind verteilt.') }
     catch(e){ trouble(e); U.busy=false; if(e.code==='infeasible')U.fail=e.message; render(); ($('[data-act=run]:not(:disabled)')||$('#main button'))?.focus();
       if(e.code==='canceled')toast('Abgebrochen. Es wurde nichts geändert.'); else if(e.code!=='infeasible')await failed(e) } caughtUp() },
+  theme(){ setTheme(isDark()?'light':'dark') }, look(b){ setTheme(b.dataset.v) },
   stop(b){ b.disabled=true; b.textContent='Wird abgebrochen …'; halt() },
   lt(b){U.lt=b.dataset.v;render();$('[data-act=lt][aria-pressed=true]').focus()}, ld(b){U.ld=+b.dataset.v;render();$('[data-act=ld][aria-pressed=true]').focus()}, print(){ $('#print').innerHTML=printPages(); window.print() } };
 /* Formulare zeigen gespeicherte Werte und schicken sie wieder mit. Läuft noch ein Auftrag, öffnen sie deshalb erst danach:

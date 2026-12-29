@@ -33,7 +33,7 @@ Entscheidung vom 23.12.2026: Es gibt noch keine Benutzer und keine alten Dateien
   - Offen: Anleitung auf echten Rechnern mit Windows und macOS prüfen, zusammen mit T4 und M5; den Entwurf von `v0.1.0` neu bauen, weil er die Einstellungen noch aus `config.json` statt `config.toml` liest; `v0.1.0` veröffentlichen.
 - [ ] Klären, ob das Programm auf den verwalteten Schulrechnern starten darf.
 
-Nicht enthalten sind Import und Export in der Oberfläche, eine dunkle Darstellung und weitere Einstellungen. Drucken ist unter Windows und macOS ungeprüft. Eine Verschlüsselung der Sicherungen mit Kennwort ist eine Idee; zu klären wären vergessene Kennwörter und die Verträglichkeit mit der CLI.
+Nicht enthalten sind Import und Export in der Oberfläche und weitere Einstellungen. Die dunkle Darstellung ([Issue 9](https://github.com/DonKonfetti/Mittagsband/issues/9)) ist umgesetzt; unter Linux und macOS steht eine Sichtprüfung auf echten Rechnern aus. Drucken ist unter Windows und macOS ungeprüft. Eine Verschlüsselung der Sicherungen mit Kennwort ist eine Idee; zu klären wären vergessene Kennwörter und die Verträglichkeit mit der CLI.
 
 ### Bewusst belassene Restrisiken
 

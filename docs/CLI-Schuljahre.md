@@ -23,7 +23,7 @@ Globale Optionen stehen vor dem Befehl. Ohne `--data-dir` gilt `.mittagsband` im
 | `mittagsband.sqlite` | Planung; gemeinsam mit der Desktop-Oberfläche. `--db DATEI` wählt eine andere. |
 | `mittagsband-wiederhergestellt-1.sqlite` | Entsteht, wenn die Oberfläche eine beschädigte Planung durch eine Sicherung ersetzt. Beide Programme verwenden dann die Datei mit der höchsten Nummer. |
 | `mittagsband.sqlite.allocation.lock` | Leere Sperrdatei; verhindert zwei Verteilungen zugleich. |
-| `config.toml` | Wird von Hand gepflegt: `time_budget_seconds` (Standard 60). Kommentare beginnen mit `#`. Unbekannte Einstellungen ignoriert das Programm; die CLI nennt sie auf stderr. Ungültiges TOML und Zeitbudgets, die keine positive ganze Zahl sind, führen zum Abbruch. |
+| `config.toml` | `time_budget_seconds` (Standard 60) wird von Hand gepflegt, `theme` (`system`, `light` oder `dark`) auch von der Oberfläche; Kommentare und andere Einträge bleiben dabei erhalten. Die CLI beachtet `theme` nicht. Kommentare beginnen mit `#`. Unbekannte Einstellungen ignoriert das Programm; die CLI nennt sie auf stderr. Ungültiges TOML und Zeitbudgets, die keine positive ganze Zahl sind, führen zum Abbruch. |
 
 Wunschmaximum und Scores gehören zur Periode, nicht in `config.toml`.
 

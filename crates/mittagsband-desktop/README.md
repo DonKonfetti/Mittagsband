@@ -11,7 +11,8 @@ Die Desktop-Oberfläche mit [Tauri](https://tauri.app/) führt in fünf Schritte
 - „Daten sichern“ speichert die gesamte Planung in eine Datei und spielt sie wieder ein.
 - „Über Mittagsband“ unten links nennt Version und Lizenz und öffnet auf Klick die Projektseite bei GitHub im Standardbrowser, auch ohne Planung. Lässt sich kein Browser öffnen, nennt eine Meldung die Adresse; unter Windows ist das nur eingeschränkt erkennbar.
 - „Lizenzhinweise“ in diesem Dialog zeigt die Lizenztexte aller enthaltenen Rust-Pakete, der Rust-Standardbibliothek und weiterer eingebauter Teile. Systembibliotheken wie WebKitGTK stehen dort nicht, weil Mittagsband sie nicht mitliefert.
-- „Einstellungen“ unten links trägt den [MCP-Server](../mittagsband-mcp/README.md) in Claude Code und Codex mit ChatGPT-Desktop ein, zeigt den Stand und entfernt ihn wieder, auch ohne Planung. Vorher stehen dort der Datenschutzhinweis und der Befehl, den Mittagsband ausführt; siehe [Anleitung](../../docs/MCP-Einrichtung.md).
+- Helle und dunkle Darstellung: Anfangs gilt die Einstellung des Rechners. Der Schalter oben rechts wechselt zwischen Hell und Dunkel, „Einstellungen“ bietet zusätzlich „System“ an. Gedruckt wird immer hell. Die Wahl steht in `config.toml` im Datenordner; ist die Datei kein gültiges TOML, bleibt sie unverändert und die Wahl gilt bis zum Schließen. Andere falsche Angaben darin bleiben stehen und stören die Darstellung nicht. Mit Beispieldaten wird sie beim Schließen verworfen.
+- „Einstellungen“ unten links trägt außerdem den [MCP-Server](../mittagsband-mcp/README.md) in Claude Code und Codex mit ChatGPT-Desktop ein, zeigt den Stand und entfernt ihn wieder, auch ohne Planung. Vorher stehen dort der Datenschutzhinweis und der Befehl, den Mittagsband ausführt; siehe [Anleitung](../../docs/MCP-Einrichtung.md).
 - Nicht enthalten: weitere Einstellungen, Import und Export.
 
 ## Starten
@@ -26,7 +27,7 @@ Herunterladen, Freigabe unter Windows und macOS und den ersten Start beschreibt 
 
 RPM und DEB bringen einen Eintrag im Anwendungsmenü mit. Für ein selbst gebautes Programm legt ihn unter Linux `mittagsband-desktop --menueintrag` einmalig an. Ohne ihn zeigt GNOME unter Wayland beim Fensterwechsel nur ein allgemeines Symbol. Der Aufruf schreibt zwei Dateien nach `~/.local/share` und nennt sie. Sie gehen dem Eintrag aus einem Paket vor; nach dessen Installation deshalb löschen.
 
-Beim ersten Start wird erst nach einem Klick auf „Neue Planung beginnen“ etwas angelegt. Eine beschädigte oder inkompatible Datei wird gemeldet und nicht verändert.
+Beim ersten Start wird erst nach einem Klick auf „Neue Planung beginnen“ eine Planung angelegt. Wer vorher die Darstellung ändert, legt damit nur `config.toml` an. Eine beschädigte oder inkompatible Datei wird gemeldet und nicht verändert.
 
 Eigene Daten verteilt das eingebaute HiGHS. Das Programmfenster lädt nur die eigene Oberfläche. Nur Beispieldaten nutzen ein einfaches Testverfahren mit drei Sekunden künstlicher Wartezeit. Es liefert gültige, aber nicht nachweislich beste Verteilungen.
 

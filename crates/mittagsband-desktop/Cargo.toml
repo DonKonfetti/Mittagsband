@@ -32,6 +32,9 @@ log = "0.4"
 # Dieselbe Version wie in Tauri, denn dieses initialisiert GTK.
 gtk = "0.19"
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_Registry"] }
+
 [dev-dependencies]
 serde_json.workspace = true
 tauri = { version = "2.13", default-features = false, features = ["test"] }

@@ -775,6 +775,9 @@ fn start() -> anyhow::Result<()> {
                     .general_autofill_enabled(false)
                     .on_navigation(is_own_page)
                     .incognito(cfg!(windows));
+            if let Some(color) = chosen.start_color() {
+                window = window.background_color(color);
+            }
             if let Some(directory) = webview_data {
                 window = window.data_directory(directory);
             }

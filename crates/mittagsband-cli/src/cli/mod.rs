@@ -82,6 +82,13 @@ pub fn run_presented(
     );
     let rest = &global.rest[1..];
     let cfg = app.configuration()?;
+    for key in &cfg.unknown {
+        writeln!(
+            diagnostics,
+            "Warnung: Unbekannte Einstellung {key:?} in {} wird ignoriert.",
+            config::FILE
+        )?;
+    }
     let common = ["yes", "dry-run", "json"];
     let (mut flags, action) = match command {
         "school-year" | "period" | "participant" => {

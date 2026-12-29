@@ -600,7 +600,7 @@ fn cancellation_and_abandoned_previews_do_not_create_records() {
 fn backup_exports_are_atomic_and_protect_database_and_settings() {
     let (dir, app, old) = setup();
     let ctx = Context::background();
-    for path in [&app.db_path, &app.directory.join("config.json")] {
+    for path in [&app.db_path, &app.directory.join("config.toml")] {
         assert!(app.export_backup(&ctx, path).is_err());
     }
     let path = dir.path().join("backup.json");

@@ -30,7 +30,7 @@ pub struct AllocationOrder {
     /// The state the caller has seen.
     pub base_revision: String,
     pub period_id: String,
-    /// Otherwise the value from `config.json`.
+    /// Otherwise the value from `config.toml`.
     pub time_budget_seconds: Option<i64>,
     /// Only with this a stored result is replaced.
     pub replaces: Option<Replaced>,
@@ -218,7 +218,7 @@ impl Service {
         let settings = self.configuration().map_err(|cause| {
             cause.context(Error::new(
                 "settings_unreadable",
-                "Die Einstellungen in config.json sind nicht lesbar. Verteilungen sind erst nach der Korrektur möglich.",
+                "Die Einstellungen in config.toml sind nicht lesbar. Verteilungen sind erst nach der Korrektur möglich.",
             ))
         })?;
         let Some(seconds) = seconds else {

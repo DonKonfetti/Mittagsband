@@ -88,7 +88,7 @@ Listen kommen mit Gesamtzahl und höchstens 200 Einträgen je Seite, ohne Angabe
 
 | Werkzeug | Inhalt |
 | --- | --- |
-| `start_allocation` | Verteilung für `base_revision` starten; liefert sofort `job_id`. `time_budget_seconds` gilt nur für diesen Lauf, sonst der Wert aus `config.json`. Lehnt ab, wenn schon ein Ergebnis gespeichert ist. |
+| `start_allocation` | Verteilung für `base_revision` starten; liefert sofort `job_id`. `time_budget_seconds` gilt nur für diesen Lauf, sonst der Wert aus `config.toml`. Lehnt ab, wenn schon ein Ergebnis gespeichert ist. |
 | `replace_allocation` | Wie `start_allocation`, ersetzt aber ein gespeichertes Ergebnis; verlangt den Namen der Periode, die Zahl der bisherigen Zuteilungen und der dabei gelöschten Schüler |
 | `get_job` | Zustand abfragen, wartet auf Wunsch bis zu 25 Sekunden |
 | `cancel_job` | Abbrechen; das bisherige Ergebnis bleibt |
@@ -207,7 +207,7 @@ Listen liefern deshalb standardmäßig 50 und höchstens 200 Einträge mit `next
 | `replace-input`, `apply` mit Plandatei | entfällt; Operationen und `plan_id` decken den Zweck ab |
 | `analyze`, `allocate`, `results` | `analyze_period`, `start_allocation` oder `replace_allocation`, `get_results` |
 | Kursaliase | lesen; ändern nur über `prepare_import` |
-| Zeitbudget | je Lauf als Eingabe; den Standard in `config.json` pflegt der Benutzer von Hand |
+| Zeitbudget | je Lauf als Eingabe; den Standard in `config.toml` pflegt der Benutzer von Hand |
 | `init` | `initialize_planning` |
 | Beschädigte Planung retten | `prepare_restore`, `apply_destructive_plan`; die Sicherung wird wie in der Oberfläche eine neue Datei neben der alten |
 | Gesperrte, unzugängliche oder neuere Planung | nur Fehlermeldung, wie in der Oberfläche |

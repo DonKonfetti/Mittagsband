@@ -166,7 +166,7 @@ fn overview_lists_what_is_missing_in_order() {
 #[test]
 fn overview_survives_unreadable_settings() {
     let (directory, app) = stored(&example());
-    fs::write(directory.path().join("config.json"), "{").unwrap();
+    fs::write(directory.path().join("config.toml"), "[").unwrap();
     let overview = app.overview(&context()).unwrap();
     assert!(overview.settings.is_none());
     assert_eq!(overview.open_steps[0].code, "settings_unreadable");

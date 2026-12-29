@@ -1,21 +1,37 @@
 //! Local settings with private creation and bounded time budgets.
 use anyhow::{Context, Result, bail};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::{
     fs::{self, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
     time::Duration,
 };
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+use toml_edit::Document;
+
+/// Name of the settings file in the data directory. Users edit it by hand.
+pub const FILE: &str = "config.toml";
+const TIME_BUDGET: &str = "time_budget_seconds";
+/// Contents of a new file. The values are those of [`Config::default`].
+const TEMPLATE: &str = "\
+# Einstellungen von Mittagsband
+
+# Rechenzeit einer Verteilung in Sekunden
+time_budget_seconds = 60
+";
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Config {
     pub time_budget_seconds: i64,
+    /// Ignored keys: misspelled or from another version of the program.
+    #[serde(skip)]
+    pub unknown: Vec<String>,
 }
 impl Default for Config {
     fn default() -> Self {
         Self {
             time_budget_seconds: 60,
+            unknown: vec![],
         }
     }
 }
@@ -54,26 +70,28 @@ pub fn budget(seconds: i64) -> Result<Duration> {
     Ok(Duration::from_secs(seconds as u64))
 }
 pub fn load(dir: impl AsRef<Path>) -> Result<Config> {
-    let path = dir.as_ref().join("config.json");
-    let bytes = match fs::read(&path) {
-        Ok(b) => b,
+    let path = dir.as_ref().join(FILE);
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Config::default()),
         Err(e) => return Err(e).with_context(|| format!("Konfiguration {:?} lesen", path)),
     };
-    if bytes.iter().find(|b| !b.is_ascii_whitespace()) != Some(&b'{') {
-        bail!("Konfiguration {:?} muss ein JSON-Objekt sein", path)
-    }
-    let fields: serde_json::Map<String, serde_json::Value> = serde_json::from_slice(&bytes)
-        .with_context(|| format!("Konfiguration {:?} dekodieren", path))?;
-    for (name, value) in &fields {
-        if value.is_null() {
-            bail!("Konfiguration {:?}: {name} darf nicht null sein", path)
+    parse(&text).with_context(|| format!("Konfiguration {:?}", path))
+}
+fn parse(text: &str) -> Result<Config> {
+    let document = Document::parse(text).context("Kein gültiges TOML")?;
+    let mut config = Config::default();
+    for (key, item) in document.iter() {
+        if key == TIME_BUDGET {
+            let seconds = item.as_integer();
+            config.time_budget_seconds =
+                seconds.with_context(|| format!("{TIME_BUDGET} muss eine ganze Zahl sein"))?;
+        } else {
+            config.unknown.push(key.into());
         }
     }
-    let c: Config = serde_json::from_slice(&bytes)
-        .with_context(|| format!("Konfiguration {:?} dekodieren", path))?;
-    budget(c.time_budget_seconds).with_context(|| format!("Konfiguration {:?}", path))?;
-    Ok(c)
+    budget(config.time_budget_seconds)?;
+    Ok(config)
 }
 pub fn init(dir: impl AsRef<Path>) -> Result<()> {
     let dir = dir.as_ref();
@@ -87,7 +105,7 @@ pub fn init(dir: impl AsRef<Path>) -> Result<()> {
     builder
         .create(dir)
         .with_context(|| format!("Datenverzeichnis {:?} anlegen", dir))?;
-    let path = dir.join("config.json");
+    let path = dir.join(FILE);
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -100,9 +118,7 @@ pub fn init(dir: impl AsRef<Path>) -> Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(()),
         Err(e) => return Err(e).with_context(|| format!("Konfiguration {:?} anlegen", path)),
     };
-    let mut b = serde_json::to_vec_pretty(&Config::default())?;
-    b.push(b'\n');
-    f.write_all(&b)
+    f.write_all(TEMPLATE.as_bytes())
         .with_context(|| format!("Konfiguration {:?} schreiben", path))?;
     Ok(())
 }
@@ -141,11 +157,11 @@ mod tests {
     fn errors_preserve_path_and_cause() {
         let d = temp().join("nested\\directory");
         fs::create_dir_all(&d).unwrap();
-        let p = d.join("config.json");
-        fs::write(&p, "{").unwrap();
+        let p = d.join(FILE);
+        fs::write(&p, "[").unwrap();
         let e = load(&d).unwrap_err();
         assert!(e.to_string().contains(&format!("{p:?}")));
-        assert!(e.downcast_ref::<serde_json::Error>().is_some());
+        assert!(e.downcast_ref::<toml_edit::TomlError>().is_some());
         fs::remove_dir_all(d.parent().unwrap()).unwrap();
     }
     #[test]
@@ -162,20 +178,16 @@ mod tests {
         assert_eq!(load(&d).unwrap(), Config::default());
         init(&d).unwrap();
         assert_eq!(load(&d).unwrap(), Config::default());
-        let custom = br#"{"time_budget_seconds":90}"#;
-        fs::write(d.join("config.json"), custom).unwrap();
+        let custom = b"# Mein Wert\ntime_budget_seconds = 90 # Sekunden\n";
+        fs::write(d.join(FILE), custom).unwrap();
         init(&d).unwrap();
-        assert_eq!(fs::read(d.join("config.json")).unwrap(), custom);
+        assert_eq!(fs::read(d.join(FILE)).unwrap(), custom);
         assert_eq!(load(&d).unwrap().time_budget_seconds, 90);
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(
-                fs::metadata(d.join("config.json"))
-                    .unwrap()
-                    .permissions()
-                    .mode()
-                    & 0o777,
+                fs::metadata(d.join(FILE)).unwrap().permissions().mode() & 0o777,
                 0o600
             );
         }
@@ -185,22 +197,43 @@ mod tests {
     fn invalid_settings() {
         let d = temp();
         for content in [
-            r#"{"time_budget_seconds":0}"#,
-            r#"{"time_budget_seconds":-1}"#,
-            r#"{"time_budget_seconds":0.5}"#,
-            "{",
-            r#"{"strict_improt":true}"#,
-            "null",
-            r#"{"solver_path":"highs"}"#,
-            r#"{"time_budget_seconds":null}"#,
-            "{} {}",
+            "time_budget_seconds = 0",
+            "time_budget_seconds = -1",
+            "time_budget_seconds = 0.5",
+            "time_budget_seconds = \"60\"",
+            "time_budget_seconds = 9223372036854775807",
+            "time_budget_seconds = 9223372036854775808",
+            "time_budget_seconds = 60\ntime_budget_seconds = 90",
+            "[time_budget_seconds]",
+            "time_budget_seconds =",
+            "[",
+            "{\"time_budget_seconds\": 60}",
         ] {
-            fs::write(d.join("config.json"), content).unwrap();
+            fs::write(d.join(FILE), content).unwrap();
             assert!(load(&d).is_err(), "{content}");
         }
-        fs::write(d.join("config.json"), "{}").unwrap();
-        assert_eq!(load(&d).unwrap(), Config::default());
+        fs::write(d.join(FILE), b"# gr\xfcn").unwrap();
+        assert!(load(&d).is_err());
         fs::remove_dir_all(d).unwrap();
+    }
+    #[test]
+    fn defaults_apply_to_missing_settings() {
+        for content in [
+            "",
+            "# time_budget_seconds = 5",
+            "\u{feff}time_budget_seconds = 60\r\n",
+        ] {
+            assert_eq!(parse(content).unwrap(), Config::default(), "{content}");
+        }
+        assert_eq!(parse(TEMPLATE).unwrap(), Config::default());
+    }
+    #[test]
+    fn unknown_settings_are_ignored_and_named() {
+        let text =
+            "theme = \"dark\"\ntime_budget_seconds = 90\ntime_budget_secnds = 5\n[neu]\nx = 1\n";
+        let config = parse(text).unwrap();
+        assert_eq!(config.time_budget_seconds, 90);
+        assert_eq!(config.unknown, ["theme", "time_budget_secnds", "neu"]);
     }
     #[test]
     fn init_rejects_file() {

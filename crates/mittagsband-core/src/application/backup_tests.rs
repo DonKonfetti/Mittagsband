@@ -595,6 +595,10 @@ fn an_export_never_becomes_the_plan() {
         assert!(app.export_backup(&context(), &target).is_err(), "{name}");
         assert!(!target.exists());
     }
+    // Windows takes this for the same extension.
+    let padded = Service::new(dir.path(), Some(dir.path().join("Planung.json ")));
+    let target = dir.path().join("Planung-wiederhergestellt-1.json");
+    assert!(padded.export_target(&target).is_err());
     // Harmless anywhere else.
     let elsewhere = tempfile::tempdir().unwrap();
     let target = elsewhere.path().join("Planung-wiederhergestellt-1.json");

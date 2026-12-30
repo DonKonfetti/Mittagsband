@@ -360,7 +360,7 @@ pub(super) fn write(
 }
 
 /// Give a finished export its name without replacing anything.
-pub(super) fn persist_new(file: NamedTempFile, target: &Path) -> Result<File> {
+fn persist_new(file: NamedTempFile, target: &Path) -> Result<File> {
     let failed = match file.persist_noclobber(target) {
         Ok(file) => return Ok(file),
         Err(failed) => failed,
@@ -443,7 +443,7 @@ impl Directory {
     }
 }
 
-pub(super) fn sync_directory(path: &Path) -> Result<()> {
+fn sync_directory(path: &Path) -> Result<()> {
     Directory::open(path)?.sync()
 }
 

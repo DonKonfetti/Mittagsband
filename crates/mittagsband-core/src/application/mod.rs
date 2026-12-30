@@ -195,17 +195,14 @@ impl Service {
         }
         let name = target.file_name().unwrap_or_default();
         let json = |path: &Path| {
-            path.extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            // Windows drops these at the end.
+            let name = name.trim_end_matches([' ', '.']).to_ascii_lowercase();
+            name.ends_with(".json")
         };
         // A backup beside a database that is called .json itself would be taken for the current
         // plan. The rest of the name does not matter, as drives compare names differently.
-        let beside = || {
-            target
-                .parent()
-                .zip(base.parent())
-                .is_none_or(|(there, here)| same_file::is_same_file(there, here).unwrap_or(true))
-        };
+        let beside = || same_file::is_same_file(parent(&target), parent(&base)).unwrap_or(true);
         anyhow::ensure!(
             numbers_in(name).is_empty() || json(&target) && !(json(&base) && beside()),
             "Dieser Dateiname ist für wiederhergestellte Planungen vorgesehen"

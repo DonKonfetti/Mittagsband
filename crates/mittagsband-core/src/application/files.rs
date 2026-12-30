@@ -88,13 +88,12 @@ fn clean_absolute(path: &Path) -> Result<PathBuf> {
             std::path::Component::CurDir => {}
             std::path::Component::ParentDir => {
                 // Behind a link it leads to the parent of the link's target. Windows goes by the
-                // names alone, and `absolute` has already done so there.
-                clean = clean
-                    .canonicalize()
-                    .with_context(|| format!("Ordner vor „..“ öffnen: {}", clean.display()))?;
-                if !clean.is_dir() {
-                    bail!("Vor „..“ steht kein Ordner: {}", clean.display());
-                }
+                // names alone, and `absolute` has already done so there. Asking for the
+                // whole way first refuses what the system would refuse.
+                std::fs::metadata(clean.join(".."))
+                    .and_then(|_| clean.canonicalize())
+                    .with_context(|| format!("Ordner vor „..“ öffnen: {}", clean.display()))
+                    .map(|real| clean = real)?;
                 clean.pop();
             }
             component => clean.push(component.as_os_str()),
@@ -211,6 +210,15 @@ mod tests {
             assert_eq!(target, expected);
 
             // The system refuses these as well.
+            let closed = other.path().join("ohne-suche");
+            fs::create_dir(&closed).unwrap();
+            let mode = std::os::unix::fs::PermissionsExt::from_mode(0o600);
+            fs::set_permissions(&closed, mode).unwrap();
+            // Not for root.
+            if fs::metadata(closed.join("..")).is_err() {
+                let target = closed.join("../sicherung.json");
+                assert!(export_target(dir.path(), &db, &target).is_err());
+            }
             fs::write(other.path().join("datei"), "").unwrap();
             let file = dir.path().join("dateilink");
             std::os::unix::fs::symlink(other.path().join("datei"), &file).unwrap();

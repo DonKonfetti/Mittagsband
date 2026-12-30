@@ -10,14 +10,14 @@ Der größte Nutzen liegt bei Eingaben, für die es kein Formular und keinen Imp
 
 ## Entscheidungen
 
-Vom Benutzer am 23.12.2026 bestätigt, die Reihenfolge am 24. und 25.12.2026 angepasst, Aufbau und Erprobung am 25.12.2026 und der Beginn von M5 am 27.12.2026 ergänzt:
+Vom Benutzer am 23.12.2026 bestätigt, die Reihenfolge am 24. und 25.12.2026 angepasst, Aufbau und Erprobung am 25.12.2026 und der Beginn von M5 am 27.12.2026 ergänzt, Google Antigravity (M6) am 30.12.2026 gestrichen:
 
 | Frage | Entscheidung |
 | --- | --- |
 | Schülernamen | Der Server gibt **echte Namen** aus. Einen Pseudonym-Modus gibt es nicht. Vor dem Einsatz mit echten Daten klärt die Schule die Zulässigkeit, siehe [Datenschutz](#datenschutz). |
 | Datenverlust | Es genügt die **Freigabe im Agentenprogramm**. Die Verlustzahlen stehen in der Anfrage, vorher entsteht immer eine Sicherung. |
-| Programme zuerst | **Claude Code, Codex mit ChatGPT-Desktop, Claude Desktop.** Google Antigravity folgt später. |
-| Reihenfolge | M1 beginnt nach dem Gesamtreview des Datenmodells. Die **manuelle Abnahme der Oberfläche (T4) folgt nach M1**, weil M1 deren Code ändert. Auf die Lizenzklärung in **T5 warten nur M5 und M6**, weil erst sie fertige Programme weitergeben. Seit dem 27.12.2026 gilt für M5: Die Umsetzung beginnt vorher, weitergegeben wird nichts, **abgehakt wird M5 erst nach T5**. |
+| Programme zuerst | **Claude Code, Codex mit ChatGPT-Desktop, Claude Desktop.** Google Antigravity war für später vorgesehen und entfällt seit dem 30.12.2026, weil es derzeit nicht gebraucht wird. |
+| Reihenfolge | M1 beginnt nach dem Gesamtreview des Datenmodells. Die **manuelle Abnahme der Oberfläche (T4) folgt nach M1**, weil M1 deren Code ändert. Auf die Lizenzklärung in **T5 wartet nur M5**, weil erst dieses Paket fertige Programme weitergibt. Seit dem 27.12.2026 gilt für M5: Die Umsetzung beginnt vorher, weitergegeben wird nichts, **abgehakt wird M5 erst nach T5**. |
 | Aufbau | Der Server ist eine **eigene Anwendung** `mittagsband-mcp` neben CLI und Oberfläche. Benutzer erhalten **alle drei Programme zusammen**. Die Einrichtung in den Agenten liegt im Kern; CLI und Oberfläche bieten sie an. |
 | Erprobung | M2 bis M4 werden mit **Claude Code und Codex** erprobt, **Claude Desktop und ChatGPT-Desktop erst in M5**; dort testet der Benutzer selbst unter Windows und macOS. |
 | Einstellungen | Die Oberfläche bekommt mit M5 den Punkt **„Einstellungen“**, zunächst nur für die KI-Agenten. Alles Weitere aus [Issue 8](https://github.com/DonKonfetti/Mittagsband/issues/8) folgt später. |
@@ -478,7 +478,7 @@ Die Agenten merken sich den vollständigen Pfad zum Server. Wird die Datei versc
 | **Codex CLI, IDE-Erweiterung, ChatGPT-Desktop** | `codex mcp add mittagsband -- /pfad/mittagsband-mcp`; gilt auf demselben Rechner für alle drei. In ChatGPT auch unter Einstellungen → MCP servers → STDIO, danach neu starten. | `~/.codex/config.toml` |
 | **Claude Desktop** (Windows, macOS) | Erweiterung `Mittagsband-….mcpb` per Drag and Drop in den Einstellungen; fragt den Datenordner ab | verwaltet Claude Desktop |
 
-**Später:**
+**Von Hand möglich, von Mittagsband nicht eingerichtet und nicht erprobt:**
 
 | Programm | Einrichtung | Ablage |
 | --- | --- | --- |
@@ -486,7 +486,7 @@ Die Agenten merken sich den vollständigen Pfad zum Server. Wird die Datei versc
 | **Gemini CLI** | `gemini mcp add --scope user mittagsband /pfad/mittagsband-mcp` | `~/.gemini/settings.json` |
 
 - Ohne `--scope user` gilt der Eintrag in Claude Code nur für den aktuellen Ordner.
-- Für Google ist **Antigravity** das Ziel, die Gemini CLI nur ein Nebenweg. Sie steht seit dem 18.06.2026 weder kostenlosen Zugängen noch Google AI Pro und Ultra offen.
+- Die Gemini CLI steht seit dem 18.06.2026 weder kostenlosen Zugängen noch Google AI Pro und Ultra offen.
 - ChatGPT im Browser liest keine lokale Konfiguration und kann den Server nicht starten.
 - Der Client startet den Server selbst. Es gibt keinen Dienst, keinen Port und keine Anmeldung.
 
@@ -503,7 +503,7 @@ Datei-Eintrag für Antigravity und andere Programme mit `mcpServers`:
 ### Einrichtungshilfe
 
 ```sh
-mittagsband mcp install --client claude-code   # oder codex, später antigravity
+mittagsband mcp install --client claude-code   # oder codex
 mittagsband mcp status
 mittagsband mcp uninstall --client codex
 ```
@@ -531,7 +531,7 @@ Plugins für Claude Code, Codex und Antigravity könnten zusätzlich eine Arbeit
 
 ## Umsetzung in Paketen
 
-T4 und das Aufräumen auf Schema 1 sind umgesetzt. Was noch offen ist, steht in den [Aufgabenpaketen](Aufgabenpakete.md). Reihenfolge: Gesamtreview des Datenmodells, M1, manuelle Abnahme der Oberfläche; M2 bis M4 können nach M1 beginnen, M6 erst nach T5; M5 ist erst nach T5 fertig.
+T4 und das Aufräumen auf Schema 1 sind umgesetzt. Was noch offen ist, steht in den [Aufgabenpaketen](Aufgabenpakete.md). Reihenfolge: Gesamtreview des Datenmodells, M1, manuelle Abnahme der Oberfläche; M2 bis M4 können nach M1 beginnen; M5 ist erst nach T5 fertig. M6 entfällt.
 
 | Paket | Inhalt | Fertig, wenn |
 | --- | --- | --- |
@@ -540,7 +540,7 @@ T4 und das Aufräumen auf Schema 1 sind umgesetzt. Was noch offen ist, steht in 
 | **M3 – Ändern** (umgesetzt) | Pläne, Übernahme, automatische Sicherung, Import, Wiederherstellung, Export | Planung über zwei Schuljahre von leerem Bestand bis zu fertigen Wünschen ohne Oberfläche |
 | **M4 – Verteilen** (umgesetzt) | Jobs, Ersetzen, Abbruch | Verteilung mit echtem HiGHS; Abbruch und Verbindungsende hinterlassen keine laufende Berechnung und kein Teilergebnis |
 | **M5 – Einrichtung und Abnahme** | Einrichtung im Kern samt CLI und Oberfläche, gemeinsame Auslieferung der drei Programme, `.mcpb`, Anleitung mit Datenschutzhinweis, dedizierter Review, native Abnahme | Einrichtung und Musterablauf mit Claude Code, Codex, ChatGPT-Desktop und Claude Desktop dokumentiert, dort auch die Schemas erprobt |
-| **M6 – Antigravity** | Einrichtung und Abnahme | wie M5 |
+| **M6 – Antigravity** | entfällt seit dem 30.12.2026 | – |
 
 ### Prüfungen
 

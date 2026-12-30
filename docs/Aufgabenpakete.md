@@ -76,7 +76,7 @@ Seine bestätigten Punkte stehen dort unter [Entscheidungen](MCP-Agentenanbindun
 - [ ] **M5 – Einrichtung und Abnahme:** seit dem 27.12.2026 in Arbeit; auf Wunsch des Benutzers vor T5 begonnen, fertig erst danach.
   - Erledigt: Einrichtung in Claude Code und Codex über CLI und Oberfläche, Bau der Erweiterung für Claude Desktop, [Anleitung](MCP-Einrichtung.md) mit Datenschutzhinweis, Musterablauf mit Claude Code und Codex unter Linux, [Abnahme](MCP-Abnahme.md#ergebnisse) mit Claude Desktop und ChatGPT-Desktop unter Windows durch den Benutzer, der Musterablauf mit beiden Apps auch unter macOS. Drei Reviewrunden mit Codex, die letzten beiden nur zu den Korrekturen; Findings behoben oder begründet abgelehnt. Die Korrekturen aus der letzten Runde hat niemand unabhängig geprüft. Den Code prüft die Pipeline im [PR 32](https://github.com/DonKonfetti/Mittagsband/pull/32).
   - Offen: Wiederherstellung eines Eintrags mit dem echten Claude Code außerhalb einer Claude-Code-Sitzung; gemeinsame Auslieferung mit T5. Der Release-Workflow legt die `.mcpb`-Dateien dazu; der Server darin stammt aus demselben Bau wie die Pakete.
-- [ ] **M6 – Antigravity:** siehe [Konzept](MCP-Agentenanbindung.md#umsetzung-in-paketen).
+- **M6 – Antigravity:** entfällt. Der Benutzer hat am 30.12.2026 entschieden, es nicht umzusetzen, weil es derzeit nicht gebraucht wird.
 
 ## Import behält fehlende Felder
 

@@ -105,6 +105,7 @@ Acht erfundene Kinder, drei Kurse, ein Ergebnis zum Nachrechnen. Vorher einen le
 | Anzeichen | Abhilfe |
 | --- | --- |
 | „Der MCP-Server fehlt“ | `mittagsband-mcp` in den genannten Ordner legen, am einfachsten das ganze Paket neu entpacken. |
+| „macOS führt Mittagsband gerade aus einem vorübergehenden Ordner aus“ | Mittagsband beenden, die App im Finder in den Ordner „Programme“ ziehen und dort neu starten. |
 | „Eingetragen ist ein anderes Programm“ oder „mit anderen Angaben“ | „Neu einrichten …“ trägt dieses Mittagsband und die geöffnete Planung ein. |
 | „Auf diesem Rechner nicht gefunden“, obwohl installiert | Den angezeigten Eintrag von Hand einfügen. |
 | Der Agent kennt Mittagsband nicht | Das KI-Programm ganz beenden und neu starten. In Claude Code zeigt `/mcp` die Verbindung. |

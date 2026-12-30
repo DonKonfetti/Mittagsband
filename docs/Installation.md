@@ -43,7 +43,7 @@ Eine Installation ist nicht nötig. Für einen schnelleren Start können Sie ein
 ## macOS
 
 1. Die ZIP-Datei doppelklicken. Safari entpackt sie möglicherweise schon beim Laden.
-2. `Mittagsband` in den Ordner „Programme“ ziehen, und zwar vor dem ersten Start. Sonst startet macOS die App von einem vorübergehenden Ort, und KI-Agenten lassen sich nicht einrichten.
+2. `Mittagsband` in den Ordner „Programme“ ziehen, und zwar vor dem ersten Start. Sonst startet macOS die App von einem vorübergehenden Ort, und KI-Agenten lassen sich nicht einrichten. Den entpackten Ordner etwa unter „Dokumente“ abzulegen, genügt nicht.
 3. Die App doppelklicken. macOS blockiert sie. Die Meldung mit „Fertig“ schließen, nicht mit „In den Papierkorb“.
 4. „Systemeinstellungen → Datenschutz & Sicherheit“ öffnen und nach unten zu „Sicherheit“ blättern. Dort bei Mittagsband auf „Dennoch öffnen“ klicken. Die Taste ist nach dem Startversuch [etwa eine Stunde lang](https://support.apple.com/de-de/guide/mac-help/mh40616/mac) da; danach die App noch einmal starten.
 5. Mit dem Anmeldepasswort bestätigen und „Öffnen“ wählen.

@@ -4,7 +4,7 @@ Schrittliste für den Test von Paket M5 unter Windows und macOS. Dauer je Progra
 
 ## Vorbereiten
 
-Am einfachsten mit den Dateien aus dem Entwurf eines [Releases](Entwicklung.md#release): das `.zip` für das eigene System entpacken und die `.mcpb`-Datei für Teil B bereitlegen. Den Entwurf sieht nur, wer bei GitHub angemeldet ist und Schreibrecht hat. Dabei nach der [Installationsanleitung](Installation.md) vorgehen und notieren, wo Meldungen oder Schritte von ihr abweichen; ihre Angaben zu Windows und macOS sind noch nicht auf echten Rechnern geprüft. Sie nennt auch die Orte der Programme.
+Am einfachsten mit den Dateien aus dem Entwurf eines [Releases](Entwicklung.md#release): das `.zip` für das eigene System entpacken und die `.mcpb`-Datei für Teil B bereitlegen. Den Entwurf sieht nur, wer bei GitHub angemeldet ist und Schreibrecht hat. Dabei nach der [Installationsanleitung](Installation.md) vorgehen und notieren, wo Meldungen oder Schritte von ihr abweichen; ihre Angaben zu Windows und macOS sind auf echten Rechnern erst teilweise geprüft. Sie nennt auch die Orte der Programme.
 
 Ohne Release auf dem Testrechner bauen; was dafür nötig ist, steht unter [Bauen und starten](Entwicklung.md#bauen-und-starten).
 
@@ -67,9 +67,15 @@ Danach die Testordner löschen.
 | Codex CLI | Windows/x64 | erfolgreich getestet am 28.12.2026; Musterablauf nicht dokumentiert |
 | ChatGPT-Desktop | Windows/x64 | Teil A abgenommen am 28.12.2026 |
 | Claude Desktop | Windows/x64 | Teil B abgenommen am 28.12.2026 |
-| ChatGPT-Desktop | macOS/ARM64 | offen |
-| Claude Desktop | macOS/ARM64 | offen |
+| Claude Code: Code-Bereich der App | macOS/ARM64 | Server verfügbar, gemeldet am 30.12.2026 |
+| ChatGPT-Desktop | macOS/ARM64 | Musterablauf erfolgreich, gemeldet am 30.12.2026 |
+| Claude Desktop | macOS/ARM64 | Musterablauf mit der Erweiterung erfolgreich, gemeldet am 30.12.2026 |
 
 Unter Windows hat der Benutzer alle Schritte der Teile A und B je einmal mit den Dateien aus dem Release-Entwurf 0.1.0 erfolgreich ausgeführt, ohne Abweichungen zu melden. In ChatGPT-Desktop erschienen die Werkzeuge auch im normalen Chat (A8). Die Erweiterung für Claude Desktop wurde per Drag and Drop installiert (B1). Bei welchen Werkzeugen Claude Desktop nachfragt (B4), ist nicht einzeln festgehalten.
 
 Installiert waren Windows 11 (10.0.26300), Claude Desktop 20.3155.2.0, ChatGPT-Desktop 26.1218.14179.0 (Paket `OpenAI.Codex`), Codex CLI 0.180.0 und Claude Code 2.1.358.
+
+Unter macOS 27.3 hat der Benutzer den Musterablauf mit beiden Apps erfolgreich ausgeführt, in Claude auch im normalen Chat mit der Erweiterung, in ChatGPT-Desktop nach seiner Angabe im Bereich „Codex“ und im normalen Chat. In einem Chat meldete ChatGPT allerdings, keinen Zugriff auf Mittagsband zu haben; der Hinweis dazu in der [Anleitung](MCP-Einrichtung.md#wenn-etwas-nicht-klappt) bleibt deshalb stehen. Installiert waren Claude für Mac 20.10192.1 und ChatGPT-Desktop 26.1218.102019. Die Schritte außerhalb des Musterablaufs, etwa A6, A9, B5 und B6, sind für macOS nicht einzeln bestätigt.
+
+- macOS verhinderte den ersten Start von Mittagsband. Nach der Freigabe in den Systemeinstellungen startete die App.
+- Aus einem Ordner unter `~/Documents` gestartet, ließ sich der Server nicht eintragen, nach dem Kopieren der App nach `~/Applications` schon. Das passt zu dem vorübergehenden Ort, aus dem macOS geladene Apps startet; Mittagsband lehnt die Einrichtung dort absichtlich ab. Die genaue Meldung ist nicht festgehalten.

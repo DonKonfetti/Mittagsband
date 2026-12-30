@@ -290,7 +290,7 @@ function apart(ids){ const facts=k=>{ const y=years(k)[0], r=S.years[y]?.[k]; re
   for(const k of ids){ const t=facts(k); seen[t]=(seen[t]||0)+1 } return k=>{ const t=facts(k); return seen[t]>1?`${t}, Kennung ${k}`:t } }
 const cname=o=>S.courses[o.course].name+(o.variant?` (${o.variant})`:''), sname=k=>S.students[k].last+', '+S.students[k].first, full=k=>S.students[k].first+' '+S.students[k].last;
 const byName=l=>l.map(k=>[sname(k),k]).sort((a,b)=>cmp(a[0],b[0])).map(x=>x[1]);
-/* Stammgruppen eines Schuljahres. Ohne Eintrag bleiben Spalte, Filter und Listenansicht dazu weg. */
+/* Stammgruppen eines Schuljahres. Ohne Eintrag bleiben Spalte und Listenansicht dazu weg, der Filter ist gesperrt. */
 const homes=y=>[...new Set(Object.values(S.years[y]).map(r=>r.group).filter(Boolean))].sort(cmp);
 /* [Stammgruppe, Schüler …] in der Reihenfolge der Listen; Schüler ohne Stammgruppe stehen am Ende. */
 function byHome(p,ks){ const m=new Map(); for(const k of ks){ const g=S.years[p.year][k]?.group||''; m.has(g)?m.get(g).push(k):m.set(g,[k]) } return [...m].sort(([a],[b])=>!a-!b||cmp(a,b)) }
@@ -299,7 +299,7 @@ const homeTitle=g=>g?`Stammgruppe ${g}`:'Ohne Stammgruppe';
 const fits=(r,g,h)=>(!g||r.grade==g)&&(!h||r.group===h.slice(1));
 const homeLeft=(h,hs)=>hs.length&&(h==='-'||hs.includes(h.slice(1)))?h:'';
 const gradeSel=(id,v,w='')=>`<select id="${id}" aria-label="Klasse filtern"${w}>${opts({'':'Alle Klassen',...Object.fromEntries(Object.keys(GRADES).map(g=>[g,'Klasse '+g]))},v)}</select>`;
-const homeSel=(id,v,hs,w='')=>hs.length?`<select id="${id}" aria-label="Stammgruppe filtern"${w}>${opts({'':'Alle Stammgruppen',...Object.fromEntries(hs.map(g=>['='+g,g])),'-':'Ohne Stammgruppe'},v)}</select>`:'';
+const homeSel=(id,v,hs,w='')=>`<select id="${id}" aria-label="Stammgruppe filtern"${w}${hs.length?'':' disabled'}>${opts(hs.length?{'':'Alle Stammgruppen',...Object.fromEntries(hs.map(g=>['='+g,g])),'-':'Ohne Stammgruppe'}:{'':'Keine Stammgruppen'},v)}</select>`;
 const found=(k,q)=>!q||full(k).toLowerCase().includes(q)||sname(k).toLowerCase().includes(q);
 const assigned=r=>Object.keys(r.assign).filter(k=>S.students[k]);
 const hasW=(p,k)=>Object.values(p.wishes[k]||{}).some(w=>w.length);
@@ -331,7 +331,7 @@ function vStudents(p){ if(!Object.keys(S.years[p.year]).length)return`<div class
   const hs=homes(p.year); U.fh=homeLeft(U.fh,hs);
   return`<div class="head"><input id="q" type="search" placeholder="Name suchen" aria-label="Name suchen" style="width:240px" value="${esc(U.q)}">${gradeSel('fg',U.fg,' style="width:150px"')}${homeSel('fh',U.fh,hs,' style="width:200px"')}<span class="mut" id="cnt" role="status"></span><button class="main" style="margin-left:auto" data-act="news">+ Schüler aufnehmen</button></div>
   <div class="tw"><table><thead><tr><th style="width:96px">Nimmt teil</th><th>Name</th><th>Klasse</th>${hs.length?'<th>Stammgruppe</th>':''}<th>Geschlecht</th><th>Merkmale</th></tr></thead><tbody id="rows"></tbody></table></div>` }
-function rows(){ const p=P(),R=S.years[p.year],q=U.q.trim().toLowerCase(),all=Object.keys(R),part=new Set(p.part),l=byName(all.filter(k=>found(k,q)&&fits(R[k],U.fg,U.fh))), home=!!$('#fh');
+function rows(){ const p=P(),R=S.years[p.year],q=U.q.trim().toLowerCase(),all=Object.keys(R),part=new Set(p.part),l=byName(all.filter(k=>found(k,q)&&fits(R[k],U.fg,U.fh))), home=homes(p.year).length>0;
   $('#cnt').textContent=l.length===all.length?`${all.length} Schüler`:`${l.length} von ${all.length} Schülern`;
   $('#rows').innerHTML=l.map(k=>{const on=part.has(k);return`<tr data-act="stud" data-v="${esc(k)}" class="${on?'':'off'}"><td><input type="checkbox" data-part="${esc(k)}" aria-label="${esc(full(k))} nimmt teil"${on?' checked':''}></td><td><button class="name" data-act="stud" data-v="${esc(k)}">${esc(sname(k))}</button>${R[k].status==='active'?'':` <span class="tag no">${STAT[R[k].status]}</span>`}</td><td>${R[k].grade}</td>${home?`<td>${esc(R[k].group)}</td>`:''}<td>${esc(GEN[S.students[k].gender]||S.students[k].gender)}</td><td>${R[k].marks.map(m=>`<span class="tag">${esc(m)}</span>`).join('')}</td></tr>`}).join('')||'<tr><td colspan="6" class="mut">Kein Schüler passt zur Suche.</td></tr>' }
 

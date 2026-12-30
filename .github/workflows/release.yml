@@ -37,6 +37,11 @@ jobs:
     name: Test
     needs: tag
     uses: ./.github/workflows/rust.yml
+    # A job for pull requests in rust.yml asks for these; a called workflow cannot get more than this.
+    permissions:
+      contents: read
+      actions: read
+      checks: read
     with:
       release: true
 

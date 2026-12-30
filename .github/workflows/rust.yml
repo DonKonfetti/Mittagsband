@@ -110,7 +110,7 @@ jobs:
           if-no-files-found: warn
 
   desktop:
-    # The protection of main requires this name.
+    # The protection of main requires the jobs for Linux and Windows by name; for macOS see below.
     name: Desktop ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
@@ -247,3 +247,29 @@ jobs:
           retention-days: 1
           # Running all jobs again replaces the files of the previous attempt.
           overwrite: true
+
+  macos:
+    # The protection of main requires this name instead of the jobs for macOS: GitHub often has no
+    # runner for them. Releases do not use this job and still need all jobs to pass.
+    name: macOS passed or had no runner
+    needs: [test-and-build, desktop]
+    # Without always(), a failure above would skip this job, and GitHub accepts skipped jobs.
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # release.yml has to allow these permissions, too, although the job never runs there.
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check the results of the jobs for macOS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: >-
+          python3 scripts/macos_gate.py --repository "$GITHUB_REPOSITORY" --run "$GITHUB_RUN_ID"
+          --attempt "$GITHUB_RUN_ATTEMPT" --commit "$COMMIT"

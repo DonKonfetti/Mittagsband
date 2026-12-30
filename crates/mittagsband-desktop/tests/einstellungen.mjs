@@ -60,4 +60,7 @@ try{
   let shut=false; for(let i=0;i<150&&!shut;i++){ await sleep(100); shut=await a.run('return false').catch(()=>true) } check('Fenster schließt von selbst',shut); await a.close().catch(()=>{}); a=null; check('Beim Schließen ist die letzte Wahl gespeichert',fs.readFileSync(config,'utf8').includes('theme = "light"'));
   a=await open(program,['--beispiele','5']); await a.until(`document.querySelector('#rows tr')`,'Beispieldaten'); const before=changes('claude').length; await a.click('Einstellungen'); await a.until(`document.querySelector('#dlg').innerText.includes('Mit Beispieldaten')`,'Hinweis bei Beispieldaten'); check('Mit Beispieldaten startet kein Agent',changes('claude').length===before&&await a.run(`return !document.querySelector('#agents')`));
 }catch(e){ check(e.message,false); await a?.shot(out+'/fehler.png').catch(()=>{}) }
-await a?.close().catch(()=>{}); desktop.kill(); /* WebKit schreibt beim Beenden womöglich noch in seinen Cache. */ fs.rmSync(root,{recursive:true,force:true,maxRetries:10,retryDelay:100}); console.log(bad?`${bad} Prüfung(en) fehlgeschlagen`:'Alle Prüfungen bestanden'); process.exit(bad?1:0);
+await a?.close().catch(()=>{}); desktop.kill();
+/* WebKit schreibt beim Beenden womöglich noch in seinen Cache. `maxRetries` genügt nicht: Node leert den Ordner dabei nur einmal. */
+for(let i=0;;i++)try{ fs.rmSync(root,{recursive:true,force:true}); break }catch(e){ if(i===50)throw e; await sleep(100) }
+console.log(bad?`${bad} Prüfung(en) fehlgeschlagen`:'Alle Prüfungen bestanden'); process.exit(bad?1:0);

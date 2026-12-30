@@ -95,6 +95,8 @@ tr[data-act]{cursor:pointer}tr[data-act]:hover td{background:var(--soft)}
 .wl li button[aria-current]{background:var(--sel);font-weight:700}
 .wl li i{font-style:normal;color:var(--ok);width:14px;flex:none}
 .wl select{margin-top:8px}
+/* Ohne Pfeil passt „Keine Stammgruppen“ auch im kleinsten Fenster. */
+#fh:disabled,#wh:disabled{background-image:none;padding-right:12px}
 /* Nur für Screenreader */
 .say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .wf{padding:18px 28px;overflow:auto}

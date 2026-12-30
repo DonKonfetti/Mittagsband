@@ -119,7 +119,8 @@ progress{width:100%;height:12px;accent-color:var(--blue)}
 .kpi{display:flex;gap:10px 34px;flex-wrap:wrap;margin-bottom:16px}.kpi b{font-size:26px;display:block;line-height:1.1}
 /* Den Rahmen zeichnen die Tasten selbst. Ein Rahmen um die Gruppe wird auf gebrochenen Pixeln anders gerundet als die Tasten, die ihn dann überdecken. */
 .seg{display:inline-flex}.seg button{border-width:1px 0;border-radius:0}.seg button:first-child{border-left-width:1px;border-radius:7px 0 0 7px}.seg button:last-child{border-right-width:1px;border-radius:0 7px 7px 0}.seg button[aria-pressed=true]{background:var(--fill);color:#fff;font-weight:700}.seg button:focus-visible{outline-color:currentColor;outline-offset:-4px}
-.lists{columns:3 260px;column-gap:26px}.lists section{break-inside:avoid;padding-bottom:22px}.lists h3{border-bottom:1px solid var(--edge);padding-bottom:4px;margin-bottom:4px;display:flex;justify-content:space-between;gap:8px}
+/* inline-block hält jeden Kurs in einer Spalte zusammen. Mit break-inside:avoid braucht WebKit dafür bei 1000 Schülern über eine Sekunde. */
+.lists{columns:3 260px;column-gap:26px}.lists section{display:inline-block;vertical-align:top;width:100%;padding-bottom:22px}.lists h3{border-bottom:1px solid var(--edge);padding-bottom:4px;margin-bottom:4px;display:flex;justify-content:space-between;gap:8px}
 .lists div{display:flex;justify-content:space-between;padding:2px 0;gap:8px}
 /* Feste Spalten, damit die Tabellen aller Stammgruppen fluchten */
 .home+.home{margin-top:28px}.home h2 span{font-size:15px;font-weight:400}.home table{table-layout:fixed}.home td{overflow-wrap:anywhere}.home :is(td,th):first-child{width:28%}.home :is(td,th):nth-child(2){width:70px}

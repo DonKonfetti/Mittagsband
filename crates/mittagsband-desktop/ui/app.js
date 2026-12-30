@@ -19,7 +19,7 @@ const MOON='<svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="
 const pl=(n,a,b)=>`${n} ${n===1?a:b}`;
 
 let S=null;
-const U={pid:'',step:1,q:'',fg:'',fh:'',wq:'',open:false,ws:'',lt:'k',ld:1,busy:false,fail:null};
+const U={pid:'',step:1,q:'',fg:'',fh:'',wq:'',wg:'',wh:'',open:false,ws:'',lt:'k',ld:1,busy:false,fail:null};
 let START={}; // Antwort von `load`: Speicherort, Lesefehler, Rechenprogramm
 
 /* ---------- Kern ---------- */
@@ -72,8 +72,8 @@ async function refresh(){ due=true; if(looking||!quiet())return; looking=true; d
   catch(e){ trouble(e); if(!due){ due=true; return } }finally{ looking=false }
   caughtUp() }
 /* Anzeigen und Übernehmen ohne Pause seit `quiet`, damit kein Formular mit dem alten Stand dazwischenkommt. */
-function showStored({id,file,view}){ const focus=keepFocus(); S=view; epoch++; OPT={key:'',days:null}; U.fail=null; Object.assign(START,{file,error:null,damaged:false});
-  adopting=invoke('adopt_stored',{id}).then(()=>{},()=>{ adopting=undefined; resync(); throw {code:'conflict'} }); adopting.catch(()=>{}); render(); focus(); toast('Die Planung wurde an anderer Stelle geändert und neu geladen.') }
+function showStored({id,file,view}){ const focus=keepFocus(), before=U.step===3&&U.ws; S=view; epoch++; OPT={key:'',days:null}; U.fail=null; Object.assign(START,{file,error:null,damaged:false});
+  adopting=invoke('adopt_stored',{id}).then(()=>{},()=>{ adopting=undefined; resync(); throw {code:'conflict'} }); adopting.catch(()=>{}); render(); focus(); if(U.step===3)sayStudent(before); toast('Die Planung wurde an anderer Stelle geändert und neu geladen.') }
 /* Der Fokus kehrt auf dasselbe Bedienelement zurück, aber nie in die Wünsche eines anderen Schülers. */
 function keepFocus(){ const a=document.activeElement, area=a?.closest('#nav,#main'); if(!area)return ()=>{};
   const inWishes=!!a.closest('.wf'), who=()=>inWishes&&U.pid+' '+U.ws, before=who(), key=e=>JSON.stringify([e.id,{...e.dataset}]), mine=key(a), all=()=>$$(a.tagName,area).filter(e=>key(e)===mine&&!e.disabled), n=all().indexOf(a), marked=a.type==='search'&&[a.selectionStart,a.selectionEnd];
@@ -274,7 +274,7 @@ async function block(text,job){ const d=$('#wait'); $('#wait-t').textContent=tex
 /* Der Dateidialog gehört dem Betriebssystem und sperrt dieses Fenster nicht überall. */
 async function choose(command,args){ if(blocked)return null; try{ return await block('Bitte wählen Sie die Datei im geöffneten Fenster aus.',async()=>{ await queue; choosing=true; try{ return await core(command,args) }finally{ choosing=false } }) }catch(e){ await failed(e); return null } }
 async function newPeriod(x,year,mine){ if(!await save('save_period',{period:x},`${x.name} ${yl(year)} wurde angelegt.`,{},mine))return false;
-  const p=S.periods.find(q=>q.start===x.start); if(p)Object.assign(U,{pid:p.id,step:1,q:'',fg:'',fh:'',ws:'',fail:null}); render(); return true }
+  const p=S.periods.find(q=>q.start===x.start); if(p)Object.assign(U,{pid:p.id,step:1,q:'',fg:'',fh:'',wg:'',wh:'',ws:'',fail:null}); render(); return true }
 function takeDlg(x,plan,mine){ const R=plan.rows.filter(r=>S.students[r.id]).sort((a,b)=>a.previous-b.previous||cmp(sname(a.id),sname(b.id))), same={};
   for(const r of R)(same[full(r.id).toLowerCase()]??=[]).push(r.id);
   const who=id=>{ const l=same[full(id).toLowerCase()]; return l.length>1?`<small class="mut">${esc(apart(l)(id))}</small>`:'' };
@@ -295,6 +295,11 @@ const homes=y=>[...new Set(Object.values(S.years[y]).map(r=>r.group).filter(Bool
 /* [Stammgruppe, Schüler …] in der Reihenfolge der Listen; Schüler ohne Stammgruppe stehen am Ende. */
 function byHome(p,ks){ const m=new Map(); for(const k of ks){ const g=S.years[p.year][k]?.group||''; m.has(g)?m.get(g).push(k):m.set(g,[k]) } return [...m].sort(([a],[b])=>!a-!b||cmp(a,b)) }
 const homeTitle=g=>g?`Stammgruppe ${g}`:'Ohne Stammgruppe';
+/* Filter für Klasse und Stammgruppe: '' lässt alle durch, '-' nur Schüler ohne Stammgruppe, sonst '=' und ihr Name. */
+const fits=(r,g,h)=>(!g||r.grade==g)&&(!h||r.group===h.slice(1));
+const homeLeft=(h,hs)=>hs.length&&(h==='-'||hs.includes(h.slice(1)))?h:'';
+const gradeSel=(id,v,w='')=>`<select id="${id}" aria-label="Klasse filtern"${w}>${opts({'':'Alle Klassen',...Object.fromEntries(Object.keys(GRADES).map(g=>[g,'Klasse '+g]))},v)}</select>`;
+const homeSel=(id,v,hs,w='')=>hs.length?`<select id="${id}" aria-label="Stammgruppe filtern"${w}>${opts({'':'Alle Stammgruppen',...Object.fromEntries(hs.map(g=>['='+g,g])),'-':'Ohne Stammgruppe'},v)}</select>`:'';
 const found=(k,q)=>!q||full(k).toLowerCase().includes(q)||sname(k).toLowerCase().includes(q);
 const assigned=r=>Object.keys(r.assign).filter(k=>S.students[k]);
 const hasW=(p,k)=>Object.values(p.wishes[k]||{}).some(w=>w.length);
@@ -314,7 +319,7 @@ function start(){ const page=(title,text,button='')=>`<div class="empty"><h2>${t
 /* Schuljahre ohne Periode bleiben sichtbar, damit sich ihre Schülerdaten löschen lassen. */
 function nav(){ const years=S?Object.keys(S.years).map(Number).sort((a,b)=>b-a):[];
   $('#nav').innerHTML=`<div class="brand">${LOGO}Mittagsband</div>`+(S&&S.periods.length?'<button class="new" data-act="newp">+ Neue Periode</button>':'')+years.map(y=>{ const l=newest().filter(p=>p.year===y); return`<h3>Schuljahr ${yl(y)}</h3>`+(l.map(q=>`<button data-act="open" data-v="${esc(q.id)}"${q.id===U.pid?' aria-current="page"':''}>${esc(q.name)}<small>${q.result?(q.result.stale?'Verteilung veraltet':'Verteilt'):'In Vorbereitung'}</small></button>`).join('')||'<p>Keine Periode</p>') }).join('')+`<div class="low">${S&&!START.examples?'<button data-act="backup">Daten sichern</button>':''}${years.length?'<button data-act="years">Schuljahre verwalten</button>':''}<button data-act="settings">Einstellungen</button><button data-act="about">Über Mittagsband</button></div>` }
-function render(){ if(S&&!P())Object.assign(U,{pid:newest()[0]?.id??'',ws:'',step:1,fail:null}); if(!S||!P())return start();
+function render(){ $('#say').textContent=''; if(S&&!P())Object.assign(U,{pid:newest()[0]?.id??'',wg:'',wh:'',ws:'',step:1,fail:null}); if(!S||!P())return start();
   const p=P(), st=state(p); nav();
   const old=$('#body'), top=old?.dataset.k===U.pid+U.step?old.scrollTop:0, wtop=$('.wl ul')?.scrollTop;
   $('#main').innerHTML=`<div class="top"><div class="row"><h1>${esc(p.name)} ${yl(p.year)}</h1><span class="mut">${de(p.start)} bis ${de(p.end)}</span><button class="quiet" data-act="editp" aria-label="Periode bearbeiten">Bearbeiten</button></div><div class="steps">${steps(st)}</div></div>
@@ -323,10 +328,10 @@ function render(){ if(S&&!P())Object.assign(U,{pid:newest()[0]?.id??'',ws:'',ste
 const note=(k,t,b='')=>`<div class="note ${k}"><span class="grow">${t}</span>${b}</div>`;
 
 function vStudents(p){ if(!Object.keys(S.years[p.year]).length)return`<div class="empty"><h2>Noch keine Schüler</h2><p>Nehmen Sie die Schüler des Schuljahres ${yl(p.year)} auf. Danach geht es mit den Kursen weiter.</p><button class="main" data-act="news">Ersten Schüler aufnehmen</button></div>`;
-  const hs=homes(p.year); if(U.fh&&!(hs.length&&(U.fh==='-'||hs.includes(U.fh.slice(1)))))U.fh='';
-  return`<div class="head"><input id="q" type="search" placeholder="Name suchen" aria-label="Name suchen" style="width:240px" value="${esc(U.q)}"><select id="fg" aria-label="Klasse filtern" style="width:150px">${opts({'':'Alle Klassen',...Object.fromEntries(Object.keys(GRADES).map(g=>[g,'Klasse '+g]))},U.fg)}</select>${hs.length?`<select id="fh" aria-label="Stammgruppe filtern" style="width:200px">${opts({'':'Alle Stammgruppen',...Object.fromEntries(hs.map(g=>['='+g,g])),'-':'Ohne Stammgruppe'},U.fh)}</select>`:''}<span class="mut" id="cnt" role="status"></span><button class="main" style="margin-left:auto" data-act="news">+ Schüler aufnehmen</button></div>
+  const hs=homes(p.year); U.fh=homeLeft(U.fh,hs);
+  return`<div class="head"><input id="q" type="search" placeholder="Name suchen" aria-label="Name suchen" style="width:240px" value="${esc(U.q)}">${gradeSel('fg',U.fg,' style="width:150px"')}${homeSel('fh',U.fh,hs,' style="width:200px"')}<span class="mut" id="cnt" role="status"></span><button class="main" style="margin-left:auto" data-act="news">+ Schüler aufnehmen</button></div>
   <div class="tw"><table><thead><tr><th style="width:96px">Nimmt teil</th><th>Name</th><th>Klasse</th>${hs.length?'<th>Stammgruppe</th>':''}<th>Geschlecht</th><th>Merkmale</th></tr></thead><tbody id="rows"></tbody></table></div>` }
-function rows(){ const p=P(),R=S.years[p.year],q=U.q.trim().toLowerCase(),all=Object.keys(R),part=new Set(p.part),l=byName(all.filter(k=>found(k,q)&&(!U.fg||R[k].grade==U.fg)&&(!U.fh||R[k].group===U.fh.slice(1)))), home=!!$('#fh');
+function rows(){ const p=P(),R=S.years[p.year],q=U.q.trim().toLowerCase(),all=Object.keys(R),part=new Set(p.part),l=byName(all.filter(k=>found(k,q)&&fits(R[k],U.fg,U.fh))), home=!!$('#fh');
   $('#cnt').textContent=l.length===all.length?`${all.length} Schüler`:`${l.length} von ${all.length} Schülern`;
   $('#rows').innerHTML=l.map(k=>{const on=part.has(k);return`<tr data-act="stud" data-v="${esc(k)}" class="${on?'':'off'}"><td><input type="checkbox" data-part="${esc(k)}" aria-label="${esc(full(k))} nimmt teil"${on?' checked':''}></td><td><button class="name" data-act="stud" data-v="${esc(k)}">${esc(sname(k))}</button>${R[k].status==='active'?'':` <span class="tag no">${STAT[R[k].status]}</span>`}</td><td>${R[k].grade}</td>${home?`<td>${esc(R[k].group)}</td>`:''}<td>${esc(GEN[S.students[k].gender]||S.students[k].gender)}</td><td>${R[k].marks.map(m=>`<span class="tag">${esc(m)}</span>`).join('')}</td></tr>`}).join('')||'<tr><td colspan="6" class="mut">Kein Schüler passt zur Suche.</td></tr>' }
 
@@ -338,15 +343,25 @@ function vCourses(p,st){ const cs=[...new Set(p.offers.map(o=>o.course))].sort((
   <tfoot><tr><td><b>Plätze gesamt</b><br><span class="mut">für ${st.n} Schüler</span></td>${p.days.map(d=>{const c=capOf(p,d),bad=c<st.n;return`<td><b style="color:var(--${bad?'bad':'ok'})">${c===Infinity?'unbegrenzt':c}</b><br><span class="mut">${bad?`${st.n-c} zu wenig`:'reicht aus'}</span></td>`}).join('')}</tr></tfoot></table></div>` }
 
 /* ---------- Wünsche ---------- */
-const wl=p=>{ const q=U.wq.trim().toLowerCase(); return byName(p.part.filter(k=>found(k,q)&&(!U.open||!hasW(p,k)||k===U.ws))) };
+/* Alle Teilnehmer, die zu Klasse und Stammgruppe passen; Suche und „Nur ohne Wünsche“ schränken nur die Liste weiter ein. */
+const wgroup=p=>p.part.filter(k=>fits(S.years[p.year][k],U.wg,U.wh));
+const wl=p=>{ const q=U.wq.trim().toLowerCase(); return byName(wgroup(p).filter(k=>found(k,q)&&(!U.open||!hasW(p,k)||k===U.ws))) };
+const wopen=p=>wgroup(p).filter(k=>!hasW(p,k)).length;
+/* Der gezeigte Schüler gehört zur Auswahl, damit niemand Wünsche beim falschen einträgt. Passt keiner, bleibt er stehen. */
+function wpick(p){ const g=wgroup(p), l=byName(g.length?g:p.part); if(!l.includes(U.ws)&&(g.length||!p.part.includes(U.ws)))U.ws=l.find(k=>!hasW(p,k))||l[0] }
 function vWishes(p,st){ if(!st.n||!st.nc)return`<div class="empty"><h2>Hier fehlt noch etwas</h2><p>Wünsche können Sie eintragen, sobald es Schüler und Kurse gibt.</p><button class="main" data-act="step" data-v="${st.n?2:1}">Zu ${STEP[st.n?2:1]}</button></div>`;
-  if(!p.part.includes(U.ws)){ const l=byName(p.part); U.ws=l.find(k=>!hasW(p,k))||l[0] }
-  const k=U.ws,r=S.years[p.year][k];
-  return`<div class="wish"><div class="wl"><input id="wq" type="search" placeholder="Name suchen" aria-label="Schüler suchen" value="${esc(U.wq)}"><label class="ck" style="margin-top:10px"><input type="checkbox" id="wo"${U.open?' checked':''}>Nur ohne Wünsche (${st.n-st.w})</label><ul id="wul"></ul></div>
-  <div class="wf"><div class="card"><div class="row"><h2>${esc(full(k))}</h2><span class="mut">Klasse ${r.grade}${r.marks.length?' · '+esc(r.marks.join(', ')):''}</span></div><p class="mut" style="margin:4px 0 16px">Tippen Sie die ersten Buchstaben und drücken Sie Enter. Jede Auswahl wird sofort gespeichert.</p>
+  const hs=homes(p.year); U.wh=homeLeft(U.wh,hs); wpick(p);
+  return`<div class="wish"><div class="wl"><input id="wq" type="search" placeholder="Name suchen" aria-label="Schüler suchen" value="${esc(U.wq)}">${gradeSel('wg',U.wg)}${homeSel('wh',U.wh,hs)}<label class="ck" style="margin-top:10px"><input type="checkbox" id="wo"${U.open?' checked':''}><span>Nur ohne Wünsche (<span id="wn">${wopen(p)}</span>)</span></label><ul id="wul"></ul></div>
+  <div class="wf">${wcard(p)}</div></div>` }
+function wcard(p){ const k=U.ws,r=S.years[p.year][k];
+  return`<div class="card"><div class="row"><h2>${esc(full(k))}</h2><span class="mut">${esc(['Klasse '+r.grade,r.group,r.marks.join(', ')].filter(Boolean).join(' · '))}</span></div><p class="mut" style="margin:4px 0 16px">Tippen Sie die ersten Buchstaben und drücken Sie Enter. Jede Auswahl wird sofort gespeichert.</p>
   ${p.days.map(d=>`<div class="day"><b>${DAY[d]}</b>${Array.from({length:p.max},(_,i)=>{const w=p.wishes[k]?.[d]||[],o=w[i]&&p.offers.find(o=>o.id===w[i]);return`<div class="f"><span aria-hidden="true">${i+1}. Wunsch</span><div class="cb"><input id="w${d}-${i}" data-cb="${d}" data-i="${i}" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="cbl" aria-label="${DAY[d]} ${i+1}. Wunsch" autocomplete="off" value="${o?esc(cname(o)):''}" placeholder="${i>w.length?'erst den '+i+'. Wunsch':'Kurs wählen'}"${i>w.length?' disabled':''}>${o?`<button class="x" tabindex="-1" data-act="wx" data-d="${d}" data-i="${i}" aria-label="${i+1}. Wunsch am ${DAY[d]} entfernen">×</button>`:''}</div></div>`}).join('')}</div>`).join('')}
-  <div class="row" style="border-top:1px solid var(--line);padding-top:16px"><button data-act="wprev">Voriger</button><span class="grow"></span><button class="main" id="wnext" data-act="wnext">Nächster Schüler</button></div></div></div></div>` }
+  <div class="row" style="border-top:1px solid var(--line);padding-top:16px"><button data-act="wprev">Voriger</button><span class="grow"></span><button class="main" id="wnext" data-act="wnext">Nächster Schüler</button></div></div>` }
 function wlist(){ const p=P(); $('#wul').innerHTML=wl(p).map(k=>`<li><button data-act="ws" data-v="${esc(k)}"${k===U.ws?' aria-current="true"':''}><i>${hasW(p,k)?TICK:''}</i>${esc(sname(k))}</button></li>`).join('')||'<li class="mut" style="padding:8px">Niemand gefunden.</li>' }
+/* Wechselt der gezeigte Schüler ohne den Fokus, sagt das nur diese unsichtbare Statusmeldung an. `render` leert sie. */
+const sayStudent=before=>{ if(before&&before!==U.ws)$('#say').textContent=`Angezeigt wird ${full(U.ws)}` };
+/* Die Auswahllisten bleiben dabei stehen: Neu gezeichnet verlören sie beim Tippen die bisherigen Buchstaben. */
+function wfilter(){ cbClose(); const p=P(),k=U.ws; wpick(p); $('#wn').textContent=wopen(p); wlist(); if(k!==U.ws){ const f=$('.wf'); f.innerHTML=wcard(p); f.scrollTop=0; sayStudent(k); options() } $('.wl [aria-current]')?.scrollIntoView({block:'nearest'}) }
 
 /* Zulässige Kurse je Tag kommen einmal je Schüler vom Kern, nicht bei jedem Tastendruck. */
 let OPT={key:'',days:null};
@@ -375,8 +390,8 @@ async function closing(){ invoke('closing_heard').catch(trouble); if(choosing){ 
   /* Bis alles gespeichert ist, lässt sich weiterarbeiten: auch darauf warten, ebenso auf ein abgeschicktes Formular, das vor dem Speichern noch nachfragt. Danach nimmt das Fenster nichts mehr an. */
   for(let last={};jobs||unsaved||last!==sent;){ last=sent; await Promise.allSettled([queue,sent,themes]) }
   const ready=before===undone; document.body.inert=ready; try{ await invoke('close',{ready}) }finally{ document.body.inert=false; leaving=false; caughtUp() } }
-function wmove(s){ const p=P(),l=U.open?byName(p.part).filter(k=>k===U.ws||!hasW(p,k)):wl(p); if(l.length<2)return toast(U.open?'Alle Schüler haben Wünsche.':'Kein weiterer Schüler in der Liste.');
-  U.ws=l[(l.indexOf(U.ws)+s+l.length)%l.length]; render(); $('.wl [aria-current]')?.scrollIntoView({block:'nearest'}); $('.wf input')?.focus() }
+function wmove(s){ const p=P(),g=wgroup(p),l=U.open?byName(g.filter(k=>k===U.ws||!hasW(p,k))):wl(p),i=l.indexOf(U.ws); if(!l.some(k=>k!==U.ws))return toast(U.open&&g.length&&!wopen(p)?`Alle Schüler${U.wg||U.wh?' dieser Auswahl':''} haben Wünsche.`:'Kein weiterer Schüler in der Liste.');
+  U.ws=i<0?l.at(s<0?-1:0):l[(i+s+l.length)%l.length]; render(); $('.wl [aria-current]')?.scrollIntoView({block:'nearest'}); $('.wf input')?.focus() }
 
 /* ---------- Verteilen und Listen ---------- */
 function vRun(p,st){ const li=(k,t,x,b='')=>`<li><span class="dot ${k}" aria-hidden="true">${k==='ok'?TICK:k==='info'?'i':'!'}</span><div class="grow"><b>${t}</b><p>${x}</p></div>${b}</li>`, go=(i,t)=>`<button data-act="step" data-v="${i}">${t}</button>`, r=p.result, ready=st.ready;
@@ -432,7 +447,7 @@ let deleting=false, opening=false; // gegen doppelte Klicks
 const A={
   async again(b){ b.disabled=true; await boot() },
   create(b){ b.disabled=true; return serial(async()=>{ try{ await core('create') }catch(e){ await failed(e) } await boot() }) },
-  open(b){ if(busy())return; const p=S.periods.find(p=>p.id===b.dataset.v); Object.assign(U,{pid:p.id,step:p.result&&!p.result.stale?5:1,q:'',fg:'',fh:'',ws:'',fail:null}); redraw(); refresh() },
+  open(b){ if(busy())return; const p=S.periods.find(p=>p.id===b.dataset.v); Object.assign(U,{pid:p.id,step:p.result&&!p.result.stale?5:1,q:'',fg:'',fh:'',wg:'',wh:'',ws:'',fail:null}); redraw(); refresh() },
   step(b){ if(busy())return; U.step=+b.dataset.v; redraw(); if(U.step===3)$$('.wf input').find(i=>!i.disabled&&!i.value)?.focus({preventScroll:true}); refresh() },
   newp(){ if(!busy())periodDlg() }, editp(){ if(!busy())periodDlg(P()) }, newc(){courseDlg()}, course(b){courseDlg(b.dataset.v)}, offer(b){offerDlg(b.dataset.v,+b.dataset.d,b.dataset.o)},
   years(){ if(!busy())yearsDlg() }, backup(){ if(!busy())backupDlg() },
@@ -449,7 +464,7 @@ const A={
     const plan=p.replaces==='plan', broken=p.replaces==='unreadable';
     if(!await box('Sicherung einspielen?',{html:`<p>${plan?'<b>Die Sicherung ersetzt Ihre jetzige Planung vollständig.</b> Mittagsband legt vorher automatisch eine Kopie davon an.':broken?'<b>Die Sicherung tritt an die Stelle Ihrer jetzigen Planung, die Mittagsband nicht lesen kann.</b> Die unlesbare Datei bleibt erhalten.':'Mittagsband übernimmt die Planung aus dieser Datei.'}</p>${compare(p.backup,plan&&p.current)}<p class="path">${esc(p.file)}</p>`},'Einspielen',plan||broken?'bad':'main'))return core('discard_backup',{id:p.id});
     await serial(async()=>{ let kept; try{ kept=(await block('Die Sicherung wird eingespielt …',async()=>{ choosing=true; try{ return await core('restore_backup',{id:p.id,stamp:stamp()}) }finally{ choosing=false } })).kept }catch(e){ if(e.code!=='conflict')return failed(e); undone++; await resync(); return box('Nicht eingespielt',e.message,'') }
-      $('#dlg').close(); Object.assign(U,{pid:'',step:1,q:'',fg:'',fh:'',ws:'',fail:null}); await boot();
+      $('#dlg').close(); Object.assign(U,{pid:'',step:1,q:'',fg:'',fh:'',wg:'',wh:'',ws:'',fail:null}); await boot();
       const where=kept?`<p>${plan?'Ihre vorherige Planung':'Die unlesbare Datei'} liegt weiterhin hier:</p><p class="path">${esc(kept)}</p>`:'';
       if(S)await box('Die Sicherung ist eingespielt',where?{html:where}:'Sie können jetzt weiterarbeiten.','');
       else await box('Eingespielt, aber nicht geöffnet',{html:`<p>Die Sicherung ist eingespielt. Die Planung ließ sich danach aber nicht öffnen. ${esc(START.error?.message||'Bitte starten Sie Mittagsband neu.')}</p>${where}`},''); $('[data-act=backup]')?.focus() }) },
@@ -479,7 +494,7 @@ document.addEventListener('click',e=>{ if(e.target.closest('[data-part]'))return
   if(!reloading())jobs?afterSaving(b):A[b.dataset.act](b) });
 document.addEventListener('change',async e=>{ const t=e.target;
   if(t.dataset.part){ const k=t.dataset.part,on=t.checked; await save('set_participation',{period:U.pid,student:k,included:on},`${full(k)} nimmt ${on?'':'nicht mehr '}teil.`)||$('#rows')&&rows(); $(`[data-part="${CSS.escape(k)}"]`)?.focus() }
-  if(t.id==='fg'){U.fg=t.value;rows()} if(t.id==='fh'){U.fh=t.value;rows()} if(t.id==='wo'){U.open=t.checked;wlist()} });
+  if(t.id==='fg'){U.fg=t.value;rows()} if(t.id==='fh'){U.fh=t.value;rows()} if(t.id==='wg'){U.wg=t.value;wfilter()} if(t.id==='wh'){U.wh=t.value;wfilter()} if(t.id==='wo'){U.open=t.checked;wlist()} });
 document.addEventListener('input',e=>{ const t=e.target; if(t.id==='q'){U.q=t.value;rows()} if(t.id==='wq'){U.wq=t.value;wlist()} if(t.dataset.cb)cbOpen(t) });
 document.addEventListener('focusin',e=>{ if(e.target.dataset?.cb)e.target.select() });
 document.addEventListener('focusout',e=>{ if(e.target.dataset?.cb)cbClose() });

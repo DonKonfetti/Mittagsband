@@ -87,12 +87,50 @@ fn clean_absolute(path: &Path) -> Result<PathBuf> {
         match component {
             std::path::Component::CurDir => {}
             std::path::Component::ParentDir => {
+                // Behind a link it leads to the parent of the link's target. Windows goes by the
+                // names alone, and `absolute` has already done so there. Asking for the
+                // whole way first refuses what the system would refuse.
+                std::fs::metadata(clean.join(".."))
+                    .and_then(|_| clean.canonicalize())
+                    .with_context(|| format!("Ordner vor „..“ öffnen: {}", clean.display()))
+                    .map(|real| clean = real)?;
                 clean.pop();
             }
             component => clean.push(component.as_os_str()),
         }
     }
     Ok(clean)
+}
+
+/// Make contents permanent. Some network drives on macOS refuse the request to empty the cache of
+/// the drive as well, which `sync_all` makes there; the plain one is all they offer.
+pub(crate) fn sync(file: &std::fs::File) -> std::io::Result<()> {
+    let result = file.sync_all();
+    #[cfg(target_vendor = "apple")]
+    if result.as_ref().is_err_and(sync_unsupported) {
+        use std::os::fd::AsRawFd;
+        // SAFETY: The descriptor belongs to `file`, which stays open during the call.
+        return match unsafe { libc::fsync(file.as_raw_fd()) } {
+            0 => Ok(()),
+            _ => Err(std::io::Error::last_os_error()),
+        };
+    }
+    result
+}
+
+/// Whether the drive cannot do it at all, as opposed to a failure.
+#[cfg(unix)]
+pub(super) fn sync_unsupported(error: &std::io::Error) -> bool {
+    let codes = [
+        libc::EINVAL,
+        libc::ENOSYS,
+        libc::ENOTSUP,
+        libc::EOPNOTSUPP,
+        libc::ENOTTY,
+    ];
+    error
+        .raw_os_error()
+        .is_some_and(|code| codes.contains(&code))
 }
 
 fn resolved_target(path: &Path) -> Option<PathBuf> {
@@ -167,6 +205,29 @@ mod tests {
             fs::write(&database, b"protected").unwrap();
             let through = link.join("../data.sqlite");
             assert!(export_target(dir.path(), &through, &database).is_err());
+            let target = export_target(dir.path(), &db, &link.join("../sicherung.json")).unwrap();
+            let expected = other.path().canonicalize().unwrap().join("sicherung.json");
+            assert_eq!(target, expected);
+
+            // The system refuses these as well.
+            let closed = other.path().join("ohne-suche");
+            fs::create_dir(&closed).unwrap();
+            let mode = std::os::unix::fs::PermissionsExt::from_mode(0o600);
+            fs::set_permissions(&closed, mode).unwrap();
+            // Not for root.
+            if fs::metadata(closed.join("..")).is_err() {
+                let target = closed.join("../sicherung.json");
+                assert!(export_target(dir.path(), &db, &target).is_err());
+            }
+            fs::write(other.path().join("datei"), "").unwrap();
+            let file = dir.path().join("dateilink");
+            std::os::unix::fs::symlink(other.path().join("datei"), &file).unwrap();
+            let gone = dir.path().join("lose");
+            std::os::unix::fs::symlink(other.path().join("fehlt"), &gone).unwrap();
+            for through in [file, gone, other.path().join("datei")] {
+                let target = through.join("../sicherung.json");
+                assert!(export_target(dir.path(), &db, &target).is_err());
+            }
         }
     }
 }

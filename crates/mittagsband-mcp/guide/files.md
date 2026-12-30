@@ -8,7 +8,7 @@ Kann der Benutzer dir eine Liste direkt zeigen, etwa Wünsche aus einer Tabelle,
 
 ## Schreiben
 
-`export_file` schreibt eine neue Datei und nennt nur Pfad und Umfang. Eine vorhandene Datei ersetzt es nie; nimm dann einen anderen Namen.
+`export_file` schreibt eine neue Datei und nennt nur Pfad und Umfang. Eine vorhandene Datei ersetzt es nie; nimm dann einen anderen Namen. Beim Fehler `backup_unconfirmed` ist die Datei da, der Datenträger hat sie aber nicht dauerhaft bestätigt; sag das dem Benutzer.
 
 | `kind` | Inhalt | Endung |
 | --- | --- | --- |

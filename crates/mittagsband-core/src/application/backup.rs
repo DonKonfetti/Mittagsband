@@ -1,5 +1,5 @@
 //! Full backups: verified reading, safe replacement and recovery of unreadable databases.
-use super::{LAST, Service, generations, parent, restored};
+use super::{LAST, Service, files, generations, parent, restored};
 use crate::{
     application::{Error, acquire_creation_lock, describe},
     context::Context,
@@ -27,10 +27,24 @@ pub enum Current {
     Missing,
 }
 
-/// Read and fully validate a backup without touching the current data.
+/// Read and fully validate a backup without touching the current data. Saving would refuse values
+/// that are nested too deeply, but only after the user has agreed, so they are refused here.
 pub fn read_backup(ctx: &Context, path: &Path) -> Result<Snapshot> {
+    read(ctx, path, |backup| store::check_depth(&backup.input))
+}
+
+/// `check` tells whether the backup is good enough for its purpose.
+fn read(
+    ctx: &Context,
+    path: &Path,
+    check: impl FnOnce(&Snapshot) -> Result<()>,
+) -> Result<Snapshot> {
     let file = File::open(path).map_err(|cause| unreadable(cause.into()))?;
-    decode_backup(ctx, file).map_err(|cause| {
+    let backup = decode_backup(ctx, file).and_then(|backup| {
+        check(&backup)?;
+        Ok(backup)
+    });
+    backup.map_err(|cause| {
         let code = describe(&cause).code;
         if ["canceled", "time_limit", "backup_too_large"].contains(&code.as_str()) {
             cause
@@ -180,6 +194,7 @@ impl Service {
     pub fn keep_copy(&self, ctx: &Context, snapshot: &Snapshot, name: &str) -> Result<PathBuf> {
         let directory = self.directory.join(super::exchange::BACKUPS);
         store::private_directory(&directory)?;
+        let opened = Directory::open(&directory)?;
         let mut file = NamedTempFile::with_prefix_in(".mittagsband-export-", &directory)?;
         store::private_file(file.path())?;
         encode_backup(ctx, &mut file, snapshot)?;
@@ -190,8 +205,11 @@ impl Service {
                 _ => format!("{name}-{number}.json"),
             });
             file = match file.persist_noclobber(&target) {
-                Ok(_) => {
-                    sync_directory(&directory)?;
+                Ok(copy) => {
+                    // Callers stop and report that there is no copy, so none may stay.
+                    opened.confirm(&copy).inspect_err(|_| {
+                        let _ = fs::remove_file(&target);
+                    })?;
                     return Ok(target);
                 }
                 Err(e) if e.error.kind() == ErrorKind::AlreadyExists => e.file,
@@ -211,7 +229,7 @@ fn publish(ctx: &Context, backup: &Snapshot, staged: &Path, target: &Path) -> Re
             "Wiederhergestellte Datenbank weicht von der Sicherung ab"
         );
     }
-    File::options().write(true).open(staged)?.sync_all()?;
+    files::sync(&File::options().write(true).open(staged)?)?;
     ctx.check()?;
     TempPath::try_from_path(staged)?
         .persist_noclobber(target)
@@ -304,57 +322,79 @@ pub(super) fn explain_reading(cause: anyhow::Error) -> anyhow::Error {
 /// Make sure the written file holds exactly `expected` before it gets its final name.
 pub(super) fn verify(ctx: &Context, file: &mut NamedTempFile, expected: &Snapshot) -> Result<()> {
     file.flush()?;
-    file.as_file().sync_all()?;
+    files::sync(file.as_file())?;
     ensure!(
-        read_backup(ctx, file.path())? == *expected,
+        // Other programs can store deeper values than we do; a backup has to keep them.
+        read(ctx, file.path(), |_| Ok(()))? == *expected,
         "Zurückgelesene Sicherung weicht vom gespeicherten Stand ab"
     );
     Ok(())
 }
 
+/// Write a file that appears complete or not at all.
+pub(super) fn write(
+    ctx: &Context,
+    target: &Path,
+    overwrite: bool,
+    fill: impl FnOnce(&mut NamedTempFile) -> Result<()>,
+) -> Result<()> {
+    let parent = parent(target);
+    let directory = Directory::open(parent)?;
+    let mut file = NamedTempFile::with_prefix_in(".mittagsband-export-", parent)?;
+    fill(&mut file)?;
+    file.flush()?;
+    // Backups often go to removable media that are unplugged right afterwards.
+    files::sync(file.as_file())?;
+    ctx.check()?;
+    let file = if overwrite {
+        file.persist(target)?
+    } else {
+        persist_new(file, target)?
+    };
+    directory.confirm(&file).map_err(|cause| {
+        cause.context(Error::new(
+            "backup_unconfirmed",
+            "Die Datei liegt am gewählten Ort, aber der Datenträger hat nicht bestätigt, dass sie dort dauerhaft gespeichert ist. Bitte prüfen Sie die Datei oder speichern Sie noch einmal an einem anderen Ort.",
+        ))
+    })
+}
+
 /// Give a finished export its name without replacing anything.
-pub(super) fn persist_new(file: NamedTempFile, target: &Path) -> Result<()> {
-    let Err(failed) = file.persist_noclobber(target) else {
-        return Ok(());
+fn persist_new(file: NamedTempFile, target: &Path) -> Result<File> {
+    let failed = match file.persist_noclobber(target) {
+        Ok(file) => return Ok(file),
+        Err(failed) => failed,
     };
     if failed.error.kind() == ErrorKind::AlreadyExists {
         return Err(exists());
     }
-    // Some drives cannot rename without replacing, but all can refuse existing files.
-    copy_new(&fs::read(failed.file.path())?, target, File::sync_all)
+    persist_reserved(failed.file, target)
 }
 
-fn copy_new(
-    contents: &[u8],
-    target: &Path,
-    finish: impl FnOnce(&File) -> std::io::Result<()>,
-) -> Result<()> {
-    let mut options = File::options();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut copy = options.open(target).map_err(|cause| match cause.kind() {
+/// Some drives cannot rename without replacing, but all can refuse existing files. So an empty
+/// file reserves the name until the finished one replaces it. A crash leaves at most that behind,
+/// never an incomplete backup.
+fn persist_reserved(file: NamedTempFile, target: &Path) -> Result<File> {
+    let reserved = File::options().write(true).create_new(true).open(target);
+    reserved.map_err(|cause| match cause.kind() {
         ErrorKind::AlreadyExists => exists(),
         _ => cause.into(),
     })?;
-    let copied = (|| {
-        copy.write_all(contents)?;
-        finish(&copy)?;
-        ensure!(
-            fs::read(target)? == contents,
-            "Kopierte Sicherung weicht ab"
-        );
-        Ok(())
-    })();
-    if copied.is_err() {
-        // An incomplete backup must not look like a good one. Someone else's file stays.
-        let ours = same_file::Handle::from_file(copy)?;
-        if same_file::Handle::from_path(target).is_ok_and(|there| there == ours) {
-            drop(ours);
+    replace_reservation(file, target)
+}
+
+fn replace_reservation(file: NamedTempFile, target: &Path) -> Result<File> {
+    // Someone else's file stays.
+    let ours = || fs::symlink_metadata(target).is_ok_and(|meta| meta.is_file() && meta.len() == 0);
+    if !ours() {
+        return Err(exists());
+    }
+    file.persist(target).map_err(|failed| {
+        if ours() {
             let _ = fs::remove_file(target);
         }
-    }
-    copied
+        failed.error.into()
+    })
 }
 
 fn exists() -> anyhow::Error {
@@ -365,19 +405,46 @@ fn exists() -> anyhow::Error {
     .into()
 }
 
-/// Make new names in a directory permanent. Windows has no counterpart, and some network drives
-/// do not support it.
-pub(super) fn sync_directory(path: &Path) -> Result<()> {
+/// Makes new names in a directory permanent. Opened before anything is written, so that a
+/// directory without read access is refused in time. Windows cannot do that.
+struct Directory {
     #[cfg(unix)]
-    match File::open(path).and_then(|directory| directory.sync_all()) {
-        Err(e) if ![ErrorKind::InvalidInput, ErrorKind::Unsupported].contains(&e.kind()) => {
-            return Err(anyhow::Error::new(e).context("Ordner dauerhaft speichern"));
-        }
-        _ => {}
+    handle: File,
+}
+
+impl Directory {
+    #[cfg(unix)]
+    fn open(path: &Path) -> Result<Self> {
+        let handle = File::open(path).context("Ordner öffnen")?;
+        Ok(Self { handle })
     }
     #[cfg(not(unix))]
-    let _ = path;
-    Ok(())
+    fn open(_: &Path) -> Result<Self> {
+        Ok(Self {})
+    }
+
+    /// Make the new name of `file` permanent. Windows keeps it with the file, so that needs
+    /// another request after the renaming.
+    fn confirm(&self, file: &File) -> Result<()> {
+        files::sync(file).context("Datei unter neuem Namen dauerhaft speichern")?;
+        self.sync()
+    }
+
+    /// Some network drives do not support it.
+    fn sync(&self) -> Result<()> {
+        #[cfg(unix)]
+        match files::sync(&self.handle) {
+            Err(e) if !files::sync_unsupported(&e) => {
+                return Err(anyhow::Error::new(e).context("Ordner dauerhaft speichern"));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
+fn sync_directory(path: &Path) -> Result<()> {
+    Directory::open(path)?.sync()
 }
 
 /// Whether neither a database nor remains of one are there. Dangling links count as well.

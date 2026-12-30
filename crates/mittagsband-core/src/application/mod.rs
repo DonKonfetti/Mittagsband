@@ -4,7 +4,7 @@ use crate::{
     model::{self, Dataset, Participation},
     store::{Effects, Losses, PreparedChange, Snapshot, Store},
 };
-use anyhow::{Context as _, Result};
+use anyhow::Result;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
@@ -18,7 +18,7 @@ mod commit_tests;
 mod drafts;
 mod error;
 mod exchange;
-mod files;
+pub(crate) mod files;
 mod lock;
 mod marks;
 mod operations;
@@ -194,11 +194,17 @@ impl Service {
             target = files::export_target(&self.directory, &database, &target)?;
         }
         let name = target.file_name().unwrap_or_default();
-        let json = target
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("json"));
+        let json = |path: &Path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            // Windows drops these at the end.
+            let name = name.trim_end_matches([' ', '.']).to_ascii_lowercase();
+            name.ends_with(".json")
+        };
+        // A backup beside a database that is called .json itself would be taken for the current
+        // plan. The rest of the name does not matter, as drives compare names differently.
+        let beside = || same_file::is_same_file(parent(&target), parent(&base)).unwrap_or(true);
         anyhow::ensure!(
-            json || numbers_in(name).is_empty(),
+            numbers_in(name).is_empty() || json(&target) && !(json(&base) && beside()),
             "Dieser Dateiname ist für wiederhergestellte Planungen vorgesehen"
         );
         Ok(target)
@@ -390,31 +396,32 @@ impl Service {
         input.school_years.retain(|y| y.start_year != year);
         self.prepare_change(ctx, expected, input)
     }
-    pub fn export_backup(&self, ctx: &Context, destination: &Path) -> Result<()> {
+    /// Returns where the backup is. An error means that the destination is unchanged, except for
+    /// the code `backup_unconfirmed`.
+    pub fn export_backup(&self, ctx: &Context, destination: &Path) -> Result<PathBuf> {
         self.export(ctx, destination, true)
     }
     /// Like [`Self::export_backup`], but fails if the destination exists.
-    pub fn export_new_backup(&self, ctx: &Context, destination: &Path) -> Result<()> {
+    pub fn export_new_backup(&self, ctx: &Context, destination: &Path) -> Result<PathBuf> {
         self.export(ctx, destination, false)
     }
-    fn export(&self, ctx: &Context, destination: &Path, overwrite: bool) -> Result<()> {
-        use std::io::Write;
+    fn export(&self, ctx: &Context, destination: &Path, overwrite: bool) -> Result<PathBuf> {
         let target = self.export_target(destination)?;
-        let snapshot = self.snapshot(ctx)?;
-        let parent = target.parent().context("Exportverzeichnis fehlt")?;
-        let mut file = tempfile::NamedTempFile::with_prefix_in(".mittagsband-export-", parent)?;
-        crate::store::encode_backup(ctx, &mut file, &snapshot)?;
-        backup::verify(ctx, &mut file, &snapshot)?;
-        file.flush()?;
-        // Backups often go to removable media that are unplugged right afterwards.
-        file.as_file().sync_all()?;
-        ctx.check()?;
-        if overwrite {
-            file.persist(&target)?;
-        } else {
-            backup::persist_new(file, &target)?;
-        }
-        backup::sync_directory(parent)
+        let snapshot = self.snapshot(ctx).map_err(backup::explain_reading)?;
+        backup::write(ctx, &target, overwrite, |file| {
+            crate::store::encode_backup(ctx, &mut *file, &snapshot)?;
+            backup::verify(ctx, file, &snapshot)
+        })?;
+        Ok(target)
+    }
+    /// Like [`Self::export_backup`], but only the planning data without any results.
+    pub fn export_input(&self, ctx: &Context, destination: &Path) -> Result<PathBuf> {
+        let target = self.export_target(destination)?;
+        let snapshot = self.snapshot(ctx).map_err(backup::explain_reading)?;
+        backup::write(ctx, &target, true, |file| {
+            model::encode(ctx, file, &snapshot.input)
+        })?;
+        Ok(target)
     }
 }
 

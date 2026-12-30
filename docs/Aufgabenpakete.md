@@ -21,8 +21,8 @@ Entscheidung vom 23.12.2026: Es gibt noch keine Benutzer und keine alten Dateien
 
 **Bis zur ausstehenden Abnahme gehören keine echten Schülerdaten in die Oberfläche.**
 
-- [ ] **T4 – Datensicherung, manuelle Abnahme** (erst nach M1 der MCP-Anbindung, weil M1 den Code der Oberfläche ändert)**:** Screenreader, echte Dateidialoge und Bedienung unter Windows und macOS, dort auch „Beenden“ während einer Sicherung. Die letzten Korrekturen an der Sicherung hat niemand unabhängig geprüft.
-- [ ] **T2 – Schuljahresplanung:** Test durch den Benutzer (Schuljahre, Perioden, Übernahme, Löschen).
+- [ ] **T4 – Datensicherung, manuelle Abnahme** (erst nach M1 der MCP-Anbindung, weil M1 den Code der Oberfläche ändert)**:** echte Dateidialoge und Bedienung unter Windows und macOS, dort auch „Beenden“ während einer Sicherung, nach der [Schrittliste](Desktop-Abnahme.md). Screenreader werden nicht geprüft; das hat der Benutzer am 30.12.2026 entschieden. Der Review vom 30.12.2026 hat die Sicherung in drei Runden unabhängig geprüft; nur die kleinen Korrekturen aus der letzten Runde hat danach niemand mehr geprüft.
+- [ ] **T2 – Schuljahresplanung:** Test durch den Benutzer (Schuljahre, Perioden, Übernahme, Löschen), Teil A derselben [Schrittliste](Desktop-Abnahme.md).
 - [ ] **T5 – Weitergabe der Programme** ([Issue 20](https://github.com/DonKonfetti/Mittagsband/issues/20))**:** CLI, MCP-Server und Oberfläche bei Releases gemeinsam in einem Paket anbieten: `.rpm` und `.deb` für Linux/x64, `.zip` für Windows/x64, `.zip` mit `Mittagsband.app` für macOS/ARM64. Ein AppImage gibt es nicht, damit WebKitGTK nicht mitverteilt wird. Uploads gibt es nur bei Releases; Läufe für Pull Requests und `main` laden weder Pakete noch Programme hoch.
   - Erledigt: Lizenzhinweise für Rust-Standardbibliothek, MPL-Quellen, WebView2-Loader, `highs-sys` und SQLite; Bedingungen der statischen Visual-C++-Laufzeit geprüft. Ergebnis und Belege: [Lizenzprüfung](Lizenzprüfung-HiGHS.md).
   - Entschieden am 27.12.2026: Die [Visual-C++-Laufzeit](Lizenzprüfung-HiGHS.md#statische-visual-c-laufzeit) bleibt statisch gelinkt. Microsofts Liste nennt einen Teil der eingebundenen Bibliotheken nicht; dieses Risiko nimmt das Projekt an.
@@ -41,6 +41,7 @@ Nicht enthalten sind Import und Export in der Oberfläche und weitere Einstellun
 - Das Aufräumen löscht eine Datei `database.sqlite` in einem Ordner, der wie der eigene Zwischenordner `.mittagsband.sqlite.neu-…` heißt.
 - Lässt sich nach dem Einspielen der neue Dateiname nicht dauerhaft bestätigen, meldet das Programm trotzdem Erfolg. Nach einem Stromausfall wäre schlimmstenfalls die Sicherung erneut einzuspielen; die alte Datei ist noch da.
 - Stimmt der Benutzer im Dateidialog dem Überschreiben zu, prüft das Programm nicht, ob dort inzwischen eine andere Datei liegt.
+- Manche Laufwerke können eine Datei nicht umbenennen, ohne eine vorhandene zu ersetzen. Dort reserviert Mittagsband einen neuen Namen, auch beim Export durch KI-Agenten, kurz mit einer leeren Datei. Legt ein anderes Programm in genau diesem Augenblick eine eigene Datei unter demselben Namen an, kann sie ersetzt werden.
 - Ein harter Verweis auf eine Datenbank gilt als eigene Planung mit eigener Sperre. Solche Dateien abzuweisen, könnte Datenordner sperren, die ein Sicherungsprogramm über harte Verweise sichert.
 - Antwortet ein Laufwerk nach einer Minute nicht, lässt sich das Fenster schließen. Ob die Sicherung noch fertig wurde, zeigt sich erst beim nächsten Blick auf die Datei.
 - Scheitert unter Linux ohne Desktop-Portal ein gestartetes `zenity`, sieht das wie „Abbrechen“ aus.

@@ -10,7 +10,7 @@ use crate::{
     model,
     store::{self, Snapshot},
 };
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::{
     ffi::OsStr,
@@ -18,7 +18,6 @@ use std::{
     io::{ErrorKind, Write},
     path::{Component, Path, PathBuf},
 };
-use tempfile::NamedTempFile;
 
 const OWN: &str = "austausch";
 pub(super) const BACKUPS: &str = "sicherungen";
@@ -364,26 +363,22 @@ fn lists(
 
 /// The file appears complete or not at all.
 fn write_new(ctx: &Context, target: &Path, bytes: &[u8]) -> Result<()> {
-    let parent = target.parent().context("Exportordner fehlt")?;
-    let mut file = NamedTempFile::with_prefix_in(".mittagsband-export-", parent)?;
-    file.write_all(bytes)?;
-    file.flush()?;
-    file.as_file().sync_all()?;
-    ensure!(
-        fs::read(file.path())? == bytes,
-        "Geschriebene Datei weicht vom Inhalt ab"
-    );
-    ctx.check()?;
-    backup::persist_new(file, target).map_err(|cause| {
+    let written = backup::write(ctx, target, false, |file| {
+        file.write_all(bytes)?;
+        file.flush()?;
+        ensure!(
+            fs::read(file.path())? == bytes,
+            "Geschriebene Datei weicht vom Inhalt ab"
+        );
+        Ok(())
+    });
+    written.map_err(|cause| {
         if super::describe(&cause).code == "backup_exists" {
             exists()
         } else {
             cause
         }
-    })?;
-    // The file is there. A failure now must not pass for a missing one.
-    let _ = backup::sync_directory(parent);
-    Ok(())
+    })
 }
 
 #[cfg(test)]

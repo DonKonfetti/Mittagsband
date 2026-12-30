@@ -34,6 +34,7 @@ use std::{
 };
 use tauri::{
     Manager, RunEvent, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent,
+    menu::{Menu, MenuItem},
 };
 
 const HELP: &str = "Mittagsband – Kursplanung am eigenen Rechner
@@ -649,6 +650,39 @@ fn report_error(kind: &str, positions: Vec<(u32, u32)>) {
     logging::page_error(kind, &positions);
 }
 
+const QUIT: &str = "quit";
+
+/// Das übliche Menü von macOS. Sein „Beenden“ würde das Programm sofort beenden, auch während einer
+/// Sicherung oder vor dem Speichern der letzten Wünsche. Das eigene schließt stattdessen das
+/// Fenster, mit denselben Rückfragen. Im Dock und beim Abmelden bleibt nur `App::shut_down`.
+fn macos_menu<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<Menu<R>> {
+    let menu = Menu::default(app)?;
+    let items = menu.items()?;
+    if let Some(program) = items.first().and_then(|item| item.as_submenu())
+        && let Some(quit) = program.items()?.last()
+    {
+        program.remove(quit)?;
+        let text = "Mittagsband beenden";
+        program.append(&MenuItem::with_id(app, QUIT, text, true, Some("Cmd+Q"))?)?;
+    }
+    Ok(menu)
+}
+
+/// Nicht in `configure`: Das Menü darf unter macOS nur im Hauptthread entstehen, Tests laufen woanders.
+fn with_menu<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
+    if !cfg!(target_os = "macos") {
+        return builder;
+    }
+    builder.menu(macos_menu).on_menu_event(|app, event| {
+        if event.id() == QUIT
+            && let Some(window) = app.get_webview_window("main")
+            && let Err(error) = window.close()
+        {
+            eprintln!("Fenster schließen: {error}");
+        }
+    })
+}
+
 fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>, app: Shared) -> tauri::Builder<R> {
     let builder = builder
         .manage(theme::Chosen::new(app.theme()))
@@ -759,7 +793,7 @@ fn start() -> anyhow::Result<()> {
     });
     let webview_data = temporary.as_ref().map(|d| d.path().join("webview"));
     let mut shutdown = Some(app.clone());
-    configure(tauri::Builder::default(), app)
+    configure(with_menu(tauri::Builder::default()), app)
         .setup(move |tauri| {
             let chosen = tauri.state::<theme::Chosen>();
             #[cfg(target_os = "linux")]

@@ -1,4 +1,4 @@
-use anyhow::{Result, bail};
+use anyhow::Result;
 use std::fs;
 #[cfg(not(windows))]
 use std::fs::OpenOptions;
@@ -7,10 +7,17 @@ pub(super) fn prepare(path: &Path) -> Result<()> {
     if let Ok(meta) = fs::metadata(path)
         && !meta.is_file()
     {
-        bail!("Datenbankpfad ist keine reguläre Datei: {}", path.display());
+        return Err(irregular(format!(
+            "Datenbankpfad ist keine reguläre Datei: {}",
+            path.display()
+        )));
     }
     private_file(path)?;
     sidecars(path)
+}
+/// An error of the file system: it says nothing about the contents of the database.
+fn irregular(message: String) -> anyhow::Error {
+    std::io::Error::other(message).into()
 }
 /// Existing directories keep their permissions.
 pub(crate) fn private_directory(path: &Path) -> Result<()> {
@@ -58,7 +65,9 @@ pub(super) fn sidecars(path: &Path) -> Result<()> {
         let exists = match fs::metadata(&name) {
             Ok(m) => {
                 if !m.is_file() {
-                    bail!("Datenbank-Begleitdatei {suffix} ist keine reguläre Datei");
+                    return Err(irregular(format!(
+                        "Datenbank-Begleitdatei {suffix} ist keine reguläre Datei"
+                    )));
                 }
                 true
             }

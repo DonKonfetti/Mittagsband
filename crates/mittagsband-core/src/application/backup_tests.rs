@@ -489,11 +489,17 @@ fn an_inaccessible_directory_is_explained() {
     permit(0o700).unwrap();
 }
 
+fn finished(directory: &Path) -> NamedTempFile {
+    let mut file = NamedTempFile::new_in(directory).unwrap();
+    file.write_all(b"Sicherung").unwrap();
+    file
+}
+
 #[test]
 fn the_fallback_for_simple_drives_is_private_and_never_overwrites() {
     let directory = tempfile::tempdir().unwrap();
     let target = directory.path().join("sicherung.json");
-    copy_new(b"Sicherung", &target, File::sync_all).unwrap();
+    persist_reserved(finished(directory.path()), &target).unwrap();
     assert_eq!(fs::read(&target).unwrap(), b"Sicherung");
     #[cfg(unix)]
     {
@@ -501,26 +507,115 @@ fn the_fallback_for_simple_drives_is_private_and_never_overwrites() {
         let mode = fs::metadata(&target).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
     }
-    fs::write(&target, "wichtig").unwrap();
-    let result = copy_new(b"Sicherung", &target, File::sync_all);
-    assert_eq!(error_code(result), "backup_exists");
-    assert_eq!(fs::read(&target).unwrap(), b"wichtig");
+    for existing in ["wichtig", ""] {
+        fs::write(&target, existing).unwrap();
+        let result = persist_reserved(finished(directory.path()), &target);
+        assert_eq!(error_code(result), "backup_exists");
+        assert_eq!(fs::read(&target).unwrap(), existing.as_bytes());
+    }
+    assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
 }
 
 #[test]
 fn a_failed_fallback_removes_only_its_own_file() {
     let directory = tempfile::tempdir().unwrap();
     let target = directory.path().join("sicherung.json");
-    let failure = || std::io::Error::other("Datenträger entfernt");
-    assert!(copy_new(b"Sicherung", &target, |_| Err(failure())).is_err());
+    // The finished file has disappeared, as if the drive had been removed.
+    let lost = finished(directory.path());
+    fs::remove_file(lost.path()).unwrap();
+    assert!(persist_reserved(lost, &target).is_err());
     assert!(!target.exists());
-    let other = directory.path().join("andere");
-    fs::write(&other, "fremd").unwrap();
-    let result = copy_new(b"Sicherung", &target, |_| {
-        fs::rename(&target, directory.path().join("weg"))?;
-        fs::rename(&other, &target)?;
-        Err(failure())
-    });
-    assert!(result.is_err());
+    // Someone else has replaced the reservation meanwhile.
+    fs::write(&target, "fremd").unwrap();
+    let result = replace_reservation(finished(directory.path()), &target);
+    assert_eq!(error_code(result), "backup_exists");
     assert_eq!(fs::read(&target).unwrap(), b"fremd");
+}
+
+#[test]
+fn a_locked_plan_is_not_blamed_on_the_destination() {
+    let (_dir, app, _) = setup();
+    let target = app.directory.join("sicherung.json");
+    let db = Connection::open(&app.db_path).unwrap();
+    db.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    for result in [
+        app.export_backup(&context(), &target),
+        app.export_input(&context(), &target),
+    ] {
+        assert_eq!(error_code(result), "database_in_use");
+    }
+    assert!(!target.exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_directory_that_cannot_be_synced_is_refused_before_anything_changes() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_dir, app, _) = setup();
+    let place = tempfile::tempdir().unwrap();
+    let target = place.path().join("sicherung.json");
+    fs::write(&target, "vorherige").unwrap();
+    let permit = |path: &Path, mode| {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    permit(place.path(), 0o300);
+    // Root may read everything.
+    if fs::read_dir(place.path()).is_err() {
+        assert!(app.export_backup(&context(), &target).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"vorherige");
+    }
+    permit(place.path(), 0o700);
+    assert_eq!(fs::read_dir(place.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn an_obstacle_next_to_the_plan_is_no_damage() {
+    let (_dir, app, backup) = setup();
+    let obstacle = with_suffix(&app.db_path, "-shm");
+    fs::create_dir(&obstacle).unwrap();
+    assert_eq!(error_code(app.inspect(&context())), "database_unreadable");
+    fs::remove_dir(&obstacle).unwrap();
+    assert_eq!(app.snapshot(&context()).unwrap(), backup);
+}
+
+#[test]
+fn an_export_never_becomes_the_plan() {
+    let (_source, _, backup) = setup();
+    let dir = tempfile::tempdir().unwrap();
+    let app = Service::new(dir.path(), Some(dir.path().join("Planung.json")));
+    app.restore_beside(&context(), &Current::Missing, &backup)
+        .unwrap();
+    for name in [
+        "Planung-wiederhergestellt-1.json",
+        "planung-Wiederhergestellt-7.JSON",
+        // Some drives take differently composed letters for the same name.
+        "Pla\u{308}ne-wiederhergestellt-1.json",
+    ] {
+        let target = dir.path().join(name);
+        assert!(app.export_backup(&context(), &target).is_err(), "{name}");
+        assert!(!target.exists());
+    }
+    // Windows takes this for the same extension.
+    let padded = Service::new(dir.path(), Some(dir.path().join("Planung.json ")));
+    let target = dir.path().join("Planung-wiederhergestellt-1.json");
+    assert!(padded.export_target(&target).is_err());
+    // Harmless anywhere else.
+    let elsewhere = tempfile::tempdir().unwrap();
+    let target = elsewhere.path().join("Planung-wiederhergestellt-1.json");
+    assert_eq!(app.export_backup(&context(), &target).unwrap(), target);
+    assert_eq!(app.snapshot(&context()).unwrap(), backup);
+}
+
+#[test]
+fn a_backup_nested_too_deeply_is_refused_while_reading() {
+    let (dir, _, mut backup) = setup();
+    let deep = format!("{}{}", "[".repeat(1_500), "]".repeat(1_500));
+    let deep = crate::domain::parse_json_value(&deep).unwrap();
+    backup.input.students[0]
+        .attributes
+        .insert("tief".into(), deep);
+    let file = dir.path().join("tief.json");
+    let text = crate::domain::canonical_json(&backup).unwrap();
+    fs::write(&file, text).unwrap();
+    assert_eq!(error_code(read_backup(&context(), &file)), "backup_invalid");
 }

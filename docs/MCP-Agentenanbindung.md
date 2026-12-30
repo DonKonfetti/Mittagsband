@@ -1,6 +1,6 @@
 # Steuerung durch KI-Agenten über MCP – Konzept
 
-**Status:** Konzept vom 23.12.2026, am 25.12.2026 vom Benutzer freigegeben. Umgesetzt sind M1, die [Operationen im Kern](#operationen-in-prepare_changes), M2, M3 und M4: Der [Server](../crates/mittagsband-mcp/README.md) liest und ändert die Planung und verteilt. Von M5 gibt es die [Einrichtung](MCP-Einrichtung.md); die [Abnahme](MCP-Abnahme.md) mit Claude Desktop und ChatGPT-Desktop ist unter Windows erfolgt und steht unter macOS aus. Die Einzelheiten dürfen sich bei der Umsetzung ändern, die Punkte unter [Entscheidungen](#entscheidungen) nur mit seiner Zustimmung. Der Abgleich mit dem Code gilt für den Stand mit Stammgruppen und eingebautem HiGHS. Den Arbeitsstand führen die [Aufgabenpakete](Aufgabenpakete.md#offen--mcp-server-über-stdio).
+**Status:** Konzept vom 23.12.2026, am 25.12.2026 vom Benutzer freigegeben. Umgesetzt sind M1, die [Operationen im Kern](#operationen-in-prepare_changes), M2, M3 und M4: Der [Server](../crates/mittagsband-mcp/README.md) liest und ändert die Planung und verteilt. Von M5 gibt es die [Einrichtung](MCP-Einrichtung.md); die [Abnahme](MCP-Abnahme.md) mit Claude Desktop und ChatGPT-Desktop ist unter Windows erfolgt; unter macOS ist der Musterablauf mit beiden erfolgreich. Die Einzelheiten dürfen sich bei der Umsetzung ändern, die Punkte unter [Entscheidungen](#entscheidungen) nur mit seiner Zustimmung. Der Abgleich mit dem Code gilt für den Stand mit Stammgruppen und eingebautem HiGHS. Den Arbeitsstand führen die [Aufgabenpakete](Aufgabenpakete.md#offen--mcp-server-über-stdio).
 
 ## Ziel
 
@@ -525,7 +525,7 @@ Geprüft mit Claude Code 2.1.358 und Codex 0.180.0 am 27.12.2026:
 
 ### Pakete der Hersteller
 
-`.mcpb` enthält das fertige Programm und erspart Claude-Desktop-Nutzern jede Konfiguration. Je Plattform entsteht ein Paket; `scripts/mcpb.py` packt es mit den Lizenzhinweisen. Das Manifest besteht die Prüfung des offiziellen Werkzeugs `@anthropic-ai/mcpb` 2.1.2. Claude Desktop ersetzt einen leeren Ordner nur innerhalb eines längeren Texts, deshalb steht im Manifest `--data-dir=${user_config.data_dir}`. Offen ist, ob Windows und macOS das Programm darin blockieren; das zeigt die [Abnahme](MCP-Abnahme.md). Die Desktop-App ohne Apple-Zertifikat blockiert macOS beim ersten Start.
+`.mcpb` enthält das fertige Programm und erspart Claude-Desktop-Nutzern jede Konfiguration. Je Plattform entsteht ein Paket; `scripts/mcpb.py` packt es mit den Lizenzhinweisen. Das Manifest besteht die Prüfung des offiziellen Werkzeugs `@anthropic-ai/mcpb` 2.1.2. Claude Desktop ersetzt einen leeren Ordner nur innerhalb eines längeren Texts, deshalb steht im Manifest `--data-dir=${user_config.data_dir}`. Bei der [Abnahme](MCP-Abnahme.md#ergebnisse) unter Windows und macOS lief es; eine Blockade durch das System wurde nicht gemeldet. Die Desktop-App ohne Apple-Zertifikat blockiert macOS beim ersten Start.
 
 Plugins für Claude Code, Codex und Antigravity könnten zusätzlich eine Arbeitsanleitung (*Skill*) mitliefern. Sie lohnen sich erst, wenn sich zeigt, dass Anweisungen und Handbuch nicht reichen.
 

@@ -14,4 +14,11 @@ await measure('Wunsch im Kern speichern',`const p=P(),o=p.offers.filter(o=>o.day
 await measure('Teilnahme speichern (Anzeige samt Kern)',`const k=P().part[0],o=!P().wishes[k]||n;const r=await core('set_participation',{period:U.pid,student:Object.keys(S.years[P().year])[5],included:n%2===1,confirmed:true});S=r.saved;render()`,1000);
 await measure('Kursmatrix aufbauen',`A.step({dataset:{v:2}})`,100);
 await measure('Schülerübernahme öffnen',`const x={id:null,name:'Neu',start:'2027-09-01',end:'2028-01-31',days:[1],wishes:2,source:null,students:[]};takeDlg(x,await core('plan_period',{period:x}))`,500);
+// Teilnahme und Wünsche haben sich geändert, die Listen brauchen eine neue Verteilung.
+await a.run(`document.querySelector('#dlg').close();A.run()`);
+await a.until(`U.busy||document.querySelector('#ask[open]')`,'Verteilen beginnt');
+await a.run(`document.querySelector('#ask[open] [data-r="1"]')?.click()`);
+await a.until(`!U.busy&&U.step===5&&document.querySelector('.lists div')`,'Verteilen',120000);
+await measure('Listen: Kurstag wechseln',`const d=P().days;A.ld({dataset:{v:d[n%d.length]}})`,200);
+await measure('Listen: Nach Kurs',`A.lt({dataset:{v:'s'}});A.lt({dataset:{v:'k'}})`,400);
 await a.close();

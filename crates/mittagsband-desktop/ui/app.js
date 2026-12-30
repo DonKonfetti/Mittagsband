@@ -320,7 +320,9 @@ function start(){ const page=(title,text,button='')=>`<div class="empty"><h2>${t
 function nav(){ const years=S?Object.keys(S.years).map(Number).sort((a,b)=>b-a):[];
   $('#nav').innerHTML=`<div class="brand">${LOGO}Mittagsband</div>`+(S&&S.periods.length?'<button class="new" data-act="newp">+ Neue Periode</button>':'')+years.map(y=>{ const l=newest().filter(p=>p.year===y); return`<h3>Schuljahr ${yl(y)}</h3>`+(l.map(q=>`<button data-act="open" data-v="${esc(q.id)}"${q.id===U.pid?' aria-current="page"':''}>${esc(q.name)}<small>${q.result?(q.result.stale?'Verteilung veraltet':'Verteilt'):'In Vorbereitung'}</small></button>`).join('')||'<p>Keine Periode</p>') }).join('')+`<div class="low">${S&&!START.examples?'<button data-act="backup">Daten sichern</button>':''}${years.length?'<button data-act="years">Schuljahre verwalten</button>':''}<button data-act="settings">Einstellungen</button><button data-act="about">Über Mittagsband</button></div>` }
 function render(){ $('#say').textContent=''; if(S&&!P())Object.assign(U,{pid:newest()[0]?.id??'',wg:'',wh:'',ws:'',step:1,fail:null}); if(!S||!P())return start();
-  const p=P(), st=state(p); nav();
+  const p=P(), st=state(p), hs=homes(p.year); nav();
+  /* Beide Filter in jedem Schritt prüfen: Sonst griffe eine entfallene Stammgruppe wieder, sobald sie neu eingetragen wird. */
+  U.fh=homeLeft(U.fh,hs); U.wh=homeLeft(U.wh,hs);
   const old=$('#body'), top=old?.dataset.k===U.pid+U.step?old.scrollTop:0, wtop=$('.wl ul')?.scrollTop;
   $('#main').innerHTML=`<div class="top"><div class="row"><h1>${esc(p.name)} ${yl(p.year)}</h1><span class="mut">${de(p.start)} bis ${de(p.end)}</span><button class="quiet" data-act="editp" aria-label="Periode bearbeiten">Bearbeiten</button></div><div class="steps">${steps(st)}</div></div>
   <div id="body" data-k="${esc(U.pid+U.step)}">${[0,vStudents,vCourses,vWishes,vRun,vLists][U.step](p,st)}</div>${U.step<4?`<div class="foot"><button${U.step===3?'':' class="main"'} data-act="step" data-v="${U.step+1}">Weiter zu ${STEP[U.step+1]}</button></div>`:''}`;
@@ -328,7 +330,7 @@ function render(){ $('#say').textContent=''; if(S&&!P())Object.assign(U,{pid:new
 const note=(k,t,b='')=>`<div class="note ${k}"><span class="grow">${t}</span>${b}</div>`;
 
 function vStudents(p){ if(!Object.keys(S.years[p.year]).length)return`<div class="empty"><h2>Noch keine Schüler</h2><p>Nehmen Sie die Schüler des Schuljahres ${yl(p.year)} auf. Danach geht es mit den Kursen weiter.</p><button class="main" data-act="news">Ersten Schüler aufnehmen</button></div>`;
-  const hs=homes(p.year); U.fh=homeLeft(U.fh,hs);
+  const hs=homes(p.year);
   return`<div class="head"><input id="q" type="search" placeholder="Name suchen" aria-label="Name suchen" style="width:240px" value="${esc(U.q)}">${gradeSel('fg',U.fg,' style="width:150px"')}${homeSel('fh',U.fh,hs,' style="width:200px"')}<span class="mut" id="cnt" role="status"></span><button class="main" style="margin-left:auto" data-act="news">+ Schüler aufnehmen</button></div>
   <div class="tw"><table><thead><tr><th style="width:96px">Nimmt teil</th><th>Name</th><th>Klasse</th>${hs.length?'<th>Stammgruppe</th>':''}<th>Geschlecht</th><th>Merkmale</th></tr></thead><tbody id="rows"></tbody></table></div>` }
 function rows(){ const p=P(),R=S.years[p.year],q=U.q.trim().toLowerCase(),all=Object.keys(R),part=new Set(p.part),l=byName(all.filter(k=>found(k,q)&&fits(R[k],U.fg,U.fh))), home=homes(p.year).length>0;
@@ -350,7 +352,7 @@ const wopen=p=>wgroup(p).filter(k=>!hasW(p,k)).length;
 /* Der gezeigte Schüler gehört zur Auswahl, damit niemand Wünsche beim falschen einträgt. Passt keiner, bleibt er stehen. */
 function wpick(p){ const g=wgroup(p), l=byName(g.length?g:p.part); if(!l.includes(U.ws)&&(g.length||!p.part.includes(U.ws)))U.ws=l.find(k=>!hasW(p,k))||l[0] }
 function vWishes(p,st){ if(!st.n||!st.nc)return`<div class="empty"><h2>Hier fehlt noch etwas</h2><p>Wünsche können Sie eintragen, sobald es Schüler und Kurse gibt.</p><button class="main" data-act="step" data-v="${st.n?2:1}">Zu ${STEP[st.n?2:1]}</button></div>`;
-  const hs=homes(p.year); U.wh=homeLeft(U.wh,hs); wpick(p);
+  const hs=homes(p.year); wpick(p);
   return`<div class="wish"><div class="wl"><input id="wq" type="search" placeholder="Name suchen" aria-label="Schüler suchen" value="${esc(U.wq)}">${gradeSel('wg',U.wg)}${homeSel('wh',U.wh,hs)}<label class="ck" style="margin-top:10px"><input type="checkbox" id="wo"${U.open?' checked':''}><span>Nur ohne Wünsche (<span id="wn">${wopen(p)}</span>)</span></label><ul id="wul"></ul></div>
   <div class="wf">${wcard(p)}</div></div>` }
 function wcard(p){ const k=U.ws,r=S.years[p.year][k];

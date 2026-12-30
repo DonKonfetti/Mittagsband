@@ -78,7 +78,7 @@ bash scripts/check-zip.sh dist/Mittagsband-*.zip ./neuer-ordner   # Windows (Git
 
 Den fehlenden Rechner erkennt das Skript an der Meldung, die GitHub an den Job hängt. Ihr Wortlaut ist nicht dokumentiert. Ändert er sich, sperrt der Job, und `NO_RUNNER` im Skript ist anzupassen. Der Lauf insgesamt bleibt auch dann rot, wenn der Merge möglich ist.
 
-Ein Pull Request bringt seine Workflows und Prüfskripte selbst mit und könnte die Pflichtjobs damit aushebeln. Änderungen unter `.github/workflows` und `scripts` deshalb vor dem Merge eigens darauf ansehen.
+Ein Pull Request bringt seine Workflows und Prüfskripte selbst mit und könnte die Pflichtjobs damit aushebeln. Änderungen unter `.github` und `scripts` deshalb vor dem Merge eigens darauf ansehen.
 
 Ein macOS-Fehler kann so unbemerkt auf `main` gelangen. Für ein [Release](#release) und für die native Abnahme eines Aufgabenpakets muss der macOS-Job gelaufen und bestanden sein.
 

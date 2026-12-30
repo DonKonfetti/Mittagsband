@@ -150,8 +150,20 @@ class MacosGateTests(unittest.TestCase):
         server.add(2, server.ran(JOB, "failure", started=5))
         # GitHub lists the old success again when only other jobs of that run are repeated.
         server.add(1, server.ran(JOB, "success", started=1))
+        server.add(3, server.ran(JOB, "success", started=1))
+        self.assert_decision(False, "did not pass (failure)")
         server.add(3, server.no_runner(JOB))
         self.assert_decision(False, "did not pass (failure)")
+
+    def test_failure_counts_when_a_success_started_in_the_same_second(self):
+        for name in [JOB, RUST]:
+            for conclusions in [("success", "failure"), ("failure", "success")]:
+                with self.subTest(name, conclusions=conclusions):
+                    self.server = server = Server()
+                    for conclusion in conclusions:
+                        server.add(1, server.ran(JOB if conclusion == "success" else name, conclusion, started=1))
+                    server.add(1, server.no_runner(JOB))
+                    self.assert_decision(False, "did not pass (failure)")
 
     def test_jobs_that_never_ran_are_no_earlier_failure(self):
         self.server.add(1, self.server.job(JOB, "cancelled", message=NEWER_RUN))

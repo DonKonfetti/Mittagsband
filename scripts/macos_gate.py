@@ -41,7 +41,8 @@ def had_no_runner(job, annotations):
 def last_results(history):
     """The last job that ran, or the last one of each former job that ran after it."""
     last = {}
-    for job in sorted(filter(ran, history), key=lambda job: job["started_at"]):
+    # GitHub counts whole seconds. Of two jobs from the same second, a failure is the later one.
+    for job in sorted(filter(ran, history), key=lambda job: (job["started_at"], job["conclusion"] != "success")):
         if job["name"] == JOB:
             last = {JOB: job}
         elif job["name"] in FORMER_JOBS:
@@ -58,16 +59,17 @@ def judge(current, history, annotations):
     if len(jobs) != 1:
         return False, f"found {len(jobs)} times instead of once"
     job = jobs[0]
-    if job["conclusion"] == "success":
-        return True, "passed"
-    if not had_no_runner(job, annotations):
+    passed = job["conclusion"] == "success"
+    if not passed and not had_no_runner(job, annotations):
         return False, f"{job['conclusion'] or job['status']}, not because of a missing runner"
     # A new attempt repeats the results it keeps, with their original start.
     last = last_results(history)
     for earlier in last.values():
         if earlier["conclusion"] != "success":
-            return False, (f"no runner this time, and the last job that ran for this commit did not pass "
+            return False, (f"the last job that ran for this commit did not pass "
                            f"({earlier['conclusion'] or earlier['status']}): {earlier['html_url']}")
+    if passed:
+        return True, "passed"
     if JOB in last:
         return True, f"no runner this time, but passed before: {last[JOB]['html_url']}"
     return True, "did not run, GitHub had no runner"

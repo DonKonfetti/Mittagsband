@@ -89,9 +89,11 @@ Ein macOS-Fehler kann so unbemerkt auf `main` gelangen. Für ein [Release](#rele
 Ein Tag `v<Version>` auf `main` startet den [Release-Workflow](../.github/workflows/release.yml). Er führt die ganze Pipeline aus und legt erst danach einen Entwurf an: mit den dort geprüften Paketen, den Erweiterungen für Claude Desktop und `SHA256SUMS`. Der Entwurf ist nur für Mitarbeitende mit Schreibrecht sichtbar, bis ihn jemand von Hand veröffentlicht.
 
 1. Die Version in `Cargo.toml` per Pull Request setzen, `Cargo.lock` mit committen. Vorabversionen haben genau einen Bindestrich, etwa `0.2.0-rc.1`.
-2. Warten, bis der Lauf für diesen Commit auf `main` vollständig bestanden ist, auch unter macOS. Fehlte GitHub ein Rechner, die Jobs erneut starten.
-3. Den Commit auf `main` markieren: `git fetch origin`, `git tag v0.1.0 origin/main`, `git push origin v0.1.0`.
+2. Den gemergten Commit auf `main` heraussuchen: `git fetch origin`, `git log --oneline -5 origin/main`. Auf den Lauf für `main` muss niemand warten, denn der Release-Workflow führt dieselben Prüfungen auf allen Systemen selbst aus. Ist der Lauf für diesen Commit schon gescheitert, nicht nur mangels Rechner, zuerst den Fehler beheben.
+3. Genau diesen Commit markieren, nicht `origin/main`, das inzwischen weiter sein kann: `git tag v0.1.0 <Commit>`, `git push origin v0.1.0`.
 4. Den Entwurf erst veröffentlichen, wenn der Workflow vollständig bestanden ist und die Dateien ausprobiert sind. Den Tag bis dahin nicht verschieben: Der Entwurf nennt den Commit, aus dem die Pakete stammen, und `git ls-remote origin 'refs/tags/v0.1.0*'` muss denselben zeigen (bei annotierten Tags die Zeile mit `^{}`).
+
+Ob ein Release möglich ist, entscheidet allein sein eigener Lauf, und dort muss auch macOS bestehen. Fehlte GitHub ein Rechner, die gescheiterten Jobs erneut starten. Scheitert eine Prüfung, entsteht kein Entwurf: den Tag löschen (`git push origin :refs/tags/v0.1.0`, `git tag -d v0.1.0`), den Fehler per Pull Request beheben und den neuen Commit markieren.
 
 Passt der Tag nicht genau zur Version oder liegt der Commit nicht auf `main`, bricht der Workflow vor dem Bauen ab. Gibt es für den Tag schon einen Entwurf oder ein Release, ändert er daran nichts und schlägt am Ende fehl. Für einen neuen Versuch mit derselben Version den Entwurf samt Tag löschen (`gh release delete v0.1.0 --cleanup-tag`) und den Tag neu setzen. Eine veröffentlichte Version nicht ersetzen, sondern die Versionsnummer erhöhen.
 

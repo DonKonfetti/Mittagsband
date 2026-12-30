@@ -21,7 +21,6 @@ mittagsband-core = { path = "../mittagsband-core" }
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tempfile.workspace = true
 ctrlc.workspace = true
 
 [target.'cfg(unix)'.dependencies]
@@ -29,3 +28,6 @@ libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

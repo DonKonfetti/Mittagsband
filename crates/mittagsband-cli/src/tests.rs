@@ -192,6 +192,37 @@ fn init_import_export_roundtrip_and_force_reset() {
     assert!(dir.path().join("config.toml").exists());
 }
 #[test]
+fn export_replaces_only_a_foreign_file() {
+    let dir = tempfile::tempdir().unwrap();
+    init_fixture(dir.path());
+    let target = dir.path().join("planung.json");
+    fs::write(&target, "alt").unwrap();
+    let args = ["export", "--output", target.to_str().unwrap()];
+    let (result, out, _) = invoke(dir.path(), &args);
+    result.unwrap();
+    assert!(out.starts_with("Exportiert: "));
+    assert_eq!(
+        fs::read_to_string(&target).unwrap(),
+        invoke(dir.path(), &["export", "--output", "-"]).1
+    );
+    let args = [&args[..1], &["--input-only"], &args[1..]].concat();
+    invoke(dir.path(), &args).0.unwrap();
+    assert_eq!(
+        fs::read_to_string(&target).unwrap(),
+        invoke(dir.path(), &["export", "--input-only", "--output", "-"]).1
+    );
+
+    let files = || fs::read_dir(dir.path()).unwrap().count();
+    let (before, database) = (files(), dir.path().join("mittagsband.sqlite"));
+    let stored = fs::read(&database).unwrap();
+    for flag in [&["export"][..], &["export", "--input-only"]] {
+        let args = [flag, &["--output", database.to_str().unwrap()]].concat();
+        invoke(dir.path(), &args).0.unwrap_err();
+    }
+    assert_eq!(fs::read(&database).unwrap(), stored);
+    assert_eq!(files(), before);
+}
+#[test]
 fn unknown_settings_are_named_and_ignored() {
     let dir = tempfile::tempdir().unwrap();
     init_fixture(dir.path());

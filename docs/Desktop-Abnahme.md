@@ -85,10 +85,10 @@ Mittagsband wieder mit dem Ordner `Probe` starten.
 
 | Nr. | Schritt | Erwartet |
 | --- | --- | --- |
-| C1 | „Speichern …“ wählen und den Dateinamen `Abbruch` eingeben, aber noch nicht bestätigen. Die Sperre starten, bestätigen und **sofort** beenden: unter Windows mit dem X des Fensters, unter macOS mit ⌘Q | Windows: Das Fenster bleibt offen und erklärt, dass es wartet. Nach etwa fünf Sekunden meldet Mittagsband, dass ein anderes Programm die Planung verwendet. macOS: Mittagsband endet nach wenigen Sekunden |
+| C1 | „Speichern …“ wählen und den Dateinamen `Abbruch` eingeben, aber noch nicht bestätigen. Die Sperre starten, bestätigen und **sofort** beenden: unter Windows mit dem X des Fensters, unter macOS mit ⌘Q | Das Fenster bleibt offen und erklärt, dass es wartet. Nach etwa fünf Sekunden meldet Mittagsband, dass ein anderes Programm die Planung verwendet |
 | C2 | „frei“ abwarten, Mittagsband wenn nötig neu starten | Die Planung ist unverändert. `Abbruch.json` fehlt oder lässt sich einspielen, eine halbe Datei gibt es nicht |
-| C3 | Nur macOS: C1 mit dem roten Knopf des Fensters statt ⌘Q | Das Fenster bleibt offen und erklärt, dass es wartet |
-| C4 | Eine Sicherung auswählen und in der Rückfrage warten. Die Sperre starten, „Einspielen“ wählen und sofort beenden wie in C1 | Nach dem Neustart steht entweder ganz der alte oder ganz der neue Stand da |
+| C3 | Nur macOS: C1 noch einmal, aber mit „Beenden“ über das Symbol im Dock, danach C2 | Mittagsband endet nach wenigen Sekunden. Die Planung ist unverändert |
+| C4 | Eine Sicherung auswählen und in der Rückfrage warten. Die Sperre starten, „Einspielen“ wählen und sofort beenden wie in C1. Danach neu starten | Es steht entweder ganz der alte oder ganz der neue Stand da |
 | C5 | „Speichern …“ öffnen und bei offenem Dateidialog beenden | Mittagsband lässt sich beenden, notfalls nachdem der Dateidialog geschlossen ist |
 
 ## D – Bedienung, Drucken und Darstellung

@@ -177,26 +177,21 @@ pub fn run_presented(
     }
     if command == "export" {
         let destination = required(&flags, "output")?;
-        let snapshot = app.snapshot(ctx)?;
-        let encode = |writer: &mut dyn Write| -> Result<()> {
-            if flags.boolean("input-only", false)? {
-                model::encode(ctx, writer, &snapshot.input)
-            } else {
-                store::encode_backup(ctx, writer, &snapshot)
-            }
-        };
+        let input_only = flags.boolean("input-only", false)?;
         if destination == "-" {
-            return encode(out);
+            let snapshot = app.snapshot(ctx)?;
+            return if input_only {
+                model::encode(ctx, out, &snapshot.input)
+            } else {
+                store::encode_backup(ctx, out, &snapshot)
+            };
         }
-        let target = app.export_target(Path::new(destination))?;
-        let mut file = tempfile::NamedTempFile::with_prefix_in(
-            ".mittagsband-export-",
-            target.parent().context("Exportverzeichnis fehlt")?,
-        )?;
-        encode(&mut file)?;
-        file.flush()?;
-        ctx.check()?;
-        file.persist(&target)?;
+        let destination = Path::new(destination);
+        let target = if input_only {
+            app.export_input(ctx, destination)?
+        } else {
+            app.export_backup(ctx, destination)?
+        };
         writeln!(out, "Exportiert: {}", target.display())?;
         return Ok(());
     }

@@ -87,6 +87,11 @@ fn clean_absolute(path: &Path) -> Result<PathBuf> {
         match component {
             std::path::Component::CurDir => {}
             std::path::Component::ParentDir => {
+                // Behind a link it leads to the parent of the link's target. Windows goes by the
+                // names alone, and `absolute` has already done so there.
+                if let Ok(real) = clean.canonicalize() {
+                    clean = real;
+                }
                 clean.pop();
             }
             component => clean.push(component.as_os_str()),
@@ -167,6 +172,9 @@ mod tests {
             fs::write(&database, b"protected").unwrap();
             let through = link.join("../data.sqlite");
             assert!(export_target(dir.path(), &through, &database).is_err());
+            let target = export_target(dir.path(), &db, &link.join("../sicherung.json")).unwrap();
+            let expected = other.path().canonicalize().unwrap().join("sicherung.json");
+            assert_eq!(target, expected);
         }
     }
 }

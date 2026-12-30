@@ -94,8 +94,11 @@ tr[data-act]{cursor:pointer}tr[data-act]:hover td{background:var(--soft)}
 .wl li button{width:100%;border:0;background:none;min-height:36px;padding:6px 10px;display:flex;gap:8px;text-align:left}
 .wl li button[aria-current]{background:var(--sel);font-weight:700}
 .wl li i{font-style:normal;color:var(--ok);width:14px;flex:none}
+.wl select{margin-top:8px}
+/* Nur für Screenreader */
+.say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .wf{padding:18px 28px;overflow:auto}
-.wf .card{max-width:760px}
+.wf .card{max-width:760px}.wf .row>:is(h2,.mut){overflow-wrap:anywhere}
 .day{display:grid;grid-template-columns:110px repeat(auto-fit,minmax(170px,1fr));gap:8px 14px;align-items:end;padding:14px 0;border-top:1px solid var(--line)}
 .day>b{align-self:center;padding-top:20px}
 @media(max-width:1000px){.day{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}.day>b{grid-column:1/-1;padding:0}.wf{padding:16px}.wl{padding-left:16px}}

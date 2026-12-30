@@ -75,7 +75,7 @@ Unter Windows hat der Benutzer alle Schritte der Teile A und B je einmal mit den
 
 Installiert waren Windows 11 (10.0.26300), Claude Desktop 20.3155.2.0, ChatGPT-Desktop 26.1218.14179.0 (Paket `OpenAI.Codex`), Codex CLI 0.180.0 und Claude Code 2.1.358.
 
-Unter macOS 27.3 hat der Benutzer den Musterablauf mit beiden Apps erfolgreich ausgeführt, und zwar in allen Bereichen: in Claude im Code-Bereich und mit der Erweiterung im normalen Chat, in ChatGPT-Desktop im Bereich „Codex“ und im normalen Chat (A8). Auch das Entfernen der Registrierung hat er getestet. Installiert waren Claude für Mac 20.10192.1 und ChatGPT-Desktop 26.1218.102019. Die übrigen Schritte außerhalb des Musterablaufs, etwa A6 und B5, sind für macOS nicht einzeln bestätigt.
+Unter macOS 27.3 hat der Benutzer den Musterablauf mit beiden Apps erfolgreich ausgeführt, und zwar in allen Bereichen: in Claude im Code-Bereich und mit der Erweiterung im normalen Chat, in ChatGPT-Desktop im Bereich „Codex“ und im normalen Chat (A8). Auch das Entfernen der Registrierung hat er getestet. Änderungen des Agenten erschienen in der geöffneten Oberfläche ohne Neustart (A6). Installiert waren Claude für Mac 20.10192.1 und ChatGPT-Desktop 26.1218.102019. Die übrigen Schritte außerhalb des Musterablaufs, etwa B5, sind für macOS nicht einzeln bestätigt.
 
 - macOS verhinderte den ersten Start von Mittagsband. Nach der Freigabe in den Systemeinstellungen startete die App.
 - Aus einem Ordner unter `~/Documents` gestartet, ließ sich der Server nicht eintragen, nach dem Kopieren der App nach `~/Applications` schon. Mittagsband meldete nach Erinnerung des Benutzers, dass macOS es aus einem vorübergehenden Ordner ausführt; dort lehnt es die Einrichtung absichtlich ab.

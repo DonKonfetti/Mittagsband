@@ -33,6 +33,12 @@ target/release/mittagsband --data-dir ./planung allocate --period p1
 
 Die Programme heißen `mittagsband`, `mittagsband-desktop` und `mittagsband-mcp`, unter Windows mit der Endung `.exe`. Ohne `--data-dir` verwenden alle `.mittagsband` im Benutzerverzeichnis.
 
+### HiGHS nur einmal kompilieren
+
+HiGHS braucht am längsten. Cargo kompiliert es für jede Kombination von Features neu, mit der es die Hilfs-Crates von `highs-sys` baut, etwa `syn` und `regex`. Von sich aus wählt es für CLI, MCP-Server und Oberfläche verschiedene. Die `build-dependencies` in der [Cargo.toml des Kerns](../crates/mittagsband-core/Cargo.toml) gleichen sie an; der Kern selbst verwendet diese Crates nicht.
+
+Nach Änderungen an Abhängigkeiten kann die Liste unvollständig sein. Die Programme bleiben dann richtig, nur das Bauen dauert länger. Die Pipeline warnt in diesem Fall im Paketjob. Welche Features abweichen, zeigt ein Vergleich der Ausgaben von `cargo tree --locked -e normal,build --no-dedupe --prefix none -f '{p} {f}' -p mittagsband-cli` mit denen für `mittagsband-mcp` und `mittagsband-desktop`. Maßgeblich sind nur die Crates aus `cargo tree --locked -e normal,build -p highs-sys`.
+
 ## Pakete
 
 `python3 scripts/package.py` baut die drei Programme einzeln und legt sie mit den Lizenzhinweisen als Paket für das eigene System in `dist/` ab. Unter Linux entstehen ohne Angabe beide Formate, mit `rpm` oder `deb` dahinter nur das eine. Die Pipeline verwendet denselben Aufruf.
@@ -105,7 +111,7 @@ python3 scripts/check-cli.py --binary target/release/mittagsband
 
 `-p mittagsband-cli` und `-p mittagsband-mcp` in getrennten Aufrufen bauen, sonst enthält auch die CLI die Schemas des Servers. Ohne WebKitGTK bei `test` und `clippy` `--exclude mittagsband-desktop` ergänzen. Die Python-Prüfer brauchen Python 3.10 oder neuer und keine weiteren Pakete. `check-cli.py` prüft die gebaute CLI mit Import, Backup, Datenbankinhalt und Berichten. Die Fenstertests beschreibt die [Entwicklerseite der Oberfläche](../crates/mittagsband-desktop/Entwicklung.md#prüfen).
 
-Diese Tests verwenden temporäre Daten, rechnen auch mit dem eingebauten HiGHS und laden nichts herunter. Die [Pipeline](../.github/workflows/rust.yml) führt sie und die CLI-Abnahme auf allen drei Zielplattformen aus.
+Diese Tests verwenden temporäre Daten, rechnen auch mit dem eingebauten HiGHS und laden nichts herunter. Die [Pipeline](../.github/workflows/rust.yml) führt sie auf allen drei Zielplattformen aus. `check-cli.py` und die CLI-Abnahme laufen dort im Paketjob „Desktop“ mit der CLI, die auch in die Pakete kommt.
 
 ### Unabhängige CLI-Abnahme
 

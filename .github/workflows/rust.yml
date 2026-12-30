@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test-and-build:
+  test:
     name: Rust ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
@@ -31,16 +31,10 @@ jobs:
         include:
           - runner: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
-            executable: mittagsband
-            mcp_server: mittagsband-mcp
           - runner: windows-2022
             target: x86_64-pc-windows-msvc
-            executable: mittagsband.exe
-            mcp_server: mittagsband-mcp.exe
           - runner: macos-15
             target: aarch64-apple-darwin
-            executable: mittagsband
-            mcp_server: mittagsband-mcp
     defaults:
       run:
         shell: bash
@@ -66,48 +60,17 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Unit and integration tests
         run: cargo test --workspace --locked --offline --no-fail-fast
+      # Linux runs this test with optimization in the job below. With -p instead of --workspace,
+      # Cargo would compile the desktop dependencies again with other features.
+      - name: Allocation and cancellation with the embedded solver
+        if: runner.os != 'Linux'
+        run: cargo test --workspace --bin mittagsband-desktop --locked --offline eingebautes_highs -- --ignored --nocapture
       - name: Static analysis
         run: cargo clippy --workspace --all-targets --locked --offline -- -D warnings
       - name: Verify license notices
         run: python3 scripts/rust-notices.py --check
-      - name: Build standalone CLI
-        run: cargo build --release --locked --offline -p mittagsband-cli
-      - name: Verify HiGHS is built with optimization and exception handling
-        if: runner.os == 'Windows'
-        run: python3 scripts/check-highs-build.py target/release
-      - name: Verify fresh CLI starts
-        run: target/release/${{ matrix.executable }} help
       - name: Independent acceptance oracle regression tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py'
-      - name: Offline CLI backups, reports and SQLite roundtrips
-        run: python3 scripts/check-cli.py --binary target/release/${{ matrix.executable }}
-      - name: Verify CLI needs no Visual C++ runtime
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./scripts/check-windows-imports.ps1 target/release/${{ matrix.executable }}
-      # A separate build: together, Cargo would also build the CLI with the features of the server.
-      - name: Build MCP server
-        run: cargo build --release --locked --offline -p mittagsband-mcp
-      - name: Verify MCP server answers and creates no data
-        run: |
-          version=$(cargo metadata --no-deps --locked --offline --format-version 1 | python3 -c 'import json, sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "mittagsband-mcp"))')
-          bash scripts/check-mcp-start.sh target/release/${{ matrix.mcp_server }} "$version"
-      - name: Verify MCP server needs no Visual C++ runtime
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: ./scripts/check-windows-imports.ps1 target/release/${{ matrix.mcp_server }}
-      - name: Independent native CLI acceptance
-        run: |
-          mkdir -p dist
-          python3 scripts/acceptance.py --binary "$GITHUB_WORKSPACE/target/release/${{ matrix.executable }}" --work-dir "$RUNNER_TEMP/mittagsband-rust-native" --output "$GITHUB_WORKSPACE/dist/native-acceptance.json"
-      # Only the report: on a public repository, uploading a program would distribute it. That is
-      # reserved for releases, see the job below.
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        if: ${{ always() }}
-        with:
-          name: mittagsband-rust-native-${{ matrix.target }}
-          path: dist/native-acceptance.json
-          if-no-files-found: warn
 
   desktop:
     # The protection of main requires the jobs for Linux and Windows by name; for macOS see below.
@@ -121,16 +84,19 @@ jobs:
           - runner: windows-2022
             target: x86_64-pc-windows-msvc
             executable: mittagsband-desktop.exe
+            cli: mittagsband.exe
             mcp_server: mittagsband-mcp.exe
           # The oldest supported system: the programs need at least the glibc they were built with.
           - runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             executable: mittagsband-desktop
+            cli: mittagsband
             mcp_server: mittagsband-mcp
             screenshots: mittagsband-desktop-linux-amd64-screenshots
           - runner: macos-15
             target: aarch64-apple-darwin
             executable: mittagsband-desktop
+            cli: mittagsband
             mcp_server: mittagsband-mcp
             screenshots: mittagsband-desktop-darwin-arm64-screenshots
     defaults:
@@ -139,6 +105,7 @@ jobs:
         working-directory: crates/mittagsband-desktop
     env:
       EXECUTABLE: ../../target/release/${{ matrix.executable }}
+      CLI: ${{ github.workspace }}/target/release/${{ matrix.cli }}
       SCREENSHOTS: ${{ github.workspace }}/screenshots
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -182,11 +149,35 @@ jobs:
         if: runner.os == 'Linux'
         run: cargo test --release --locked --offline --no-fail-fast
       - name: Allocation and cancellation with the embedded solver
+        if: runner.os == 'Linux'
         run: cargo test --release --locked --offline eingebautes_highs -- --ignored --nocapture
+      # Only a warning: the programs are correct, the job just takes minutes longer.
+      - name: Check that HiGHS was compiled only once
+        run: |
+          builds=(../../target/release/build/highs-sys-*/out)
+          if [ ${#builds[@]} != 1 ]; then
+            echo "::warning title=HiGHS compiled ${#builds[@]} times::Align the build-dependencies in crates/mittagsband-core/Cargo.toml"
+          fi
+      - name: Verify HiGHS is built with optimization and exception handling
+        if: runner.os == 'Windows'
+        run: python3 ../../scripts/check-highs-build.py ../../target/release
+      # With the CLI of the packages, not a separate build.
+      - name: Offline CLI backups, reports and SQLite roundtrips
+        run: python3 ../../scripts/check-cli.py --binary "$CLI"
+      - name: Independent native CLI acceptance
+        run: |
+          python3 ../../scripts/acceptance.py --binary "$CLI" --work-dir "$RUNNER_TEMP/mittagsband-rust-native" --output "$RUNNER_TEMP/native-acceptance.json"
+      # Only the report: on a public repository, uploading a program would distribute it. That is
+      # reserved for releases, see the last step.
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: ${{ always() }}
+        with:
+          name: mittagsband-rust-native-${{ matrix.target }}
+          path: ${{ runner.temp }}/native-acceptance.json
+          if-no-files-found: warn
       - name: Real window tests
         if: runner.os == 'Linux'
         run: |
-          cli=../../target/release/mittagsband
           failed=
           for test in ablauf planung einstellungen; do
             echo "--- $test"
@@ -194,7 +185,7 @@ jobs:
           done
           for test in erststart sicherung aenderungen; do
             echo "--- $test"
-            bash tests/xvfb.sh node "tests/$test.mjs" "$EXECUTABLE" "$cli" "$SCREENSHOTS/$test" || failed+=" $test"
+            bash tests/xvfb.sh node "tests/$test.mjs" "$EXECUTABLE" "$CLI" "$SCREENSHOTS/$test" || failed+=" $test"
           done
           if [ -n "$failed" ]; then
             echo "Failed:$failed"
@@ -252,7 +243,7 @@ jobs:
     # The protection of main requires this name instead of the jobs for macOS: GitHub often has no
     # runner for them. Releases do not use this job and still need all jobs to pass.
     name: macOS passed or had no runner
-    needs: [test-and-build, desktop]
+    needs: [test, desktop]
     # Without always(), a failure above would skip this job, and GitHub accepts skipped jobs.
     if: ${{ always() && github.event_name == 'pull_request' }}
     runs-on: ubuntu-24.04

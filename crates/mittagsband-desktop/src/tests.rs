@@ -191,10 +191,10 @@ fn own_examples(students: usize) -> (tempfile::TempDir, Shared) {
     (directory, Arc::new(app))
 }
 
-/// Das eingebaute HiGHS verteilt 200 Schüler; bei 1000 wird es abgebrochen. Nur optimiert schnell:
+/// Das eingebaute HiGHS verteilt 200 Schüler; bei 1000 wird es abgebrochen. Optimiert am schnellsten:
 /// cargo test --release --locked eingebautes_highs -- --ignored --nocapture
 #[test]
-#[ignore = "Rechnet mit größeren Beständen; für den Release-Build gedacht"]
+#[ignore = "Rechnet mit größeren Beständen und dauert länger"]
 fn eingebautes_highs_verteilt_und_bricht_ab() {
     let (_directory, app) = own_examples(200);
     let start = Instant::now();

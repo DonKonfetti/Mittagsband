@@ -37,10 +37,11 @@ libc.workspace = true
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
 
-# Der Kern braucht diese Crates nicht. Sie gleichen die Features an, mit denen Cargo die
-# Hilfs-Crates von `highs-sys` für CLI, MCP-Server und Oberfläche baut. Sonst kompiliert es HiGHS
-# für jedes der drei Programme neu, je nach Rechner bis zu fünf Minuten lang. In den Programmen
-# landet davon nichts. Siehe „HiGHS nur einmal kompilieren“ in docs/Entwicklung.md.
+# Nur für das Bauen, der Kern verwendet keinen dieser Einträge. Sie gleichen die Features an, mit
+# denen Cargo die Hilfs-Crates von `highs-sys` für CLI, MCP-Server und Oberfläche baut. Sonst
+# kompiliert es HiGHS für jedes der drei Programme neu, je nach Rechner bis zu fünf Minuten lang.
+# In den Programmen landet davon nichts. Siehe „HiGHS nur einmal kompilieren“ in
+# docs/Entwicklung.md.
 [build-dependencies]
 bitflags = { version = "2", features = ["serde", "std"] }
 libc = "0.2"

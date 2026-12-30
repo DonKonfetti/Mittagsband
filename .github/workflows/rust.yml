@@ -154,10 +154,13 @@ jobs:
       # Only a warning: the programs are correct, the job just takes minutes longer.
       - name: Check that HiGHS was compiled only once
         run: |
+          shopt -s nullglob
           builds=(../../target/release/build/highs-sys-*/out)
-          if [ ${#builds[@]} != 1 ]; then
-            echo "::warning title=HiGHS compiled ${#builds[@]} times::Align the build-dependencies in crates/mittagsband-core/Cargo.toml"
-          fi
+          case ${#builds[@]} in
+            0) echo "::warning title=HiGHS builds not found::Cargo stores them elsewhere, adapt this step" ;;
+            1) ;;
+            *) echo "::warning title=HiGHS compiled ${#builds[@]} times::Align the build-dependencies in crates/mittagsband-core/Cargo.toml" ;;
+          esac
       - name: Verify HiGHS is built with optimization and exception handling
         if: runner.os == 'Windows'
         run: python3 ../../scripts/check-highs-build.py ../../target/release

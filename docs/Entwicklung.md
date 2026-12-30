@@ -35,7 +35,7 @@ Die Programme heißen `mittagsband`, `mittagsband-desktop` und `mittagsband-mcp`
 
 ### HiGHS nur einmal kompilieren
 
-HiGHS braucht am längsten. Cargo kompiliert es für jede Kombination von Features neu, mit der es die Hilfs-Crates von `highs-sys` baut, etwa `syn` und `regex`. Von sich aus wählt es für CLI, MCP-Server und Oberfläche verschiedene. Die `build-dependencies` in der [Cargo.toml des Kerns](../crates/mittagsband-core/Cargo.toml) gleichen sie an; der Kern selbst verwendet diese Crates nicht.
+HiGHS braucht am längsten. Cargo kompiliert es für jede Kombination von Features neu, mit der es die Hilfs-Crates von `highs-sys` baut, etwa `syn` und `regex`. Von sich aus wählt es für CLI, MCP-Server und Oberfläche verschiedene. Die `build-dependencies` in der [Cargo.toml des Kerns](../crates/mittagsband-core/Cargo.toml) gleichen sie an und haben sonst keinen Zweck.
 
 Nach Änderungen an Abhängigkeiten kann die Liste unvollständig sein. Die Programme bleiben dann richtig, nur das Bauen dauert länger. Die Pipeline warnt in diesem Fall im Paketjob. Welche Features abweichen, zeigt ein Vergleich der Ausgaben von `cargo tree --locked -e normal,build --no-dedupe --prefix none -f '{p} {f}' -p mittagsband-cli` mit denen für `mittagsband-mcp` und `mittagsband-desktop`. Maßgeblich sind nur die Crates aus `cargo tree --locked -e normal,build -p highs-sys`.
 
@@ -75,6 +75,8 @@ bash scripts/check-zip.sh dist/Mittagsband-*.zip ./neuer-ordner   # Windows (Git
 | mangels Rechner nicht gelaufen | möglich, mit Warnung am Lauf |
 | mangels Rechner nicht gelaufen, aber zuvor am selben Commit gescheitert oder mitten im Lauf abgebrochen | gesperrt, bis er besteht |
 | alles andere, auch von Hand oder durch einen neueren Lauf abgebrochen | gesperrt |
+
+Fehlt nur einem der beiden Jobs der Rechner, fehlen auch nur dessen Prüfungen: dem Job „Rust“ die Tests, Clippy und das Verteilen und Abbrechen in der Oberfläche, dem Job „Desktop“ die Pakete, `check-cli.py` und die CLI-Abnahme.
 
 Den fehlenden Rechner erkennt das Skript an der Meldung, die GitHub an den Job hängt. Ihr Wortlaut ist nicht dokumentiert. Ändert er sich, sperrt der Job, und `NO_RUNNER` im Skript ist anzupassen. Der Lauf insgesamt bleibt auch dann rot, wenn der Merge möglich ist.
 

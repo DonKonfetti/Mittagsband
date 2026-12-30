@@ -2,7 +2,7 @@
 //! `libdbus` als weitere Systembibliothek; GIO ist mit GTK ohnehin geladen.
 use gtk::{
     gio,
-    glib::{Variant, prelude::*},
+    glib::{Variant, VariantTy, prelude::*},
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -82,7 +82,9 @@ pub fn watch(changed: impl Fn(bool) + Clone + 'static) {
 /// 1 heißt dunkel, 2 hell und 0 ohne Vorliebe. `Read` verpackt den Wert doppelt, das Signal einfach.
 fn prefers_dark(value: &Variant) -> bool {
     let mut value = value.clone();
-    while let Some(inner) = value.as_variant() {
+    while value.is_type(VariantTy::VARIANT)
+        && let Some(inner) = value.as_variant()
+    {
         value = inner;
     }
     value.get::<u32>() == Some(1)
@@ -91,6 +93,7 @@ fn prefers_dark(value: &Variant) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{env, process::Command};
 
     #[test]
     fn only_the_explicit_preference_is_dark() {
@@ -100,5 +103,23 @@ mod tests {
             assert_eq!(prefers_dark(&once.to_variant()), dark, "{value}");
         }
         assert!(!prefers_dark(&"1".to_variant()));
+    }
+
+    #[test]
+    fn portal_values_do_not_log_glib_criticals() {
+        // GLib-CRITICAL nur im eigenen Testprozess als fatal behandeln.
+        let test = "portal::tests::only_the_explicit_preference_is_dark";
+        let output = Command::new(env::current_exe().unwrap())
+            .args(["--exact", test])
+            .env("G_DEBUG", "fatal-criticals")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains(test),
+            "Portaltest fehlgeschlagen ({})\n{stdout}\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 }

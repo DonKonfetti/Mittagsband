@@ -67,7 +67,7 @@ bash scripts/check-zip.sh dist/Mittagsband-*.zip ./neuer-ordner   # Windows (Git
 
 ## Prüfungen vor dem Merge
 
-`main` verlangt bei Pull Requests die Jobs für Linux und Windows sowie „macOS passed or had no runner“. GitHub stellt für macOS oft keinen Rechner bereit und bricht den Job dann nach etwa 15 Minuten ab. Dieser letzte Job läuft unter Linux und wertet mit `scripts/macos_gate.py` beide macOS-Jobs aus:
+`main` verlangt bei Pull Requests die Jobs für Linux und Windows sowie „macOS passed or had no runner“. GitHub stellt für macOS oft keinen Rechner bereit und bricht den Job dann nach etwa 15 Minuten ab. Dieser letzte Job läuft unter Linux und wertet mit `scripts/macos_gate.py` den macOS-Job aus. Unter macOS erledigt ein einziger Job Tests und Pakete, damit GitHub nur einen Rechner finden muss:
 
 | macOS-Job | Merge |
 | --- | --- |
@@ -76,13 +76,11 @@ bash scripts/check-zip.sh dist/Mittagsband-*.zip ./neuer-ordner   # Windows (Git
 | mangels Rechner nicht gelaufen, aber zuvor am selben Commit gescheitert oder mitten im Lauf abgebrochen | gesperrt, bis er besteht |
 | alles andere, auch von Hand oder durch einen neueren Lauf abgebrochen | gesperrt |
 
-Fehlt nur einem der beiden Jobs der Rechner, fehlen auch nur dessen Prüfungen: dem Job „Rust“ die Tests, Clippy und das Verteilen und Abbrechen in der Oberfläche, dem Job „Desktop“ die Pakete, `check-cli.py` und die CLI-Abnahme.
-
 Den fehlenden Rechner erkennt das Skript an der Meldung, die GitHub an den Job hängt. Ihr Wortlaut ist nicht dokumentiert. Ändert er sich, sperrt der Job, und `NO_RUNNER` im Skript ist anzupassen. Der Lauf insgesamt bleibt auch dann rot, wenn der Merge möglich ist.
 
 Ein Pull Request bringt seine Workflows und Prüfskripte selbst mit und könnte die Pflichtjobs damit aushebeln. Änderungen unter `.github/workflows` und `scripts` deshalb vor dem Merge eigens darauf ansehen.
 
-Ein macOS-Fehler kann so unbemerkt auf `main` gelangen. Für ein [Release](#release) und für die native Abnahme eines Aufgabenpakets müssen beide macOS-Jobs gelaufen und bestanden sein.
+Ein macOS-Fehler kann so unbemerkt auf `main` gelangen. Für ein [Release](#release) und für die native Abnahme eines Aufgabenpakets muss der macOS-Job gelaufen und bestanden sein.
 
 ## Release
 
@@ -113,7 +111,7 @@ python3 scripts/check-cli.py --binary target/release/mittagsband
 
 `-p mittagsband-cli` und `-p mittagsband-mcp` in getrennten Aufrufen bauen, sonst enthält auch die CLI die Schemas des Servers. Ohne WebKitGTK bei `test` und `clippy` `--exclude mittagsband-desktop` ergänzen. Die Python-Prüfer brauchen Python 3.10 oder neuer und keine weiteren Pakete. `check-cli.py` prüft die gebaute CLI mit Import, Backup, Datenbankinhalt und Berichten. Die Fenstertests beschreibt die [Entwicklerseite der Oberfläche](../crates/mittagsband-desktop/Entwicklung.md#prüfen).
 
-Diese Tests verwenden temporäre Daten, rechnen auch mit dem eingebauten HiGHS und laden nichts herunter. Die [Pipeline](../.github/workflows/rust.yml) führt sie auf allen drei Zielplattformen aus. `check-cli.py` und die CLI-Abnahme laufen dort im Paketjob „Desktop“ mit der CLI, die auch in die Pakete kommt.
+Diese Tests verwenden temporäre Daten, rechnen auch mit dem eingebauten HiGHS und laden nichts herunter. Die [Pipeline](../.github/workflows/rust.yml) führt sie auf allen drei Zielplattformen aus. `check-cli.py` und die CLI-Abnahme laufen dort im Paketjob („Desktop“, unter macOS „macOS“) mit der CLI, die auch in die Pakete kommt.
 
 ### Unabhängige CLI-Abnahme
 

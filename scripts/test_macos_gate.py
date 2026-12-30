@@ -6,7 +6,8 @@ from unittest import mock
 
 import macos_gate
 
-RUST, DESKTOP = macos_gate.JOBS
+JOB = macos_gate.JOB
+RUST, DESKTOP = macos_gate.FORMER_JOBS
 # The texts are from real runs.
 NO_RUNNER = "The job was not acquired by Runner of type hosted even after multiple attempts"
 NEWER_RUN = "Canceling since a higher priority waiting request for rust-refs/pull/36/merge exists"
@@ -36,9 +37,8 @@ class Server:
         return self.job(name, "cancelled", message=NO_RUNNER)
 
     def add(self, run, *jobs):
-        """A new attempt of the run. The job for Rust passes unless it is given."""
-        if not any(job["name"] == RUST for job in jobs):
-            jobs += (self.ran(RUST, "success"),)
+        """A new attempt of the run, with a job for another system."""
+        jobs += (self.ran("Rust x86_64-pc-windows-msvc", "failure"),)
         self.attempts.setdefault(run, []).append(list(jobs))
 
     def fetch(self, path, items):
@@ -60,96 +60,103 @@ class Server:
         expected = {"annotations": ".[]", "runs": ".workflow_runs[]", "jobs": ".jobs[]"}[parts[-1]]
         assert items == expected, (items, parts)
 
-    def desktop(self):
+    def decision(self):
         """The decision in the last attempt of the last run."""
         run = max(self.attempts)
-        results = macos_gate.check("owner/name", run, len(self.attempts[run]), "abc", self.fetch)
-        assert results[RUST][0]
-        return results[DESKTOP]
+        return macos_gate.check("owner/name", run, len(self.attempts[run]), "abc", self.fetch)
 
 
 class MacosGateTests(unittest.TestCase):
     def setUp(self):
         self.server = Server()
 
-    def assert_desktop(self, allowed, reason):
-        result = self.server.desktop()
+    def assert_decision(self, allowed, reason):
+        result = self.server.decision()
         self.assertEqual(result[0], allowed, result)
         self.assertIn(reason, result[1])
 
     def test_success_allows_merging(self):
-        self.server.add(1, self.server.ran(DESKTOP, "success"))
-        self.assert_desktop(True, "passed")
+        self.server.add(1, self.server.ran(JOB, "success"))
+        self.assert_decision(True, "passed")
 
     def test_missing_runner_allows_merging(self):
         for _ in range(2):
-            self.server.add(1, self.server.no_runner(DESKTOP))
-            self.assert_desktop(True, "GitHub had no runner")
+            self.server.add(1, self.server.no_runner(JOB))
+            self.assert_decision(True, "GitHub had no runner")
 
-    def test_both_jobs_count(self):
-        server = self.server
-        server.add(1, server.ran(DESKTOP, "success"), server.ran(RUST, "failure"))
-        results = macos_gate.check("owner/name", 1, 1, "abc", server.fetch)
-        self.assertEqual([results[RUST][0], results[DESKTOP][0]], [False, True])
+    def test_failure_of_a_former_job_counts_until_the_job_passes(self):
+        for name in [RUST, DESKTOP]:
+            with self.subTest(name):
+                self.server = server = Server()
+                server.add(1, server.ran(RUST, "success"), server.ran(DESKTOP, "success"))
+                server.add(2, server.no_runner(JOB))
+                self.assert_decision(True, "GitHub had no runner")
+                server.add(3, server.ran(name, "failure"))
+                server.add(4, server.no_runner(JOB))
+                self.assert_decision(False, "did not pass (failure)")
+                server.add(5, server.ran(JOB, "success"))
+                self.assert_decision(True, "passed")
+                server.add(6, server.no_runner(JOB))
+                self.assert_decision(True, "passed before")
 
     def test_everything_else_blocks(self):
         server = self.server
         cases = {
-            "failure": server.ran(DESKTOP, "failure"),
-            "time limit": server.ran(DESKTOP, "timed_out"),
-            "cancelled while running": server.ran(DESKTOP, "cancelled"),
-            "runner lost before the first step": server.job(DESKTOP, "cancelled", runner="GitHub Actions 1",
+            "failure": server.ran(JOB, "failure"),
+            "time limit": server.ran(JOB, "timed_out"),
+            "cancelled while running": server.ran(JOB, "cancelled"),
+            "runner lost before the first step": server.job(JOB, "cancelled", runner="GitHub Actions 1",
                                                             message=NO_RUNNER),
-            "cancelled by a newer run": server.job(DESKTOP, "cancelled", message=NEWER_RUN),
-            "cancelled by a person": server.job(DESKTOP, "cancelled", message="The run was canceled by @somebody."),
-            "no annotation yet": server.job(DESKTOP, "cancelled"),
-            "skipped": server.job(DESKTOP, "skipped"),
-            "still waiting": server.job(DESKTOP, None, status="queued"),
+            "cancelled by a newer run": server.job(JOB, "cancelled", message=NEWER_RUN),
+            "cancelled by a person": server.job(JOB, "cancelled", message="The run was canceled by @somebody."),
+            "no annotation yet": server.job(JOB, "cancelled"),
+            "skipped": server.job(JOB, "skipped"),
+            "still waiting": server.job(JOB, None, status="queued"),
         }
         for number, (name, job) in enumerate(cases.items(), 1):
             with self.subTest(name):
                 server.attempts.clear()
                 server.add(number, job)
-                self.assert_desktop(False, "not because of a missing runner")
+                self.assert_decision(False, "not because of a missing runner")
 
     def test_missing_and_ambiguous_jobs_block(self):
         self.server.add(1)
-        self.assert_desktop(False, "found 0 times")
-        self.server.add(1, self.server.ran(DESKTOP, "success"), self.server.ran(DESKTOP, "success"))
-        self.assert_desktop(False, "found 2 times")
+        self.assert_decision(False, "found 0 times")
+        self.server.add(1, self.server.ran(JOB, "success"), self.server.ran(JOB, "success"))
+        self.assert_decision(False, "found 2 times")
 
     def test_missing_runner_does_not_hide_an_earlier_failure(self):
         for conclusion in ["failure", "timed_out", "cancelled"]:
             for run in [1, 2]:
                 with self.subTest(conclusion, run=run):
                     self.server = server = Server()
-                    server.add(1, server.ran(DESKTOP, conclusion))
-                    server.add(run, server.no_runner(DESKTOP))
-                    self.assert_desktop(False, f"did not pass ({conclusion})")
-                    server.add(run, server.no_runner(DESKTOP))
-                    self.assert_desktop(False, f"did not pass ({conclusion})")
+                    server.add(1, server.ran(JOB, conclusion))
+                    server.add(run, server.no_runner(JOB))
+                    self.assert_decision(False, f"did not pass ({conclusion})")
+                    server.add(run, server.no_runner(JOB))
+                    self.assert_decision(False, f"did not pass ({conclusion})")
 
     def test_later_success_replaces_an_earlier_failure(self):
         server = self.server
-        server.add(1, server.ran(DESKTOP, "failure"))
-        server.add(1, server.ran(DESKTOP, "success"))
-        self.assert_desktop(True, "passed")
-        server.add(1, server.no_runner(DESKTOP))
-        self.assert_desktop(True, "passed before")
+        server.add(1, server.ran(JOB, "failure"))
+        server.add(1, server.ran(JOB, "success"))
+        self.assert_decision(True, "passed")
+        server.add(1, server.no_runner(JOB))
+        self.assert_decision(True, "passed before")
 
     def test_repeated_old_results_keep_their_place(self):
         server = self.server
-        server.add(1, server.ran(DESKTOP, "success", started=1))
-        server.add(2, server.ran(DESKTOP, "failure", started=5))
+        server.add(1, server.ran(JOB, "success", started=1))
+        server.add(2, server.ran(JOB, "failure", started=5))
         # GitHub lists the old success again when only other jobs of that run are repeated.
-        server.add(1, server.ran(DESKTOP, "success", started=1))
-        server.add(3, server.no_runner(DESKTOP))
-        self.assert_desktop(False, "did not pass (failure)")
+        server.add(1, server.ran(JOB, "success", started=1))
+        server.add(3, server.no_runner(JOB))
+        self.assert_decision(False, "did not pass (failure)")
 
     def test_jobs_that_never_ran_are_no_earlier_failure(self):
-        self.server.add(1, self.server.job(DESKTOP, "cancelled", message=NEWER_RUN))
-        self.server.add(2, self.server.no_runner(DESKTOP))
-        self.assert_desktop(True, "GitHub had no runner")
+        self.server.add(1, self.server.job(JOB, "cancelled", message=NEWER_RUN))
+        self.server.add(2, self.server.no_runner(JOB))
+        self.assert_decision(True, "GitHub had no runner")
 
     def run_main(self, answers):
         arguments = ["macos_gate.py", "--repository", "owner/name", "--run", "1", "--attempt", "1", "--commit", "abc"]
@@ -173,15 +180,14 @@ class MacosGateTests(unittest.TestCase):
 
     def test_requests_are_repeated_but_not_forever(self):
         error = subprocess.CalledProcessError(1, "gh", stderr="HTTP 502")
-        good = {DESKTOP: (True, "did not run"), RUST: (True, "passed")}
-        bad = {DESKTOP: (False, "failure"), RUST: (True, "passed")}
+        good, bad = (True, "did not run"), (False, "failure")
         code, calls, output = self.run_main([error, bad, good])
         self.assertEqual((code, calls), (0, 3))
-        self.assertIn(f"::warning title={DESKTOP}::did not run", output)
-        self.assertIn(f"::notice title={RUST}::passed", output)
+        self.assertIn(f"::warning title={JOB}::did not run", output)
         code, calls, output = self.run_main([bad] * macos_gate.TRIES)
         self.assertEqual((code, calls), ("macOS blocks merging", macos_gate.TRIES))
-        self.assertIn(f"::error title={DESKTOP}::failure", output)
+        self.assertIn(f"::error title={JOB}::failure", output)
+        self.assertEqual(self.run_main([(True, "passed")]), (0, 1, f"::notice title={JOB}::passed\n"))
         # An old answer does not count after an error.
         self.assertEqual(self.run_main([bad] + [error] * (macos_gate.TRIES - 1)),
                          ("macOS blocks merging", macos_gate.TRIES, ""))

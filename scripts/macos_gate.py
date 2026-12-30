@@ -10,8 +10,10 @@ import subprocess
 import sys
 import time
 
-# These names must match the jobs in .github/workflows/rust.yml.
-JOBS = ("Rust aarch64-apple-darwin", "Desktop aarch64-apple-darwin")
+# This name must match the job in .github/workflows/rust.yml.
+JOB = "macOS aarch64-apple-darwin"
+# Until December 2026, two jobs did its work. A commit from before can still have failed in one of them.
+FORMER_JOBS = ("Rust aarch64-apple-darwin", "Desktop aarch64-apple-darwin")
 # GitHub does not document this text. If it changes, the check blocks instead of letting errors pass.
 NO_RUNNER = "The job was not acquired by Runner"
 TRIES = 4
@@ -36,12 +38,23 @@ def had_no_runner(job, annotations):
         for entry in annotations(job["id"]))
 
 
-def judge(name, current, history, annotations):
+def last_results(history):
+    """The last job that ran, or the last one of each former job that ran after it."""
+    last = {}
+    for job in sorted(filter(ran, history), key=lambda job: job["started_at"]):
+        if job["name"] == JOB:
+            last = {JOB: job}
+        elif job["name"] in FORMER_JOBS:
+            last[job["name"]] = job
+    return last
+
+
+def judge(current, history, annotations):
     """Return whether the job allows merging, and why.
 
     current: jobs of this attempt; history: jobs of all attempts and runs for the same commit.
     """
-    jobs = [job for job in current if job["name"] == name]
+    jobs = [job for job in current if job["name"] == JOB]
     if len(jobs) != 1:
         return False, f"found {len(jobs)} times instead of once"
     job = jobs[0]
@@ -50,14 +63,14 @@ def judge(name, current, history, annotations):
     if not had_no_runner(job, annotations):
         return False, f"{job['conclusion'] or job['status']}, not because of a missing runner"
     # A new attempt repeats the results it keeps, with their original start.
-    earlier = [job for job in history if job["name"] == name and ran(job)]
-    if not earlier:
-        return True, "did not run, GitHub had no runner"
-    last = max(earlier, key=lambda job: job["started_at"])
-    if last["conclusion"] == "success":
-        return True, f"no runner this time, but passed before: {last['html_url']}"
-    return False, (f"no runner this time, and the last job that ran for this commit did not pass "
-                   f"({last['conclusion'] or last['status']}): {last['html_url']}")
+    last = last_results(history)
+    for earlier in last.values():
+        if earlier["conclusion"] != "success":
+            return False, (f"no runner this time, and the last job that ran for this commit did not pass "
+                           f"({earlier['conclusion'] or earlier['status']}): {earlier['html_url']}")
+    if JOB in last:
+        return True, f"no runner this time, but passed before: {last[JOB]['html_url']}"
+    return True, "did not run, GitHub had no runner"
 
 
 def check(repository, run, attempt, commit, fetch=github):
@@ -71,7 +84,7 @@ def check(repository, run, attempt, commit, fetch=github):
     def annotations(job):
         return fetch(f"repos/{repository}/check-runs/{job}/annotations?per_page=100", ".[]")
 
-    return {name: judge(name, current, history, annotations) for name in JOBS}
+    return judge(current, history, annotations)
 
 
 def main():
@@ -81,22 +94,23 @@ def main():
     parser.add_argument("--attempt", required=True, type=int)
     parser.add_argument("--commit", required=True, help="head of the pull request, not the merge commit")
     arguments = parser.parse_args()
-    results = {}
+    result = None
     # Annotations can arrive late, and requests can fail.
     for remaining in reversed(range(TRIES)):
         try:
-            results = check(arguments.repository, arguments.run, arguments.attempt, arguments.commit)
-            if all(allowed for allowed, _ in results.values()):
+            result = check(arguments.repository, arguments.run, arguments.attempt, arguments.commit)
+            if result[0]:
                 break
         except (subprocess.SubprocessError, ValueError) as error:
-            results = {}
+            result = None
             print(f"Request failed: {error} {getattr(error, 'stderr', None) or ''}", file=sys.stderr)
         if remaining:
             time.sleep(PAUSE)
-    for name, (allowed, reason) in results.items():
+    if result:
+        allowed, reason = result
         level = "error" if not allowed else "notice" if reason == "passed" else "warning"
-        print(f"::{level} title={name}::{reason}")
-    if not results or not all(allowed for allowed, _ in results.values()):
+        print(f"::{level} title={JOB}::{reason}")
+    if not result or not result[0]:
         sys.exit("macOS blocks merging")
 
 

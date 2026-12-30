@@ -178,7 +178,7 @@ fn replace(path: &Path, old: &str, text: &str) -> Result<bool> {
     #[cfg(unix)]
     file.as_file()
         .set_permissions(fs::metadata(path)?.permissions())?;
-    file.as_file().sync_all()?;
+    crate::application::files::sync(file.as_file())?;
     if fs::read(path)? != old.as_bytes() {
         return Ok(false);
     }

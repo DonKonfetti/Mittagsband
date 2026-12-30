@@ -2,7 +2,7 @@
 //! in one directory next to the data and in others that the user has named. Links are refused, and
 //! nothing is ever replaced.
 use super::{
-    Error, Service, backup,
+    Error, Service, backup, files,
     reports::{ListQuery, Reader},
 };
 use crate::{
@@ -368,13 +368,13 @@ fn write_new(ctx: &Context, target: &Path, bytes: &[u8]) -> Result<()> {
     let mut file = NamedTempFile::with_prefix_in(".mittagsband-export-", parent)?;
     file.write_all(bytes)?;
     file.flush()?;
-    file.as_file().sync_all()?;
+    files::sync(file.as_file())?;
     ensure!(
         fs::read(file.path())? == bytes,
         "Geschriebene Datei weicht vom Inhalt ab"
     );
     ctx.check()?;
-    backup::persist_new(file, target).map_err(|cause| {
+    let file = backup::persist_new(file, target).map_err(|cause| {
         if super::describe(&cause).code == "backup_exists" {
             exists()
         } else {
@@ -382,6 +382,7 @@ fn write_new(ctx: &Context, target: &Path, bytes: &[u8]) -> Result<()> {
         }
     })?;
     // The file is there. A failure now must not pass for a missing one.
+    let _ = files::sync(&file);
     let _ = backup::sync_directory(parent);
     Ok(())
 }

@@ -588,13 +588,16 @@ fn an_export_never_becomes_the_plan() {
     for name in [
         "Planung-wiederhergestellt-1.json",
         "planung-Wiederhergestellt-7.JSON",
+        // Some drives take differently composed letters for the same name.
+        "Pla\u{308}ne-wiederhergestellt-1.json",
     ] {
         let target = dir.path().join(name);
         assert!(app.export_backup(&context(), &target).is_err(), "{name}");
         assert!(!target.exists());
     }
-    // Harmless next to a plan with another name.
-    let target = dir.path().join("mittagsband-wiederhergestellt-1.json");
+    // Harmless anywhere else.
+    let elsewhere = tempfile::tempdir().unwrap();
+    let target = elsewhere.path().join("Planung-wiederhergestellt-1.json");
     assert_eq!(app.export_backup(&context(), &target).unwrap(), target);
     assert_eq!(app.snapshot(&context()).unwrap(), backup);
 }

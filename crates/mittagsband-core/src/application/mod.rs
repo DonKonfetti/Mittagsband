@@ -18,7 +18,7 @@ mod commit_tests;
 mod drafts;
 mod error;
 mod exchange;
-mod files;
+pub(crate) mod files;
 mod lock;
 mod marks;
 mod operations;
@@ -194,17 +194,20 @@ impl Service {
             target = files::export_target(&self.directory, &database, &target)?;
         }
         let name = target.file_name().unwrap_or_default();
-        // Would be taken for the current plan, whatever its extension.
-        let lowercase = |name: &std::ffi::OsStr| name.to_string_lossy().to_lowercase();
-        let next = |number| {
-            let path = restored(&base, number);
-            path.file_name().map(lowercase) == Some(lowercase(name))
+        let json = |path: &Path| {
+            path.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("json"))
         };
-        let json = target
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case("json"));
+        // A backup beside a database that is called .json itself would be taken for the current
+        // plan. The rest of the name does not matter, as drives compare names differently.
+        let beside = || {
+            target
+                .parent()
+                .zip(base.parent())
+                .is_none_or(|(there, here)| same_file::is_same_file(there, here).unwrap_or(true))
+        };
         anyhow::ensure!(
-            numbers_in(name).is_empty() || json && !numbers_in(name).into_iter().any(next),
+            numbers_in(name).is_empty() || json(&target) && !(json(&base) && beside()),
             "Dieser Dateiname ist für wiederhergestellte Planungen vorgesehen"
         );
         Ok(target)

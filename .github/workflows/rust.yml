@@ -20,7 +20,13 @@ concurrency:
   group: rust-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # The desktop dependencies in two profiles otherwise fill the disk of the Linux runner.
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+
 jobs:
+  # macOS runs these tests in the job below, to need only one of its scarce runners.
   test:
     name: Rust ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
@@ -33,15 +39,9 @@ jobs:
             target: x86_64-unknown-linux-gnu
           - runner: windows-2022
             target: x86_64-pc-windows-msvc
-          - runner: macos-15
-            target: aarch64-apple-darwin
     defaults:
       run:
         shell: bash
-    env:
-      # The desktop dependencies in two profiles otherwise fill the disk of the Linux runner.
-      CARGO_PROFILE_DEV_DEBUG: '0'
-      CARGO_INCREMENTAL: '0'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - name: Install WebKitGTK development packages
@@ -56,44 +56,34 @@ jobs:
           rustc -vV | grep -Fx 'host: ${{ matrix.target }}'
       - name: Fetch locked dependencies
         run: cargo fetch --locked
-      - name: Formatting
-        run: cargo fmt --all -- --check
-      - name: Unit and integration tests
-        run: cargo test --workspace --locked --offline --no-fail-fast
-      # Linux runs this test with optimization in the job below. With -p instead of --workspace,
-      # Cargo would compile the desktop dependencies again with other features.
-      - name: Allocation and cancellation with the embedded solver
-        if: runner.os != 'Linux'
-        run: cargo test --workspace --bin mittagsband-desktop --locked --offline eingebautes_highs -- --ignored --nocapture
-      - name: Static analysis
-        run: cargo clippy --workspace --all-targets --locked --offline -- -D warnings
-      - name: Verify license notices
-        run: python3 scripts/rust-notices.py --check
-      - name: Independent acceptance oracle regression tests
-        run: python3 -m unittest discover -s scripts -p 'test_*.py'
+      - uses: ./.github/actions/test
 
   desktop:
     # The protection of main requires the jobs for Linux and Windows by name; for macOS see below.
-    name: Desktop ${{ matrix.target }}
+    name: ${{ matrix.name }} ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - runner: windows-2022
+          - name: Desktop
+            runner: windows-2022
             target: x86_64-pc-windows-msvc
             executable: mittagsband-desktop.exe
             cli: mittagsband.exe
             mcp_server: mittagsband-mcp.exe
           # The oldest supported system: the programs need at least the glibc they were built with.
-          - runner: ubuntu-22.04
+          - name: Desktop
+            runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             executable: mittagsband-desktop
             cli: mittagsband
             mcp_server: mittagsband-mcp
             screenshots: mittagsband-desktop-linux-amd64-screenshots
-          - runner: macos-15
+          # Tests and packages; scripts/macos_gate.py knows this name.
+          - name: macOS
+            runner: macos-15
             target: aarch64-apple-darwin
             executable: mittagsband-desktop
             cli: mittagsband
@@ -122,6 +112,8 @@ jobs:
           rustc -vV | grep -Fx 'host: ${{ matrix.target }}'
       - name: Fetch locked dependencies
         run: cargo fetch --locked
+      - uses: ./.github/actions/test
+        if: runner.os == 'macOS'
       - name: Install verified Tauri CLI
         if: runner.os == 'macOS'
         run: |
@@ -243,8 +235,8 @@ jobs:
           overwrite: true
 
   macos:
-    # The protection of main requires this name instead of the jobs for macOS: GitHub often has no
-    # runner for them. Releases do not use this job and still need all jobs to pass.
+    # The protection of main requires this name instead of the job for macOS: GitHub often has no
+    # runner for it. Releases do not use this job and still need all jobs to pass.
     name: macOS passed or had no runner
     needs: [test, desktop]
     # Without always(), a failure above would skip this job, and GitHub accepts skipped jobs.
@@ -260,7 +252,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Check the results of the jobs for macOS
+      - name: Check the result of the job for macOS
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ github.event.pull_request.head.sha }}

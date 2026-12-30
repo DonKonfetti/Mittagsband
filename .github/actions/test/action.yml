@@ -1,0 +1,27 @@
+name: Tests and static analysis
+description: Checks of the whole workspace that need no packages. Expects the toolchain and the locked dependencies.
+
+runs:
+  using: composite
+  steps:
+    - name: Formatting
+      shell: bash
+      run: cargo fmt --all -- --check
+    - name: Unit and integration tests
+      shell: bash
+      run: cargo test --workspace --locked --offline --no-fail-fast
+    # Linux runs this test with optimization in the job for the packages. With -p instead of
+    # --workspace, Cargo would compile the desktop dependencies again with other features.
+    - name: Allocation and cancellation with the embedded solver
+      if: runner.os != 'Linux'
+      shell: bash
+      run: cargo test --workspace --bin mittagsband-desktop --locked --offline eingebautes_highs -- --ignored --nocapture
+    - name: Static analysis
+      shell: bash
+      run: cargo clippy --workspace --all-targets --locked --offline -- -D warnings
+    - name: Verify license notices
+      shell: bash
+      run: python3 scripts/rust-notices.py --check
+    - name: Independent acceptance oracle regression tests
+      shell: bash
+      run: python3 -m unittest discover -s scripts -p 'test_*.py'

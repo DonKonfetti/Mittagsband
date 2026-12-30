@@ -41,6 +41,7 @@ Den wechselnden Paketstatus ausschließlich in den dafür vorgesehenen Projektdo
 | `crates/mittagsband-mcp` | MCP-Server über stdio, Beschreibungen und Handbuch für Agenten, siehe [README](crates/mittagsband-mcp/README.md) und [Entwicklung](crates/mittagsband-mcp/Entwicklung.md) |
 | `scripts/acceptance.py` | Unabhängige native CLI-Abnahme und exakte Rohdatenprüfung |
 | `scripts/check-cli.py` | Offline-CLI-, Backup- und SQLite-Roundtrips |
+| `scripts/macos_gate.py` | Entscheidet bei Pull Requests, ob macOS den Merge sperrt, siehe [Entwicklung](docs/Entwicklung.md#prüfungen-vor-dem-merge) |
 | `scripts/mcpb.py` | Erweiterung für Claude Desktop aus dem gebauten MCP-Server |
 | `scripts/package.py`, `packaging/` | Gemeinsame Pakete aus CLI, MCP-Server und Oberfläche; geprüft mit `scripts/check-linux-package.sh` und `scripts/check-zip.sh` |
 | `scripts/release.py`, `.github/workflows/release.yml` | Entwurf eines Releases aus den geprüften Paketen, siehe [Entwicklung](docs/Entwicklung.md#release) |
@@ -116,6 +117,7 @@ Keine Zugangsdaten oder andere vertrauliche Informationen in Suchfragen aufnehme
 
 - Titel und Beschreibung des Pull Requests werden zur Commit-Meldung. Beide folgen den Regeln unter [Commit-Meldungen](#commit-meldungen) und beschreiben beim Merge den endgültigen Stand.
 - Ein Pull Request umfasst eine zusammengehörige Änderung. Unabhängige Änderungen in eigene Pull Requests aufteilen.
+- Fand GitHub für macOS keinen Rechner, ist der Merge trotzdem möglich, siehe [Prüfungen vor dem Merge](docs/Entwicklung.md#prüfungen-vor-dem-merge). Das im Pull Request nennen; es ersetzt keine native Abnahme.
 - Zwischencommits, etwa nach Reviews, sind im Branch erlaubt. Bei Konflikten den Branch per Rebase oder Merge auf den Stand von `main` bringen.
 - Baut ein Branch auf einem anderen auf, ihn nach dessen Merge mit `git rebase --onto origin/main <alter-basis-commit>` umsetzen.
 - GitHub löscht den Branch nach dem Merge. Lokal erkennt Git ihn nicht als gemergt; vor `git branch -D` prüfen, dass der Pull Request gemergt ist und keine weiteren Commits fehlen.

@@ -18,7 +18,7 @@ Der Server selbst öffnet keine Netzverbindung.
 
 ChatGPT und Claude im Browser können den Server nicht starten.
 
-`mittagsband`, `mittagsband-desktop` und `mittagsband-mcp` müssen im selben Ordner liegen. Der Agent merkt sich diesen Ort: Nach dem Verschieben neu einrichten. Unter macOS die App vorher in den Ordner „Programme“ legen. Wo die Programme auf Ihrem System liegen, steht in der [Installationsanleitung](Installation.md#cli-und-mcp-server-finden).
+`mittagsband`, `mittagsband-desktop` und `mittagsband-mcp` müssen im selben Ordner liegen. Der Agent merkt sich diesen Ort: Nach dem Verschieben neu einrichten. Unter macOS gehört die App in den Ordner „Programme“. Wo die Programme auf Ihrem System liegen, steht in der [Installationsanleitung](Installation.md#cli-und-mcp-server-finden).
 
 ## Einrichten in Mittagsband
 

@@ -466,7 +466,7 @@ def write(folder, systems):
         written = system in systems
         if written:
             (folder / file_name(version, system)).write_bytes(content)
-        print(f"{hashlib.sha256(content).hexdigest()}  {file_name(version, system)}{'' if written else ' (nur geprüft)'}")
+        print(f"{hashlib.sha256(content).hexdigest()}  {file_name(version, system)}{'' if written else ' (only checked)'}")
 
 
 def linked_errors(system, program, found):

@@ -22,7 +22,7 @@ button.bad:hover{background:var(--badfillh)}
 button.quiet{border-color:transparent;background:none;color:var(--blue)}
 /* Löschen anbieten: helles Rot. Kräftiges Rot (bad) bestätigt erst in der Rückfrage. */
 button.del{background:var(--badbg);border-color:var(--delline);color:var(--bad)}button.del:hover:not(:disabled){background:var(--delh)}
-button.del svg{vertical-align:-3px;margin-right:7px}
+button.del svg{vertical-align:-3px;margin-right:7px}button.icon{flex:none;width:38px;padding:0}button.icon svg{margin:0}
 button:disabled{cursor:not-allowed;opacity:.45}
 :focus-visible{outline:3px solid var(--ring);outline-offset:1px}
 input:not([type=checkbox]):not([type=radio]),select{height:38px;width:100%;border:1px solid var(--edge);border-radius:7px;background:var(--field);padding:0 11px}
@@ -130,7 +130,11 @@ dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:var(
 dialog.wide{width:min(720px,calc(100vw - 32px))}
 .take{max-height:46vh;overflow:auto}.take th{top:0}.take select{width:80px;height:32px!important}#d-hint:empty{display:none}
 .lic{min-width:0}.lic summary{list-style:"+  " inside;padding:6px 4px;border-top:1px solid var(--line);cursor:pointer;overflow-wrap:anywhere}.lic [open]>summary{list-style-type:"–  "}.lic pre{margin:0 0 10px;padding:10px 14px;background:var(--side);border-radius:8px;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
-.set{display:grid;gap:10px}.set .note{margin:0;font-size:14px}.set li{flex-wrap:wrap}.set .years .grow{flex-basis:260px}.set h4{margin:8px 0 0;font-size:14px}.where{overflow-wrap:anywhere;user-select:text}#ask .note{margin:0;font-size:14px}pre.path{margin:0;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+/* Einstellungen: links die Bereiche, rechts scrollt der gewählte. Durch die feste Höhe springt beim Wechseln nichts. */
+.dc:has(>.areas){flex:0 1 505px;grid-template:minmax(0,1fr)/168px minmax(0,1fr);gap:0;padding:0;margin-top:18px;border-top:1px solid var(--line);overflow:hidden}.areas{padding-top:12px}
+.area{padding:20px 24px;overflow:auto}.area[hidden]{display:none}.area section+section{margin-top:28px}.area h3{font-size:17px;line-height:1.25}.area p{margin-top:4px;font-size:14px}.area .seg{margin:12px 0 6px}
+.area .note{margin:12px 0 4px;font-size:14px}.area .note[hidden]{display:none}.area .years{margin-top:4px}.area .years li{flex-wrap:wrap}.area .years .grow{flex-basis:200px}.area .quiet{padding:0}
+.where{overflow-wrap:anywhere;user-select:text}#ask .note{margin:0;font-size:14px}pre.path{margin:0;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
 .about{display:flex;gap:14px;align-items:center}.about svg{width:52px;height:52px}.about b{display:block;font-size:19px}.about small{color:var(--mut);font-size:14px}.ext svg{vertical-align:-2px;margin-left:6px}
 dialog form{display:flex;flex-direction:column;min-height:0}
 dialog h2{padding:20px 24px 0}.dc{padding:16px 24px;overflow:auto;display:grid;gap:14px}

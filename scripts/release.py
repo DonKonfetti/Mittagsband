@@ -7,6 +7,7 @@ import sys
 
 import mcpb
 import package
+import sbom
 
 SUMS = "SHA256SUMS"
 
@@ -19,7 +20,8 @@ def check_tag(tag, version):
 def expected_files(version):
     packages = {f"Mittagsband-{version}-{system}.{name}"
                 for system, formats in package.SYSTEMS.values() for name in formats}
-    return packages | {f"Mittagsband-{version}-{system}.mcpb" for system, _ in mcpb.SYSTEMS.values()}
+    return (packages | {f"Mittagsband-{version}-{system}.mcpb" for system, _ in mcpb.SYSTEMS.values()}
+            | {sbom.file_name(version, system) for system in sbom.TARGETS})
 
 
 def write_sums(folder, version):

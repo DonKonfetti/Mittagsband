@@ -112,6 +112,13 @@ jobs:
           rustc -vV | grep -Fx 'host: ${{ matrix.target }}'
       - name: Fetch locked dependencies
         run: cargo fetch --locked
+      # Before all builds: the checkout has to be exactly the commit that the file names. The
+      # file goes into dist/, and a release hands it over with the packages. Every system checks the
+      # files of all three and prints their checksums, which have to be the same everywhere.
+      - name: Write and check the SBOM
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        run: python3 ../../scripts/sbom.py write
       - uses: ./.github/actions/test
         if: runner.os == 'macOS'
       - name: Install verified Tauri CLI
@@ -135,6 +142,8 @@ jobs:
         env:
           CARGO_NET_OFFLINE: 'true'
         run: python3 ../../scripts/package.py
+      - name: Compare the SBOM with the libraries of the programs
+        run: python3 ../../scripts/sbom.py linked ../../target/release
       - name: Pack and start the Claude Desktop extension with the server of the packages
         run: python3 ../../scripts/mcpb.py ../../target/release/${{ matrix.mcp_server }}
       - name: Desktop tests on the oldest supported system
@@ -221,7 +230,7 @@ jobs:
           path: screenshots/**/*.png
           if-no-files-found: warn
       # After all checks of this job. release.yml puts these files unchanged into the draft.
-      - name: Hand over the tested packages for the release
+      - name: Hand over the tested packages and the SBOM for the release
         if: ${{ inputs.release }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

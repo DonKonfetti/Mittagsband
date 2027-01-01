@@ -2,7 +2,7 @@
 
 Stand 27.12.2026 für CLI, MCP-Server und Oberfläche ([Issue 20](https://github.com/DonKonfetti/Mittagsband/issues/20)). Dieses Dokument hält fest, was belegt und was offen ist. **Es ist keine rechtliche Freigabe.**
 
-Alle drei Programme teilen sich eine Datei mit [Drittanbieter-Hinweisen](../licenses/rust-THIRD_PARTY_NOTICES.txt). Sie nennt auch Pakete, die nur beim Bauen oder auf anderen Plattformen gebraucht werden.
+Alle drei Programme teilen sich eine Datei mit [Drittanbieter-Hinweisen](../licenses/rust-THIRD_PARTY_NOTICES.txt). Sie nennt auch Pakete, die nur beim Bauen oder auf anderen Plattformen gebraucht werden. Was davon in den Programmen steckt, zählen die [Stücklisten](Entwicklung.md#stückliste-sbom) auf; ihre Angaben zu eingebetteten Bestandteilen beruhen auf diesem Dokument.
 
 ## Bereitstellung von HiGHS
 
@@ -85,4 +85,4 @@ Die CLI zeigt sie mit `licenses`, die Oberfläche unter „Über Mittagsband“ 
 
 ## Offen
 
-- Veröffentlichung des ersten Releases, siehe Paket [T5](Aufgabenpakete.md#desktop-oberfläche). Während eines Laufs mit einem Tag stehen die Pakete einen Tag lang als Artefakte bereit, auch ohne dass ein Entwurf entsteht. Der [Release-Workflow](Entwicklung.md#release) lädt nur die geprüften Pakete und die Erweiterungen für Claude Desktop hoch; beide enthalten die Lizenzhinweise.
+- Veröffentlichung des ersten Releases, siehe Paket [T5](Aufgabenpakete.md#desktop-oberfläche). Während eines Laufs mit einem Tag stehen die Pakete einen Tag lang als Artefakte bereit, auch ohne dass ein Entwurf entsteht. Der [Release-Workflow](Entwicklung.md#release) lädt nur die geprüften Pakete, die Erweiterungen für Claude Desktop und die [Stücklisten](Entwicklung.md#stückliste-sbom) hoch; Pakete und Erweiterungen enthalten die Lizenzhinweise.

@@ -238,7 +238,7 @@ python3 scripts/coverage_summary.py target/coverage/summary.json
 
 Das baut alles noch einmal mit Messpunkten nach `target/llvm-cov-target` (rund 2 GB); `cargo llvm-cov clean` ohne `--workspace` räumt es ganz weg.
 
-Programme, die ein Test startet, zählen mit, auch der MCP-Server als eigener Prozess und die CLI als Kopie in einem anderen Ordner. Manche Tests beenden den Server hart. Normalerweise gingen seine Daten dabei verloren; mit `--continuous-mode` schreibt er sie laufend.
+Programme, die ein Test startet, zählen mit, auch der MCP-Server als eigener Prozess und die CLI als Kopie in einem anderen Ordner. Manche Tests beenden den Server hart. Normalerweise gingen seine Daten dabei verloren; mit `--continuous-mode` schreibt er sie laufend. Die Meldung „LLVM Profile Error“ bei „Running unittests src/main.rs“ des MCP-Servers ist dabei harmlos: Dieses Testprogramm enthält keine Tests und nichts zu messen.
 
 Grenzen:
 

@@ -13,11 +13,13 @@ class ReleaseTests(unittest.TestCase):
             with self.subTest(tag), self.assertRaisesRegex(ValueError, "expected v1.2.3"):
                 release.check_tag(tag, "1.2.3")
 
-    def test_release_has_a_package_and_an_extension_for_every_system(self):
+    def test_release_has_a_package_an_extension_and_an_sbom_for_every_system(self):
         self.assertEqual(release.expected_files("1.2.3"), {
             "Mittagsband-1.2.3-linux-x64.rpm", "Mittagsband-1.2.3-linux-x64.deb", "Mittagsband-1.2.3-linux-x64.mcpb",
             "Mittagsband-1.2.3-windows-x64.zip", "Mittagsband-1.2.3-windows-x64.mcpb",
-            "Mittagsband-1.2.3-macos-arm64.zip", "Mittagsband-1.2.3-macos-arm64.mcpb"})
+            "Mittagsband-1.2.3-macos-arm64.zip", "Mittagsband-1.2.3-macos-arm64.mcpb",
+            "Mittagsband-1.2.3-linux-x64.cdx.json", "Mittagsband-1.2.3-windows-x64.cdx.json",
+            "Mittagsband-1.2.3-macos-arm64.cdx.json"})
 
     def test_sums_cover_exactly_the_expected_files(self):
         with tempfile.TemporaryDirectory() as name:
@@ -40,9 +42,11 @@ class ReleaseTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, r"missing: \[\], unexpected: \['other.txt'\]"):
                 release.write_sums(folder, "1.2.3")
             (folder / "other.txt").unlink()
-            (folder / "Mittagsband-1.2.3-windows-x64.mcpb").unlink()
-            with self.assertRaisesRegex(ValueError, "missing: .*windows-x64.mcpb"):
-                release.write_sums(folder, "1.2.3")
+            for file in ["Mittagsband-1.2.3-windows-x64.mcpb", "Mittagsband-1.2.3-macos-arm64.cdx.json"]:
+                (folder / file).unlink()
+                with self.subTest(file), self.assertRaisesRegex(ValueError, f"missing: .*{file}"):
+                    release.write_sums(folder, "1.2.3")
+                (folder / file).touch()
             self.assertFalse((folder / release.SUMS).exists())
 
 

@@ -86,7 +86,7 @@ Ein macOS-Fehler kann so unbemerkt auf `main` gelangen. Für ein [Release](#rele
 
 ## Release
 
-Ein Tag `v<Version>` auf `main` startet den [Release-Workflow](../.github/workflows/release.yml). Er führt die ganze Pipeline aus und legt erst danach einen Entwurf an: mit den dort geprüften Paketen, den Erweiterungen für Claude Desktop und `SHA256SUMS`. Für jede dieser Dateien hinterlegt er vorher eine [Attestierung](#attestierungen-und-unveränderliche-releases) und prüft sie. Der Entwurf ist nur für Mitarbeitende mit Schreibrecht sichtbar, bis ihn jemand von Hand veröffentlicht.
+Ein Tag `v<Version>` auf `main` startet den [Release-Workflow](../.github/workflows/release.yml). Er führt die ganze Pipeline aus und legt erst danach einen Entwurf an: mit den dort geprüften Paketen, den Erweiterungen für Claude Desktop, einer [Stückliste](#stückliste-sbom) je System und `SHA256SUMS`. Für jede dieser Dateien hinterlegt er vorher eine [Attestierung](#attestierungen-und-unveränderliche-releases) und prüft sie. Der Entwurf ist nur für Mitarbeitende mit Schreibrecht sichtbar, bis ihn jemand von Hand veröffentlicht.
 
 1. Die Version in `Cargo.toml` per Pull Request setzen, `Cargo.lock` mit committen. Vorabversionen haben genau einen Bindestrich, etwa `0.2.0-rc.1`.
 2. Den gemergten Commit auf `main` heraussuchen: `git fetch origin`, `git log --oneline -5 origin/main`. Auf den Lauf für `main` muss niemand warten, denn der Release-Workflow führt dieselben Prüfungen auf allen Systemen selbst aus. Ist der Lauf für diesen Commit schon gescheitert, nicht nur mangels Rechner, zuerst den Fehler beheben.
@@ -100,6 +100,33 @@ Passt der Tag nicht genau zur Version oder liegt der Commit nicht auf `main`, br
 Fällt nur der letzte Job aus, genügt es, ihn erneut zu starten. Waren die Dateien schon attestiert, bekommen sie dabei eine zweite Attestierung; das stört nicht. Bricht er beim Hochladen ab, bleibt ein unvollständiger Entwurf zurück; ihn vorher ohne den Tag löschen (`gh release delete v0.1.0`). Die Artefakte liegen auch dann einen Tag lang am Lauf, wenn ein anderes System durchfällt, und angemeldete GitHub-Benutzer können sie herunterladen. Läufe für Pull Requests und `main` laden keine Programme hoch.
 
 Bis zur Abnahme T4 ist jedes Release eine Vorabversion mit dem Hinweis „nicht für echte Schülerdaten“. Danach `--prerelease` im Workflow und den Hinweis in [release-notes.md](../packaging/release-notes.md) entfernen.
+
+### Stückliste (SBOM)
+
+`Mittagsband-<Version>-<System>.cdx.json` zählt maschinenlesbar auf, was in den Programmen steckt, etwa damit ein Werkzeug sie mit bekannten Schwachstellen vergleichen kann. Es gibt eine Datei je System; RPM und DEB enthalten dieselben Programme und teilen sich eine. Die Lizenzhinweise und ihre Prüfung bleiben maßgeblich, die Stückliste ersetzt sie nicht.
+
+Der Paketjob erzeugt sie mit `scripts/sbom.py` aus dem ausgecheckten Commit, auch bei Pull Requests. Nur ein Release lädt sie hoch. Von Hand, nach `cargo fetch --locked` und ohne offene Änderungen:
+
+```sh
+python3 scripts/sbom.py write                         # für das eigene System nach dist/
+python3 scripts/sbom.py write --all --output <Ordner> # für alle drei Systeme
+python3 scripts/sbom.py linked target/release         # nach dem Paketbau: Bibliotheken der Programme vergleichen
+```
+
+| Bestandteil | In der Datei |
+| --- | --- |
+| direkte und indirekte normale Abhängigkeiten | ja, mit Version und Prüfsumme aus `Cargo.lock`; jedes Programm wird wie beim Bauen einzeln mit seinen Features aufgelöst |
+| HiGHS samt IPX, BASICLU, cuPDLP-C und pdqsort, SQLite, Rust-Standardbibliothek, WebView2-Loader | ja; die Versionen stammen aus den gelockten Quellen und aus `licenses/sources`. BASICLU und pdqsort nennen keine, das ist als Lücke vermerkt |
+| statische Visual-C++-Laufzeit unter Windows, in CLI und MCP-Server auch die Universal CRT | ja, aber ohne Version, denn die hängt vom Build-Rechner ab. Sie steht im Protokoll des Paketbaus |
+| Bibliotheken des Systems, etwa glibc und WebKitGTK | als `isExternal`, ohne Version; sie gehören nicht zum Paket |
+| Build- und Testabhängigkeiten, Prozedurmakros | nein; sie laufen nur beim Bauen. Auch wenn von ihnen erzeugter Code im Programm steht, zählen sie nicht als Bestandteil |
+
+- **Programme:** Die Eigenschaft `mittagsband:program` sagt, welche der drei Programme einen Bestandteil enthalten, `mittagsband:package` am Programm, in welchen Paketen es liegt. Die `.mcpb`-Erweiterung enthält nur `mittagsband-mcp`. Der Graph unter `dependencies` gilt für alle drei zusammen und eignet sich nicht für diese Zuordnung.
+- **Lücken:** Sie stehen als `mittagsband:gap` am Bestandteil oder unter `metadata`. Nicht einzeln aufgeführt sind zur Laufzeit nachgeladene Bibliotheken, Hilfscode der C- und C++-Compiler sowie fremder Code, den Autoren in ihre Crates übernommen haben.
+- **Gleicher Commit, gleiche Datei:** Zeit und Seriennummer leiten sich vom Commit ab, und nichts hängt vom Rechner ab. Jeder Paketjob erzeugt alle drei Dateien und gibt ihre SHA-256-Summen aus; sie müssen in den Protokollen aller Systeme gleich sein. Lokale Pfade, E-Mail-Adressen sowie URLs mit Benutzer oder Abfrage, die Zugangsdaten enthalten könnten, weist das Skript ab.
+- **Format:** CycloneDX 1.7, weil erst diese Version mit `isExternal` Bibliotheken kennzeichnen kann, die das System stellt. Das Skript prüft jede Datei gegen das [offizielle Schema](../scripts/cyclonedx/SOURCE.txt), das unverändert im Repository liegt. Python bringt keinen Prüfer für JSON-Schemas mit; `scripts/json_schema.py` beherrscht alles, was dieses Schema verwendet, und bricht bei unbekannten Schlüsselwörtern ab. So braucht die Prüfung weder Netzzugriff noch weitere Pakete und läuft bei jedem Erzeugen.
+
+Ändert sich ein eingebetteter Bestandteil, bricht das Skript ab, statt veraltete Angaben zu schreiben: wenn zu einer neuen Version von `highs-sys`, `libsqlite3-sys`, `webview2-com-sys` oder Rust das geprüfte Verzeichnis unter `licenses/sources` fehlt, wenn HiGHS andere fremde Bestandteile nennt oder wenn ein Crate neu nativen Code mitbringt. Dann den Bestandteil prüfen, die [Lizenzprüfung](Lizenzprüfung-HiGHS.md) ergänzen und die Listen im Skript anpassen. `linked` bemerkt ebenso, wenn die Programme andere Bibliotheken von Microsoft oder des Systems verwenden.
 
 ### Attestierungen und unveränderliche Releases
 
@@ -228,7 +255,7 @@ Für Actions, die auf eine Commit-SHA festgelegt sind, gibt es [keine Meldungen]
 
 **Von Hand** bleiben:
 
-- gewöhnliche Updates der Rust-Pakete, gesammelt und etwa monatlich: `cargo update`, danach die Lizenzhinweise erneuern und alle [Tests](#tests) ausführen. HiGHS, SQLite, Tauri und `rmcp` nur bewusst anheben, denn an ihnen hängen Kompatibilität und Lizenztexte. Danach auch prüfen, ob [HiGHS nur einmal kompiliert](#highs-nur-einmal-kompilieren) wird.
+- gewöhnliche Updates der Rust-Pakete, gesammelt und etwa monatlich: `cargo update`, danach die Lizenzhinweise erneuern und alle [Tests](#tests) ausführen. HiGHS, SQLite, Tauri und `rmcp` nur bewusst anheben, denn an ihnen hängen Kompatibilität und Lizenztexte. Danach auch prüfen, ob [HiGHS nur einmal kompiliert](#highs-nur-einmal-kompilieren) wird. Meldet `scripts/sbom.py` einen geänderten Bestandteil, siehe [Stückliste](#stückliste-sbom).
 - die Rust-Version in `rust-toolchain.toml`, Ubuntu 22.04 als Grundlage der Pakete und die Tauri-CLI, deren Download die Pipeline mit einer SHA256-Summe prüft.
 
 **Dependency Review:** Der [Workflow](../.github/workflows/dependency-review.yml) vergleicht bei jedem Pull Request die Abhängigkeiten mit denen des Zielbranches, auch erneut, wenn der Zielbranch wechselt. Er scheitert, wenn eine neue oder geänderte Version eine bekannte Schwachstelle ab „high“ hat, auch bei Build- und Testabhängigkeiten. Ältere Schwachstellen im Zielbranch beanstandet er nicht. Dependabot überwacht dagegen den Stand von `main` laufend, auch auf Schwachstellen, die erst nach dem Merge bekannt werden. Der Bericht von Dependency Review kann Pakete ohne erkannte Lizenz aufzählen; gesperrt wird deswegen nicht. Für Lizenzen bleibt `scripts/rust-notices.py --check` maßgeblich. Bei Pull Requests externer Beitragender aus Forks startet er wie die übrige Pipeline erst, wenn jemand mit Schreibrecht [den Lauf freigibt](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/approve-runs-from-forks). Erprobt ist das nicht.

@@ -1,0 +1,6 @@
+Offizielles JSON-Schema von CycloneDX 1.7, unverändert aus dem Stand 1.7.2 der Spezifikation:
+https://github.com/CycloneDX/specification/tree/349314a9d7671d7d2ca5b711a725f49a73979da6/schema
+LICENSE (Apache 2.0) stammt aus demselben Stand.
+
+scripts/sbom.py prüft damit ohne Netzzugriff jede SBOM. Die Dateien werden weder in die Programme noch
+in die Pakete übernommen.

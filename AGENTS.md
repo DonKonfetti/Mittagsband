@@ -45,6 +45,7 @@ Den wechselnden Paketstatus ausschließlich in den dafür vorgesehenen Projektdo
 | `scripts/mcpb.py` | Erweiterung für Claude Desktop aus dem gebauten MCP-Server |
 | `scripts/package.py`, `packaging/` | Gemeinsame Pakete aus CLI, MCP-Server und Oberfläche; geprüft mit `scripts/check-linux-package.sh` und `scripts/check-zip.sh` |
 | `scripts/release.py`, `scripts/check-release-free.sh`, `.github/workflows/release.yml` | Entwurf eines Releases aus den geprüften Paketen, siehe [Entwicklung](docs/Entwicklung.md#release) |
+| `scripts/sbom.py`, `scripts/json_schema.py`, `scripts/cyclonedx/` | Stückliste (SBOM) je System für Releases, geprüft gegen das offizielle CycloneDX-Schema, siehe [Entwicklung](docs/Entwicklung.md#stückliste-sbom) |
 | `scripts/rust-notices.py` | Generierte Drittanbieter-Lizenzhinweise aus Cargo-Metadaten und `licenses/sources` |
 
 Fachlogik im gemeinsamen Kern halten. Dateidialoge und Darstellung gehören in den Adapter; lange Arbeiten laufen außerhalb des GUI-Threads. Kein Webserver und keine Browseroberfläche im aktuellen Umfang; ein optionaler Ausbau benötigt einen eigenen Auftrag. `crates/mittagsband-desktop` verwendet ein eingebettetes WebView; Oberfläche und Kern laufen dort in einem lokalen Programm ohne Webserver.

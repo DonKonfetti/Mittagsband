@@ -5,7 +5,7 @@ use anyhow::Result;
 use mittagsband_core::{
     application::{self, ConditionKind, Conditions, Error, Operation, Service},
     context::Context,
-    domain::{JsonValue, Offer},
+    domain::{JsonValue, Offer, Score},
     model::{self, Condition, Dataset, Period, StudentStatus},
     store::Snapshot,
 };
@@ -20,6 +20,8 @@ pub struct PeriodInput {
     pub end: String,
     pub days: Vec<i64>,
     pub wishes: i64,
+    /// Punkte für den zweiten Wunsch; ohne Bedeutung, wenn es nur einen gibt.
+    pub second: Score,
     /// Periode, deren Kurse eine neue Periode übernimmt.
     pub source: Option<String>,
     /// Bestätigte Übernahme, falls dabei ein neues Schuljahr entsteht.
@@ -89,7 +91,7 @@ impl App {
             start: input.start.clone(),
             end: input.end.clone(),
             max_wishes: input.wishes,
-            scores: application::scores_for(input.wishes, &[]),
+            scores: scores(&old.input, input),
         };
         application::check_period(&ctx, &old.input, &period).map_err(form_error)?;
         let draft = school_year(&ctx, &old, year)?;
@@ -113,7 +115,7 @@ impl App {
         self.operate(
             Ask::unless(confirmed, Ask::OnLoss),
             |ctx, old| match &input.id {
-                Some(id) => Ok(vec![update_period(id, input).into()]),
+                Some(id) => Ok(vec![update_period(&old.input, id, input).into()]),
                 None => new_period(ctx, old, input),
             },
         )
@@ -217,13 +219,23 @@ pub fn form_error(error: anyhow::Error) -> anyhow::Error {
     known.field = known.field.and_then(|field| {
         let field = match field.as_str() {
             "name" | "start" | "end" => return Some(field),
-            "max_wishes" | "scores" => "wishes",
+            "max_wishes" => "wishes",
+            "scores" => "second",
             "weekdays" => "days",
             _ => return None,
         };
         Some(field.into())
     });
     known.into()
+}
+
+/// Punkte je Wunsch. Was die bearbeitete Periode oder die Quelle schon festlegt, bleibt erhalten,
+/// solange der zweite Wunsch gleich viel zählt.
+fn scores(old: &Dataset, input: &PeriodInput) -> Vec<Score> {
+    let known = input.id.as_ref().or(input.source.as_ref());
+    let known = old.periods.iter().find(|p| Some(&p.id) == known);
+    let known = known.map_or(&[][..], |p| &p.scores);
+    application::scores_with_second(input.wishes, known, &input.second)
 }
 
 fn start_year(input: &PeriodInput) -> Result<i16> {
@@ -289,14 +301,14 @@ fn new_period(ctx: &Context, old: &Arc<Snapshot>, input: &PeriodInput) -> Result
         source_period_id: input.source.clone(),
         weekdays: Some(input.days.clone()),
         max_wishes: Some(input.wishes),
-        scores: None,
+        scores: Some(scores(&old.input, input)),
         offers: offers.collect(),
     };
     operations.push(operation.into());
     Ok(operations)
 }
 
-fn update_period(id: &str, input: &PeriodInput) -> application::UpdatePeriod {
+fn update_period(old: &Dataset, id: &str, input: &PeriodInput) -> application::UpdatePeriod {
     application::UpdatePeriod {
         period_id: id.into(),
         name: Some(input.name.clone()),
@@ -304,7 +316,7 @@ fn update_period(id: &str, input: &PeriodInput) -> application::UpdatePeriod {
         end: Some(input.end.clone()),
         weekdays: Some(input.days.clone()),
         max_wishes: Some(input.wishes),
-        scores: None,
+        scores: Some(scores(old, input)),
     }
 }
 

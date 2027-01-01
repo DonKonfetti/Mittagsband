@@ -23,6 +23,7 @@ use mittagsband_core::{
     agents::{Action, Client, Plan},
     application::{self, Error},
     config::{self, Theme},
+    domain::Score,
     model,
 };
 use planning::{CourseInput, OfferInput, PeriodInput, PeriodPlan};
@@ -153,6 +154,11 @@ async fn save_student(
 #[tauri::command]
 fn school_year(start: &str) -> Option<i16> {
     model::start_year_of(start)
+}
+/// Punkte je Wunsch, wie sie beim Speichern entstehen. `known` sind die bisherigen.
+#[tauri::command]
+fn wish_points(wishes: i64, known: Vec<Score>, second: Score) -> Vec<Score> {
+    application::scores_with_second(wishes, &known, &second)
 }
 #[tauri::command]
 async fn plan_period(state: State<'_, Shared>, period: PeriodInput) -> Answer<PeriodPlan> {
@@ -701,6 +707,7 @@ fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>, app: Shared) -> taur
         save_student,
         remove_student,
         school_year,
+        wish_points,
         plan_period,
         save_period,
         delete_period,

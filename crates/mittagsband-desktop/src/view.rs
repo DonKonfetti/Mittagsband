@@ -44,6 +44,8 @@ pub struct Period {
     pub end: String,
     pub year: i16,
     pub max: i64,
+    /// Punkte je Wunsch, zuerst für den ersten.
+    pub points: Vec<String>,
     pub days: Vec<i64>,
     pub part: Vec<String>,
     pub offers: Vec<Offer>,
@@ -212,6 +214,7 @@ fn period(snapshot: &Snapshot, period: &model::Period) -> Period {
         end: period.end.clone(),
         year: period.start_year,
         max: period.max_wishes,
+        points: period.scores.iter().map(ToString::to_string).collect(),
         days: weekdays,
         part: input
             .participations

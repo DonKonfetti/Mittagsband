@@ -1,5 +1,5 @@
 use super::*;
-use mittagsband_core::{context::Context, model::StudentStatus};
+use mittagsband_core::{context::Context, domain::Score, model::StudentStatus};
 use planning::Takeover;
 use std::time::Instant;
 
@@ -344,6 +344,9 @@ fn a_new_home_group_alone_does_not_store_a_required_no() {
     }
 }
 
+fn score(text: &str) -> Score {
+    Score::new(text).unwrap()
+}
 fn autumn() -> PeriodInput {
     PeriodInput {
         id: None,
@@ -352,6 +355,7 @@ fn autumn() -> PeriodInput {
         end: "2027-01-29".into(),
         days: vec![1, 3],
         wishes: 3,
+        second: score("1/2"),
         source: None,
         students: vec![],
     }
@@ -384,11 +388,7 @@ fn first_period_creates_its_school_year_and_can_be_edited() {
     let view = saved(app.save_period(&autumn(), false).unwrap());
     let p = view.periods[0].clone();
     assert_eq!((&*p.name, p.year, p.max), ("Herbst", 2026, 3));
-    let scores = app.snapshot_input().periods[0].scores.clone();
-    assert_eq!(
-        scores.iter().map(|s| &*s.0).collect::<Vec<_>>(),
-        ["1", "1/2", "1/4"]
-    );
+    assert_eq!(p.points, ["1", "1/2", "1/4"]);
 
     let edit = PeriodInput {
         id: Some(p.id.clone()),
@@ -435,10 +435,97 @@ fn first_period_creates_its_school_year_and_can_be_edited() {
             },
             "start",
         ),
+        (
+            PeriodInput {
+                wishes: 0,
+                ..autumn()
+            },
+            "wishes",
+        ),
+        (
+            PeriodInput {
+                second: score("5/4"),
+                ..autumn()
+            },
+            "second",
+        ),
     ] {
         assert_eq!(field(app.plan_period(&wrong).unwrap_err()), name);
         assert_eq!(field(app.save_period(&wrong, true).unwrap_err()), name);
     }
+}
+
+#[test]
+fn points_of_the_second_wish_are_chosen_per_period() {
+    let (directory, app) = empty();
+    let mut data: serde_json::Value = serde_json::from_str(OWN).unwrap();
+    data["periods"][0]["max_wishes"] = 3.into();
+    data["periods"][0]["scores"] = serde_json::json!(["1", "2/3", "1/5"]);
+    import_data(directory.path(), &data.to_string());
+    app.reload().unwrap();
+    let edit = PeriodInput {
+        id: Some("p1".into()),
+        end: "2026-12-31".into(),
+        days: vec![2],
+        second: score("2/3"),
+        ..autumn()
+    };
+    let view = saved(app.save_period(&edit, false).unwrap());
+    assert_eq!(period(&view, "p1").points, ["1", "2/3", "1/5"]);
+
+    // Eine neue Periode übernimmt die Punkte ihrer Quelle, solange nichts anderes gewählt ist.
+    for (start, end, second, points) in [
+        ("2027-01-01", "2027-01-31", "2/3", ["1", "2/3", "1/5"]),
+        ("2027-02-01", "2027-02-28", "1/4", ["1", "1/4", "1/8"]),
+    ] {
+        let next = PeriodInput {
+            start: start.into(),
+            end: end.into(),
+            days: vec![2],
+            second: score(second),
+            source: Some("p1".into()),
+            ..autumn()
+        };
+        app.plan_period(&next).unwrap();
+        let view = saved(app.save_period(&next, false).unwrap());
+        let new = view.periods.iter().find(|p| p.start == start).unwrap();
+        assert_eq!(new.points, points);
+        assert_eq!(period(&view, "p1").points, ["1", "2/3", "1/5"]);
+    }
+
+    let edit = PeriodInput {
+        second: score("3/4"),
+        ..edit
+    };
+    let view = saved(app.save_period(&edit, false).unwrap());
+    assert_eq!(period(&view, "p1").points, ["1", "3/4", "3/8"]);
+}
+
+#[test]
+fn other_points_make_a_finished_allocation_outdated() {
+    let (_directory, app) = app(60, Duration::ZERO);
+    let p = period(&app.allocate("p3").unwrap(), "p3").clone();
+    let same = PeriodInput {
+        id: Some("p3".into()),
+        name: p.name.clone(),
+        start: p.start.clone(),
+        end: p.end.clone(),
+        days: p.days.clone(),
+        wishes: p.max,
+        second: score(&p.points[1]),
+        source: None,
+        students: vec![],
+    };
+    let stale = |input: &PeriodInput| {
+        let view = saved(app.save_period(input, false).unwrap());
+        period(&view, "p3").result.as_ref().unwrap().stale
+    };
+    assert!(!stale(&same));
+    let other = PeriodInput {
+        second: score("3/4"),
+        ..same
+    };
+    assert!(stale(&other));
 }
 
 #[test]
@@ -615,6 +702,7 @@ fn every_loss_is_announced_before_it_happens() {
         end: p.end.clone(),
         days: vec![1, 3],
         wishes: p.max,
+        second: score(&p.points[1]),
         source: None,
         students: vec![],
     };
@@ -760,6 +848,7 @@ fn period_of_another_school_year_rule_stays_editable() {
         end: "2026-12-31".into(),
         days: vec![2],
         wishes: 21,
+        second: score("1"),
         source: None,
         students: vec![],
     };

@@ -86,20 +86,41 @@ Ein macOS-Fehler kann so unbemerkt auf `main` gelangen. Für ein [Release](#rele
 
 ## Release
 
-Ein Tag `v<Version>` auf `main` startet den [Release-Workflow](../.github/workflows/release.yml). Er führt die ganze Pipeline aus und legt erst danach einen Entwurf an: mit den dort geprüften Paketen, den Erweiterungen für Claude Desktop und `SHA256SUMS`. Der Entwurf ist nur für Mitarbeitende mit Schreibrecht sichtbar, bis ihn jemand von Hand veröffentlicht.
+Ein Tag `v<Version>` auf `main` startet den [Release-Workflow](../.github/workflows/release.yml). Er führt die ganze Pipeline aus und legt erst danach einen Entwurf an: mit den dort geprüften Paketen, den Erweiterungen für Claude Desktop und `SHA256SUMS`. Für jede dieser Dateien hinterlegt er vorher eine [Attestierung](#attestierungen-und-unveränderliche-releases) und prüft sie. Der Entwurf ist nur für Mitarbeitende mit Schreibrecht sichtbar, bis ihn jemand von Hand veröffentlicht.
 
 1. Die Version in `Cargo.toml` per Pull Request setzen, `Cargo.lock` mit committen. Vorabversionen haben genau einen Bindestrich, etwa `0.2.0-rc.1`.
 2. Den gemergten Commit auf `main` heraussuchen: `git fetch origin`, `git log --oneline -5 origin/main`. Auf den Lauf für `main` muss niemand warten, denn der Release-Workflow führt dieselben Prüfungen auf allen Systemen selbst aus. Ist der Lauf für diesen Commit schon gescheitert, nicht nur mangels Rechner, zuerst den Fehler beheben.
 3. Genau diesen Commit markieren, nicht `origin/main`, das inzwischen weiter sein kann: `git tag v0.1.0 <Commit>`, `git push origin v0.1.0`.
-4. Den Entwurf erst veröffentlichen, wenn der Workflow vollständig bestanden ist und die Dateien ausprobiert sind. Den Tag bis dahin nicht verschieben: Der Entwurf nennt den Commit, aus dem die Pakete stammen, und `git ls-remote origin 'refs/tags/v0.1.0*'` muss denselben zeigen (bei annotierten Tags die Zeile mit `^{}`).
+4. Den Entwurf erst veröffentlichen, wenn der Workflow vollständig bestanden ist und die Dateien ausprobiert sind. Den Tag bis dahin nicht verschieben: Der Entwurf nennt den Commit, aus dem die Pakete stammen, und `git ls-remote origin 'refs/tags/v0.1.0*'` muss denselben zeigen (bei annotierten Tags die Zeile mit `^{}`). Nach der Veröffentlichung sind Tag und Dateien [gesperrt](#attestierungen-und-unveränderliche-releases).
 
 Ob ein Release möglich ist, entscheidet allein sein eigener Lauf, und dort muss auch macOS bestehen. Vorher entsteht kein Entwurf. Fehlte GitHub ein Rechner oder brach etwas zufällig ab, die gescheiterten Jobs erneut starten. Die Pakete der übrigen Systeme liegen dafür ab dem Ende ihres Paketjobs nur einen Tag lang als Artefakte am Lauf; ist eines abgelaufen, alle Jobs erneut starten. Muss sich dagegen der Quelltext ändern, den Tag löschen (`git push origin :refs/tags/v0.1.0`, `git tag -d v0.1.0`), den Fehler per Pull Request beheben und den neuen Commit markieren.
 
-Passt der Tag nicht genau zur Version oder liegt der Commit nicht auf `main`, bricht der Workflow vor dem Bauen ab. Gibt es für den Tag schon einen Entwurf oder ein Release, ändert er daran nichts und schlägt am Ende fehl. Für einen neuen Versuch mit derselben Version den Entwurf samt Tag löschen (`gh release delete v0.1.0 --cleanup-tag`) und den Tag neu setzen. Eine veröffentlichte Version nicht ersetzen, sondern die Versionsnummer erhöhen.
+Passt der Tag nicht genau zur Version oder liegt der Commit nicht auf `main`, bricht der Workflow vor dem Bauen ab. Gibt es für den Tag schon einen Entwurf oder ein Release, ändert er daran nichts und schlägt am Ende fehl. Für einen neuen Versuch mit derselben Version den Entwurf samt Tag löschen (`gh release delete v0.1.0 --cleanup-tag`) und den Tag neu setzen. Vorher nachsehen, dass es noch ein Entwurf ist: Der Befehl löscht auch veröffentlichte Releases, und deren Tag ist danach [verbraucht](#attestierungen-und-unveränderliche-releases).
 
-Fällt nur der letzte Job aus, genügt es, ihn erneut zu starten. Bricht er beim Hochladen ab, bleibt ein unvollständiger Entwurf zurück; ihn vorher ohne den Tag löschen (`gh release delete v0.1.0`). Die Artefakte liegen auch dann einen Tag lang am Lauf, wenn ein anderes System durchfällt, und angemeldete GitHub-Benutzer können sie herunterladen. Läufe für Pull Requests und `main` laden keine Programme hoch.
+Fällt nur der letzte Job aus, genügt es, ihn erneut zu starten. Waren die Dateien schon attestiert, bekommen sie dabei eine zweite Attestierung; das stört nicht. Bricht er beim Hochladen ab, bleibt ein unvollständiger Entwurf zurück; ihn vorher ohne den Tag löschen (`gh release delete v0.1.0`). Die Artefakte liegen auch dann einen Tag lang am Lauf, wenn ein anderes System durchfällt, und angemeldete GitHub-Benutzer können sie herunterladen. Läufe für Pull Requests und `main` laden keine Programme hoch.
 
 Bis zur Abnahme T4 ist jedes Release eine Vorabversion mit dem Hinweis „nicht für echte Schülerdaten“. Danach `--prerelease` im Workflow und den Hinweis in [release-notes.md](../packaging/release-notes.md) entfernen.
+
+### Attestierungen und unveränderliche Releases
+
+Der letzte Job signiert mit [`actions/attest`](https://github.com/actions/attest), aus welchem Repository, Workflow, Tag und Commit die Dateien stammen, auch `SHA256SUMS`. Danach prüft er jede Datei und legt erst dann den Entwurf an. Nur dieser Job darf signieren. Die Attestierungen sind sofort öffentlich, auch wenn der Entwurf später verworfen wird. Ob eine Datei zum aktuellen Stand gehört, zeigt deshalb erst die Prüfung mit dem Commit:
+
+```sh
+gh attestation verify <Datei> -R DonKonfetti/Mittagsband \
+  --signer-workflow DonKonfetti/Mittagsband/.github/workflows/release.yml \
+  --source-ref refs/tags/v0.1.0 --source-digest <Commit>
+```
+
+In den Einstellungen des Repositorys sind [unveränderliche Releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases) aktiviert. Entwürfe bleiben änderbar. Mit der Veröffentlichung sperrt GitHub Tag und Dateien, auch bei Vorabversionen; nur Titel, Hinweise und die Kennzeichnung als Vorabversion oder neuestes Release lassen sich noch ändern. Wird ein solches Release gelöscht, lässt sich sein Tag nie wieder verwenden. Korrekturen deshalb immer als neue Version veröffentlichen.
+
+Nach der Veröffentlichung prüfen:
+
+```sh
+gh api repos/DonKonfetti/Mittagsband/releases/tags/v0.1.0 --jq .immutable   # true
+gh release verify-asset v0.1.0 <Datei> -R DonKonfetti/Mittagsband
+```
+
+Attestierungen ersetzen weder eine Signatur für Windows noch die Notarisierung durch Apple.
 
 ## Sicherheitsmeldungen
 

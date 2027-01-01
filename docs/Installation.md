@@ -17,7 +17,7 @@ Die Pakete stehen auf der [Release-Seite](https://github.com/DonKonfetti/Mittags
 
 Die Dateien mit der Endung `.mcpb` brauchen Sie nur für Claude Desktop, siehe [KI-Agenten einrichten](MCP-Einrichtung.md#claude-desktop).
 
-Laden Sie Mittagsband nur von dieser Seite. Ob eine Datei unverändert angekommen ist, zeigt ihre [Prüfsumme](#prüfsumme-vergleichen).
+Laden Sie Mittagsband nur von dieser Seite. Ob eine Datei unverändert angekommen ist, zeigt ihre [Prüfsumme](#prüfsumme-vergleichen). Wer es genauer wissen will, kann auch ihre [Herkunft prüfen](#herkunft-prüfen).
 
 ## Warum Windows und macOS warnen
 
@@ -114,6 +114,19 @@ sha256sum --ignore-missing --check SHA256SUMS     # Linux, mit SHA256SUMS im sel
 ```
 
 Stimmt der Wert nicht mit der Zeile in `SHA256SUMS` überein, die Datei löschen und neu laden.
+
+## Herkunft prüfen
+
+Das ist freiwillig; für die Installation genügt die Prüfsumme. Die folgenden Befehle brauchen eine aktuelle [GitHub CLI](https://cli.github.com) und ein GitHub-Konto, mit dem Sie sich einmal über `gh auth login` anmelden. Im Ordner mit der geladenen Datei ausführen, mit der Version und dem genauen Dateinamen:
+
+```sh
+gh attestation verify Mittagsband-0.1.0-windows-x64.zip -R DonKonfetti/Mittagsband
+gh release verify-asset v0.1.0 Mittagsband-0.1.0-windows-x64.zip -R DonKonfetti/Mittagsband
+```
+
+Der erste Befehl prüft, ob die Datei aus dem Repository von Mittagsband stammt, der zweite, ob sie unverändert zum veröffentlichten Release gehört. Beide melden bei Erfolg „Verification succeeded“. Scheitert einer, obwohl Anmeldung und Internetverbindung in Ordnung sind, die Datei nicht verwenden.
+
+Diese Bestätigungen ersetzen keine Signatur mit einem Zertifikat. Windows und macOS [warnen](#warum-windows-und-macos-warnen) trotzdem.
 
 ## Aktualisieren
 

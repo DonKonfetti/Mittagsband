@@ -64,6 +64,24 @@ fn help_and_licenses_need_no_initialization() {
     }
 }
 #[test]
+fn version_is_one_plain_line_and_needs_no_initialization() {
+    let expected = format!("mittagsband {}\n", env!("CARGO_PKG_VERSION"));
+    for args in [
+        vec!["version"],
+        vec!["--version"],
+        vec!["-V"],
+        vec!["--no-color", "--version"],
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("not initialized");
+        let (result, out, err) = invoke(&dir, &args);
+        result.unwrap();
+        assert_eq!(out, expected, "{args:?}");
+        assert!(err.is_empty());
+        assert!(!dir.exists());
+    }
+}
+#[test]
 fn invalid_commands_never_create_data() {
     for args in [
         vec!["unknown"],
@@ -74,6 +92,7 @@ fn invalid_commands_never_create_data() {
         vec!["init", "extra"],
         vec!["init", "--force", "extra"],
         vec!["init", "--unknown"],
+        vec!["init", "--version"],
         vec!["solver"],
         vec!["import", "data.json"],
         vec!["export", "--output", "-"],
@@ -412,7 +431,7 @@ fn stream_errors_are_not_lost() {
     let ctx = Context::background();
     assert!(confirm(&ctx, &mut FailedReader, &mut vec![]).is_err());
     assert!(confirm(&ctx, &mut Cursor::new("ja\n"), &mut FailedWriter).is_err());
-    for command in ["help", "licenses"] {
+    for command in ["help", "licenses", "version"] {
         assert!(
             run_presented(
                 &Context::background(),

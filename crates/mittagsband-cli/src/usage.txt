@@ -39,6 +39,7 @@ Aufruf: mittagsband [globale Optionen] <Befehl>
     --allow-dir ORDNER           Weiterer Ordner für Dateien des Agenten; mehrfach möglich
 
   help                          Diese Hilfe anzeigen
+  version, --version, -V        Version anzeigen
   licenses                      Drittanbieter-Lizenzhinweise anzeigen
 
 Ein Schuljahr wird als Startjahr eingegeben (2026 → 2026/27).

@@ -1,6 +1,6 @@
 # CLI-Handbuch
 
-`mittagsband help` zeigt alle Befehle und Optionen. Die Regeln für Wünsche, Übernahmen und Veraltung stehen in der [Planung](Mittagsband-Planung.md), der Aufbau der Dateien im [Datenformat](Datenformat.md).
+`mittagsband help` zeigt alle Befehle und Optionen, `mittagsband --version` die Version. Die Regeln für Wünsche, Übernahmen und Veraltung stehen in der [Planung](Mittagsband-Planung.md), der Aufbau der Dateien im [Datenformat](Datenformat.md).
 
 ## Einstieg
 

@@ -24,6 +24,8 @@ export async function open(binary,args=[]){
     async shiftTab(){ await call('POST',s+'/actions',{actions:[{type:'key',id:'k',actions:[{type:'keyDown',value:KEYS.Shift},{type:'keyDown',value:KEYS.Tab},{type:'keyUp',value:KEYS.Tab},{type:'keyUp',value:KEYS.Shift}]}]}) },
     async until(code,label,ms=8000){ const end=Date.now()+ms; for(;;){ if(await app.run('return !!('+code+')'))return; if(Date.now()>end)throw Error('Nicht eingetreten: '+label); await sleep(25) } },
     async click(text,root='body'){ const ok=await app.run(`const b=[...document.querySelector(arguments[1]).querySelectorAll('button,label')].find(b=>(b.getAttribute('aria-label')||b.textContent).trim().startsWith(arguments[0])); if(!b)return false; b.focus(); b.click(); return true`,text,root); if(!ok)throw Error('Kein Bedienelement: '+text) },
+    /** Echter Mausklick in die Mitte des Elements. */
+    async mouse(selector){ const [x,y]=await app.run(`const r=document.querySelector(arguments[0]).getBoundingClientRect(); return [Math.round(r.x+r.width/2),Math.round(r.y+r.height/2)]`,selector); await call('POST',s+'/actions',{actions:[{type:'pointer',id:'m',parameters:{pointerType:'mouse'},actions:[{type:'pointerMove',duration:0,x,y},{type:'pointerDown',button:0},{type:'pointerUp',button:0}]}]}) },
     async shot(file){ await sleep(150); fs.writeFileSync(file,Buffer.from(await call('GET',s+'/screenshot'),'base64')) },
     /** Schließen wie am Fensterrahmen, nur Linux. Kurz nach dem Start kommt die Taste manchmal in der Seite an statt bei der Fensterverwaltung.
         Nur dann wird sie wiederholt: Auf gut Glück träfe sie womöglich ein fremdes Fenster. */

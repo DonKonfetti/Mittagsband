@@ -134,7 +134,7 @@ Mittagsband liest fast nur lokale Eingaben. CodeQL verfolgt sie mit `remote` nic
 Das Ruleset „main schützen“ verlangt für den Merge Ergebnisse von CodeQL. Es sperrt, solange sie fehlen, die Analyse läuft oder ein Sicherheitsbefund ab „high“ offen ist. Dabei zählen [laut GitHub](https://docs.github.com/en/code-security/concepts/code-scanning/merge-protection) nur Befunde, deren Zeilen alle im Diff des Pull Requests liegen. Zwei Arten von Pull Requests brauchen einen eigenen Blick:
 
 - **Dependabot:** Die Sperre gilt dort nicht, wenn wie hier das Default Setup analysiert. Vor dem Merge selbst nach Befunden sehen.
-- **Forks:** Das Default Setup [analysiert sie nicht](https://docs.github.com/en/code-security/concepts/code-scanning/setup-types). Nach der Regel bliebe der Merge mangels Ergebnis gesperrt; erprobt ist das nicht. Die Änderung selbst prüfen und nach dem Merge den Lauf auf `main` ansehen.
+- **Forks:** Das Default Setup [analysiert sie nicht](https://docs.github.com/en/code-security/concepts/code-scanning/setup-types). Nach der Regel bliebe der Merge mangels Ergebnis gesperrt; erprobt ist das nicht. Die Änderung selbst prüfen. Ist der Merge gesperrt, sie über einen Branch in diesem Repository als eigenen Pull Request einreichen, sonst nach dem Merge den Lauf auf `main` ansehen.
 
 Jeden Befund am Code beurteilen:
 

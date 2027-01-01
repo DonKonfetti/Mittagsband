@@ -25,6 +25,8 @@ button.del{background:var(--badbg);border-color:var(--delline);color:var(--bad)}
 button.del svg{vertical-align:-3px;margin-right:7px}button.icon{flex:none;width:38px;padding:0}button.icon svg{margin:0}
 button:disabled{cursor:not-allowed;opacity:.45}
 :focus-visible{outline:3px solid var(--ring);outline-offset:1px}
+/* WebKit zeigt den Rahmen auch nach einem Mausklick, sobald das Programm den Fokus setzt, etwa beim Öffnen eines Dialogs. Felder zum Eintippen behalten ihn. */
+:root.mouse :focus-visible:not(input,select){outline-style:none}
 input:not([type=checkbox]):not([type=radio]),select{height:38px;width:100%;border:1px solid var(--edge);border-radius:7px;background:var(--field);padding:0 11px}
 /* Pfeil selbst zeichnen: Er steht so weit vom Rand wie links der Text; den eigenen Pfeil setzt jedes WebView anders. */
 select{appearance:none;background:var(--field) var(--arrow) right 10px center/12px no-repeat;padding-right:30px}
@@ -45,6 +47,8 @@ td input[type=checkbox]{vertical-align:middle}#twin:empty,#drop:empty,#yr:empty,
 nav{position:relative;background:var(--side);border-right:1px solid var(--line);padding:16px 10px;display:flex;flex-direction:column;overflow:auto}
 .brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:18px;padding:0 10px 14px}
 nav button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 10px;min-height:0;margin-bottom:2px;overflow-wrap:anywhere}
+/* Der Rahmen reicht bis in den nächsten Eintrag und darf nicht darunter liegen. */
+nav button:focus-visible{position:relative;z-index:1}
 nav small{display:block;color:var(--mut);font-size:13px;font-weight:400}
 nav button[aria-current]{background:var(--sel);font-weight:700}nav button[aria-current] small{color:var(--ink)}nav small.stale,nav button[aria-current] small.stale{color:var(--warn)}
 /* Schuljahre: eine Zeile mit Pfeil, darunter eingerückt an einer Linie die Perioden. Eingeklappt ist das Schuljahr der geöffneten Periode hinterlegt. */

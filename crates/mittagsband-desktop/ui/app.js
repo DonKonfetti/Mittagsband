@@ -84,6 +84,9 @@ function keepFocus(){ const a=document.activeElement, area=a?.closest('#nav,#mai
    Nach 5 Sekunden geht es trotzdem weiter, falls das Loslassen nie ankommt. */
 async function finishRun(change){ for(let i=0;pressed.size&&i<250;i++)await new Promise(r=>setTimeout(r,20)); const focus=$('#nav').contains(document.activeElement)&&keepFocus(); change(); render(); if(focus)focus(); return !!focus }
 const redraw=()=>{ const focus=keepFocus(); render(); focus() };
+/* Den Fokusrahmen braucht nur, wer die Tastatur benutzt, siehe `.mouse` in style.css. */
+addEventListener('pointerdown',()=>document.documentElement.classList.add('mouse'),true);
+addEventListener('keydown',e=>{ if(!['Shift','Control','Alt','AltGraph','Meta'].includes(e.key))document.documentElement.classList.remove('mouse') },true);
 /* Zwischen Drücken und Loslassen darf der Schalter nicht verschwinden, sonst geht der Klick verloren. Auch die Leertaste löst erst beim Loslassen aus. */
 addEventListener('pointerdown',e=>{ if(e.button===0)pressed.set(e.pointerId,{}) },true);
 addEventListener('keydown',e=>{ if(e.key===' '&&e.target.matches?.('button,[type=checkbox]'))pressed.set('space',{}) },true);

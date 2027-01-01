@@ -192,7 +192,7 @@ impl Service {
 
     /// Write a private copy of `snapshot` next to the data; never overwrites an earlier one.
     pub fn keep_copy(&self, ctx: &Context, snapshot: &Snapshot, name: &str) -> Result<PathBuf> {
-        let directory = self.directory.join(super::exchange::BACKUPS);
+        let directory = self.copies_directory();
         store::private_directory(&directory)?;
         let opened = Directory::open(&directory)?;
         let mut file = NamedTempFile::with_prefix_in(".mittagsband-export-", &directory)?;

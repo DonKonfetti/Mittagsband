@@ -146,4 +146,4 @@ Meldet die neue Version, dass sie die Planung nicht öffnen kann, hat sie nichts
 1. Eingerichtete KI-Agenten zuerst in Mittagsband unter „Einstellungen“ mit „Entfernen …“ austragen, in Claude Desktop die Erweiterung entfernen.
 2. Das Programm löschen: unter Windows den entpackten Ordner, unter macOS die App in „Programme“. Unter Linux `sudo dnf remove mittagsband` oder `sudo apt remove mittagsband`.
 
-**Die Planung bleibt dabei erhalten.** Sie enthält Schülerdaten und ist nicht verschlüsselt. Soll auch sie weg, den Ordner `.mittagsband` löschen. Darin liegen auch die automatischen Sicherungen. Selbst gespeicherte Sicherungen und Exporte liegen dort, wo Sie sie abgelegt haben.
+**Die Planung bleibt dabei erhalten.** Sie enthält Schülerdaten und ist nicht verschlüsselt. Soll auch sie weg, den Ordner `.mittagsband` löschen. Darin liegen auch die automatischen Sicherungen; einzeln löschen lassen sie sich in Mittagsband unter „Einstellungen“. Selbst gespeicherte Sicherungen und Exporte liegen dort, wo Sie sie abgelegt haben.

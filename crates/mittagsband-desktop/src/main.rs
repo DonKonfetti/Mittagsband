@@ -438,6 +438,18 @@ async fn restore_backup(
     .await
 }
 #[tauri::command]
+async fn copies(state: State<'_, Shared>) -> Answer<Vec<backup::Kept>> {
+    work(state, "copies", App::copies).await
+}
+#[tauri::command]
+async fn read_copy(state: State<'_, Shared>, name: String) -> Answer<backup::Preview> {
+    work(state, "read_copy", move |app| app.read_copy(&name)).await
+}
+#[tauri::command]
+async fn delete_copy(state: State<'_, Shared>, name: String) -> Answer<Vec<backup::Kept>> {
+    work(state, "delete_copy", move |app| app.delete_copy(&name)).await
+}
+#[tauri::command]
 fn discard_backup(state: State<'_, Shared>, id: String) {
     state.discard_backup(&id);
 }
@@ -493,6 +505,27 @@ async fn open_project_page<R: tauri::Runtime>(window: WebviewWindow<R>) -> Answe
                 "Der Browser ließ sich nicht öffnen. Die Adresse der Projektseite lautet: {page}"
             ),
         )
+    })
+}
+
+/// Ordner mit Planung, Kopien und Protokoll im Dateimanager zeigen. Auch hier gibt die Oberfläche
+/// keinen Pfad vor.
+#[tauri::command]
+async fn open_data_folder<R: tauri::Runtime>(
+    window: WebviewWindow<R>,
+    state: State<'_, Shared>,
+) -> Answer<()> {
+    let started = Instant::now();
+    let folder = state.service.directory.clone();
+    let result = browser::open_folder(&window, &folder).await;
+    logging::finished("open_data_folder", started, &result);
+    result.map_err(|error| {
+        eprintln!("Dateimanager: {error:#}");
+        let message = format!(
+            "Der Ordner ließ sich nicht öffnen. Er liegt hier: {}",
+            folder.display()
+        );
+        Error::new("folder_unavailable", &message)
     })
 }
 
@@ -728,6 +761,10 @@ fn configure<R: tauri::Runtime>(builder: tauri::Builder<R>, app: Shared) -> taur
         choose_backup,
         restore_backup,
         discard_backup,
+        copies,
+        read_copy,
+        delete_copy,
+        open_data_folder,
         agents,
         plan_agent,
         apply_agent,

@@ -3,6 +3,8 @@ name: Dependency Review
 # See "Abhängigkeiten aktualisieren" in docs/Entwicklung.md.
 on:
   pull_request:
+    # edited: with another target branch, the result for the previous one must not remain valid.
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read

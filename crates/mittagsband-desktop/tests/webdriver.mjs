@@ -4,7 +4,7 @@ import {execFileSync,spawn} from 'node:child_process';
 import fs from 'node:fs';
 
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const KEYS={Enter:'\uE007',Tab:'\uE004',Escape:'\uE00C',ArrowDown:'\uE015',Space:' ',Shift:'\uE008'};
+const KEYS={Enter:'\uE007',Tab:'\uE004',Escape:'\uE00C',ArrowUp:'\uE013',ArrowDown:'\uE015',PageDown:'\uE00F',End:'\uE010',Space:' ',Shift:'\uE008'};
 
 export async function open(binary,args=[]){
   const linux=process.platform==='linux', port=4444+process.pid%500;

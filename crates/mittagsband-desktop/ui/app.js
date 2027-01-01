@@ -14,6 +14,7 @@ const BIN='<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="c
 const LOGO='<svg viewBox="0 0 96 96" width="26" height="26" aria-hidden="true"><rect width="96" height="96" rx="24" fill="#294cb4"/><rect x="18" y="20" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="40" y="20" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="62" y="20" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="18" y="62" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="40" y="62" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="62" y="62" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="18" y="40" width="60" height="16" rx="5" fill="#ffc94d"/></svg>'; // wie icons/icon.svg
 const EXTERN='<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5M11.5 9.5v4h-9v-9h4"/></svg>';
 const TICK='<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M3 8.5l3.3 3.3L13 5"/></svg>';
+const CALENDAR='<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11v10h-11zM2.5 6.8h11M5.3 1.8v3M10.7 1.8v3"/></svg>';
 const SUN='<svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.2v1.6M8 13.2v1.6M1.2 8h1.6M13.2 8h1.6M3.2 3.2l1.1 1.1M11.7 11.7l1.1 1.1M3.2 12.8l1.1-1.1M11.7 4.3l1.1-1.1"/></svg>';
 const MOON='<svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M13.6 9.9A6 6 0 0 1 6.1 2.4a6 6 0 1 0 7.5 7.5z"/></svg>';
 const pl=(n,a,b)=>`${n} ${n===1?a:b}`;
@@ -197,9 +198,39 @@ function offerDlg(c,day,id){ const p=P(),o=p.offers.find(o=>o.id===id),t=o||p.of
 /* ---------- Perioden und Schuljahre ---------- */
 /* Eigenes Datumsfeld: `type=date` zeigt je nach System Monat und Tag vertauscht und das
    heutige Datum wie eine Eingabe. Liefert JJJJ-MM-TT oder ''; ob es den Tag gibt, prüft der Kern. */
-const iso=t=>{ const m=t.trim().match(/^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4}|\d{2})$/)||t.trim().match(/^(\d{2})(\d{2})(\d{4})$/); return m?`${m[3].length===2?'20'+m[3]:m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`:'' };
-const dateField=(n,l,v)=>field(n,l,`<input name="${n}" inputmode="numeric" autocomplete="off" placeholder="TT.MM.JJJJ" value="${v?esc(de(v)):''}">`);
-const dateOf=(n,v,what)=>{ if(!v.trim())return err(n,`Bitte ${what} angeben.`)||''; return iso(v)||err(n,'Bitte als Tag.Monat.Jahr eingeben, z. B. 01.09.2026.')||'' };
+const iso=t=>{ const m=t.trim().match(/^(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4}|\d{2})$/)||t.trim().match(/^(\d{2})(\d{2})(\d{4}|\d{2})$/); return m?`${m[3].length===2?'20'+m[3]:m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`:'' };
+const dateField=(n,l,v)=>`<div class="f"><label for="date-${n}">${l}${REQ}</label><div class="cb"><input id="date-${n}" name="${n}" data-date="${l}" inputmode="numeric" autocomplete="off" placeholder="TT.MM.JJJJ" aria-describedby="date-${n}-tip date-${n}-err" value="${v?esc(de(v)):''}"><button type="button" class="x" tabindex="-1" data-cal="${n}" aria-haspopup="dialog" title="Kalender öffnen (Pfeil nach unten)" aria-label="${l}: Kalender öffnen">${CALENDAR}</button><span class="say" id="date-${n}-tip">Pfeil nach unten öffnet den Kalender.</span></div><div class="err" role="alert" id="date-${n}-err" data-e="${n}"></div></div>`;
+const dateOf=(n,v,what)=>{ if(!v.trim())return err(n,`Bitte ${what} angeben.`)||''; return iso(v)||err(n,'Bitte als Tag.Monat.Jahr eingeben, etwa 01.09.2026 oder 010926.')||'' };
+/* Gerechnet wird in UTC, damit die Zeitumstellung keinen Tag verschiebt. */
+const dayText=d=>d.toISOString().slice(0,10), dayOf=v=>{ const d=new Date(v+'T00:00:00Z'); return isNaN(d)||dayText(d)!==v?null:d }, longDate=(d,more)=>d.toLocaleDateString('de-DE',{timeZone:'UTC',month:'long',year:'numeric',...more});
+/* Kalender zu den Datumsfeldern eines Formulars. Er hängt am Formular und nicht am Feld, sonst schnitte ihn der scrollende Inhalt ab. */
+function calendars(f){ let cal,inp,at;
+  const close=()=>{ const c=cal; if(!c)return; cal=null; if(c.contains(document.activeElement))inp.focus({preventScroll:true}); c.remove() };
+  /* Der eigene Schalter schließt erst beim Klick, sonst öffnete der Klick gleich wieder. */
+  const leave=to=>{ if(cal&&to&&!cal.contains(to)&&to.closest('[data-cal]')?.dataset.cal!==inp.name)close() };
+  const pick=day=>{ inp.value=de(day); close(); inp.dispatchEvent(new Event('input',{bubbles:true})) };
+  const open=field=>{ close(); inp=field; const chosen=iso(inp.value), today=stamp().slice(0,10); at=dayOf(chosen)||dayOf(iso(f.start.value))||dayOf(today);
+    cal=document.createElement('div'); cal.className='cal'; cal.tabIndex=-1; cal.setAttribute('role','dialog'); cal.setAttribute('aria-label',inp.dataset.date+': Datum wählen');
+    cal.innerHTML=`<div class="row"><button type="button" data-m="-1" aria-label="Voriger Monat">‹</button><b class="grow" aria-live="polite"></b><button type="button" data-m="1" aria-label="Nächster Monat">›</button></div><div class="week" aria-hidden="true">${DAY.slice(1).map(d=>`<span>${d.slice(0,2)}</span>`).join('')}</div><div class="week month"></div>`;
+    const draw=()=>{ const last=new Date(at), title=longDate(at), now=dayText(at); last.setUTCMonth(at.getUTCMonth()+1,0); if($('b',cal).textContent!==title)$('b',cal).textContent=title;
+      $('.month',cal).innerHTML=Array.from({length:last.getUTCDate()},(_,i)=>{ const d=new Date(at); d.setUTCDate(i+1); const t=dayText(d); return`<button type="button" data-t="${t}" tabindex="${t===now?0:-1}" aria-pressed="${t===chosen}"${t===today?' aria-current="date"':''} aria-label="${longDate(d,{weekday:'long',day:'numeric'})}"${i?'':` style="grid-column:${(d.getUTCDay()+6)%7+1}"`}>${i+1}</button>` }).join('') };
+    const focusDay=()=>$('[tabindex="0"]',cal).focus({preventScroll:true});
+    /* Gibt es den Tag im anderen Monat nicht, gilt dessen letzter. */
+    const move=(days,months=0)=>{ const to=new Date(at); to.setUTCMonth(to.getUTCMonth()+months); if(to.getUTCDate()!==at.getUTCDate())to.setUTCDate(0); to.setUTCDate(to.getUTCDate()+days); if(to.getUTCFullYear()<1||to.getUTCFullYear()>9999)return; at=to; draw() };
+    cal.onclick=e=>{ const b=e.target.closest('button'); if(b?.dataset.m)move(0,+b.dataset.m); else if(b)pick(b.dataset.t) };
+    cal.onkeydown=e=>{ const nav=e.target.closest('[data-m]'), week=(at.getUTCDay()+6)%7, days={ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7,Home:-week,End:6-week}[e.key], months={PageUp:-1,PageDown:1}[e.key];
+      if(e.key==='Escape')close();
+      else if(e.key==='Tab'){ const all=[...$$('[data-m]',cal),$('[tabindex="0"]',cal)], i=all.indexOf(document.activeElement); all[(Math.max(i,0)+(e.shiftKey?-1:1)+all.length)%all.length].focus() }
+      else if(months||days!==undefined&&!nav){ move(days||0,months); focusDay() }
+      /* Schon beim Drücken, sonst träfe der Rest des Tastendrucks das Feld und schickte das Formular ab. */
+      else if(e.key==='Enter'&&!nav){ if(!e.repeat&&e.target.dataset.t)pick(e.target.dataset.t) }
+      else return; e.preventDefault(); e.stopPropagation() };
+    cal.addEventListener('focusout',e=>leave(e.relatedTarget));
+    f.append(cal); draw(); const r=inp.getBoundingClientRect(); cal.style.left=Math.max(8,Math.min(r.left,innerWidth-cal.offsetWidth-8))+'px'; cal.style.top=Math.max(8,Math.min(r.bottom+4,innerHeight-cal.offsetHeight-8))+'px';
+    addEventListener('resize',close,{once:true}); focusDay() };
+  for(const b of $$('[data-cal]',f))b.onclick=()=>{ const own=f[b.dataset.cal]; if(cal&&inp===own){ close(); own.focus() }else open(own) };
+  for(const i of $$('[data-date]',f)){ i.onblur=()=>{ const v=iso(i.value); if(v)i.value=de(v) }; i.onkeydown=e=>{ if(e.key==='ArrowDown'){ e.preventDefault(); open(i) } } }
+  f.addEventListener('pointerdown',e=>leave(e.target)); $('.dc',f).addEventListener('scroll',close) }
 const newest=()=>[...S.periods].sort((a,b)=>cmp(b.start,a.start));
 /* `keep` stellt die Eingaben wieder her, wenn man aus der Schülerübernahme zurückkommt. */
 /* Punkte für den 2. Wunsch. Andere gespeicherte Werte stehen zusätzlich in der Liste, damit sie erhalten bleiben. */
@@ -218,7 +249,7 @@ function periodDlg(p,keep){ const src=newest(), v=keep||(p?{...p,wishes:p.max,se
       const points=wishes>2?await core('wish_points',{wishes,second,known:(p||q)?.points||[]}):[]; if(!f.isConnected)return;
       if(mine===asked)$('#more').textContent=points.slice(2).map((t,i)=>`${i+3}. Wunsch: ${t}`).join(', ');
       if(!p){ const text=f.start.value, start=iso(text), y=start&&await core('school_year',{start}); if(f.isConnected&&f.start.value===text)$('#yr').textContent=y?`Gehört zum Schuljahr ${yl(y)}.`:'' } }; if(f.source)f.source.onchange=()=>{ const q=S.periods.find(q=>q.id===f.source.value); if(q){ $('#c-days').innerHTML=chipsFor(q.days); f.wishes.innerHTML=wishesFor(q.max); f.second.innerHTML=secondFor(secondOf(q)) } u() };
-      f.addEventListener('input',u); for(const i of [f.start,f.end])i.onblur=()=>{ const v=iso(i.value); if(v)i.value=de(v) }; u() },
+      f.addEventListener('input',u); calendars(f); u() },
   save:async d=>{ const x={id:p?.id||null,name:d.get('name').trim(),start:dateOf('start',d.get('start'),'den Beginn'),end:dateOf('end',d.get('end'),'das Ende'),days:d.getAll('days').map(Number),wishes:+d.get('wishes'),second:d.get('second'),source:d.get('source')||null,students:[]}; let ok=!!(x.start&&x.end);
     if(!x.name)ok=err('name','Bitte einen Namen eingeben.'); if(!x.days.length)ok=err('days','Bitte mindestens einen Tag wählen.'); if(!ok)return false;
     if(p)return save('save_period',{period:x},'Die Periode wurde gespeichert.');

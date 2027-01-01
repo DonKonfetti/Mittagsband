@@ -38,7 +38,7 @@ pub use lock::acquire_allocation_lock;
 use lock::acquire_creation_lock;
 pub use marks::{AttributeChanges, has_mark, known_marks, mark_changes};
 pub use operations::*;
-pub use periods::{check_period, previous_school_year, scores_for};
+pub use periods::{check_period, previous_school_year, scores_with_second};
 pub use plans::*;
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]

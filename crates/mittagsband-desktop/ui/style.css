@@ -137,6 +137,7 @@ dialog h2{padding:20px 24px 0}.dc{padding:16px 24px;overflow:auto;display:grid;g
 .df{padding:14px 24px;border-top:1px solid var(--line);display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .err{color:var(--bad);font-size:14px;margin-top:4px}.err:empty{display:none}
+#more{margin-top:4px}#more:empty{display:none}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 /* Das echte Kontrollkästchen liegt unsichtbar über der ganzen Taste: Tastatur und Vorlesehilfen brauchen es.
    Mausklicks nimmt die Beschriftung an, damit ein Rechtsklick kein Kontextmenü für Eingabefelder öffnet. */

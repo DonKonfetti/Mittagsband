@@ -14,7 +14,7 @@ await a.until('waiting===0','Speichern',60000);
 await measure('Wunsch im Kern speichern',`const p=P(),o=p.offers.filter(o=>o.day===3&&!o.grades.length);setWishes(3,[o[n%2].id]);await queue`,1000);
 await measure('Teilnahme speichern (Anzeige samt Kern)',`const k=P().part[0],o=!P().wishes[k]||n;const r=await core('set_participation',{period:U.pid,student:Object.keys(S.years[P().year])[5],included:n%2===1,confirmed:true});S=r.saved;render()`,1000);
 await measure('Kursmatrix aufbauen',`A.step({dataset:{v:2}})`,100);
-await measure('Schülerübernahme öffnen',`const x={id:null,name:'Neu',start:'2027-09-01',end:'2028-01-31',days:[1],wishes:2,source:null,students:[]};takeDlg(x,await core('plan_period',{period:x}))`,500);
+await measure('Schülerübernahme öffnen',`const x={id:null,name:'Neu',start:'2027-09-01',end:'2028-01-31',days:[1],wishes:2,second:'1/2',source:null,students:[]};takeDlg(x,await core('plan_period',{period:x}))`,500);
 // Die Beispielplanung ist noch nicht verteilt, deshalb folgt keine Rückfrage.
 await a.run(`document.querySelector('#dlg').close();A.run()`);
 await a.until(`!U.busy&&U.step===5&&document.querySelector('.lists div')`,'Verteilen',120000);

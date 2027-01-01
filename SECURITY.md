@@ -24,7 +24,7 @@ Die Meldung sehen zunächst nur Sie und die Verantwortlichen des Projekts.
 - Protokolle und Fehlermeldungen, aus denen Namen und andere persönliche Angaben nicht entfernt sind
 - Bildschirmfotos mit echten Daten
 
-Verwenden Sie erfundene Beispiele. `mittagsband-desktop --beispiele 200` startet die Oberfläche mit 200 erfundenen Schülern, weitere [Beispieldaten](examples/README.md) liegen im Repository.
+Verwenden Sie erfundene Beispiele: Die Oberfläche lässt sich [mit 200 erfundenen Kindern starten](docs/Installation.md#erster-start), weitere [Beispieldaten](examples/README.md) liegen im Repository.
 
 ## Andere Fehler
 

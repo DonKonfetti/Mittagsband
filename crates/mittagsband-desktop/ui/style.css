@@ -104,11 +104,17 @@ tr[data-act]{cursor:pointer}tr[data-act]:hover td{background:var(--soft)}
 .day{display:grid;grid-template-columns:110px repeat(auto-fit,minmax(170px,1fr));gap:8px 14px;align-items:end;padding:14px 0;border-top:1px solid var(--line)}
 .day>b{align-self:center;padding-top:20px}
 @media(max-width:1000px){.day{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}.day>b{grid-column:1/-1;padding:0}.wf{padding:16px}.wl{padding-left:16px}}
-label.f{display:block}label.f>span,.f>span{display:block;font-size:14px;margin-bottom:4px}
+label.f{display:block}.f>:is(span,label){display:block;font-size:14px;margin-bottom:4px}
 .cb{position:relative}.cb input{padding-right:36px!important}
 .cb .x{position:absolute;right:3px;top:3px;min-height:32px;width:32px;padding:0;border:0;background:none;font-size:18px;color:var(--mut)}
 .cb ul{position:absolute;z-index:5;left:0;right:0;top:41px;margin:0;padding:4px;list-style:none;background:var(--pop);border:1px solid var(--edge);border-radius:8px;box-shadow:0 8px 24px var(--shadow);max-height:270px;overflow:auto;min-width:230px}
 .cb li{padding:7px 10px;border-radius:5px;cursor:pointer}.cb li.on{background:var(--sel)}.cb li[aria-disabled]{color:var(--mut);cursor:default}.cb li small{display:block;font-size:13px}
+/* Kalender zu Datumsfeldern. `fixed`, damit ihn der scrollende Inhalt des Dialogs nicht abschneidet. */
+.cb .x[data-cal]{display:grid;place-items:center}
+.cal{position:fixed;z-index:6;width:272px;padding:8px;background:var(--pop);border:1px solid var(--edge);border-radius:8px;box-shadow:0 8px 24px var(--shadow)}.cal:focus{outline:0}
+.cal .row{flex-wrap:nowrap;text-align:center}.cal button{min-height:34px;padding:0;border-color:transparent;background:none}.cal button:hover{background:var(--soft)}.cal [data-m]{width:34px;font-size:20px;line-height:1}
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}.week span{font-size:13px;color:var(--mut);padding:4px 0}.month{grid-auto-rows:34px;min-height:214px}
+.month [aria-current]{border-color:var(--edge)!important;font-weight:700}.month [aria-pressed=true]{background:var(--fill)!important;color:#fff;font-weight:700}
 /* Verteilen */
 .check{max-width:640px;margin:10px auto}
 .check ul{list-style:none;padding:0;margin:18px 0 22px}
@@ -153,7 +159,7 @@ dialog h2{padding:20px 24px 0}.dc{padding:16px 24px;overflow:auto;display:grid;g
 /* Erzwungene Farben (Windows-Kontrastmodus) ersetzen Flächen; die Auswahl braucht dort Systemfarben. */
 @media(forced-colors:active){select{appearance:auto;background-image:none;padding-right:11px}input[type=checkbox]{appearance:auto;background:none!important}
 .chips label:has(:checked){forced-color-adjust:none;background:Highlight!important;border-color:HighlightText!important;color:HighlightText}
-.seg button[aria-pressed=true]{forced-color-adjust:none;background:Highlight;color:HighlightText}
+.seg button[aria-pressed=true],.month [aria-pressed=true]{forced-color-adjust:none;background:Highlight!important;color:HighlightText}
 .chips label:hover:not(:has(:disabled)){text-decoration:underline}
 .chips label:has(:checked:focus-visible){outline-color:CanvasText;box-shadow:0 0 0 1px Canvas}.chips label:has(:disabled:not(:checked)){color:GrayText}}
 .ck{display:flex;gap:10px;align-items:center;cursor:pointer}

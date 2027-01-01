@@ -219,7 +219,7 @@ Grenzen: Bei den großen Fällen prüft er den Optimalitätsnachweis des Solvers
 
 ### Testabdeckung
 
-Der [Workflow](../.github/workflows/coverage.yml) „Testabdeckung“ misst nach jedem Merge auf `main` und auf Wunsch von Hand, welchen Rust-Code die Unit- und Integrationstests ausführen. Er läuft nicht bei Pull Requests, sperrt keinen Merge und lädt nichts zu anderen Diensten hoch. Eine Mindestquote gibt es nicht.
+Der [Workflow](../.github/workflows/coverage.yml) „Testabdeckung“ misst nach Änderungen auf `main` und auf Wunsch von Hand, welchen Rust-Code die Unit- und Integrationstests ausführen. Folgen zwei Änderungen schnell aufeinander, bricht der neuere Lauf den älteren ab. Der Workflow läuft nicht bei Pull Requests, sperrt keinen Merge und lädt nichts zu anderen Diensten hoch. Eine Mindestquote gibt es nicht.
 
 Die Zusammenfassung des Laufs zeigt Zeilen, Funktionen und Regionen gesamt und je Crate; `scripts/coverage_summary.py` rechnet sie aus dem Bericht zusammen. Was in einer Datei fehlt, zeigen die Berichte als HTML und LCOV. Sie liegen 30 Tage lang als Artefakt am Lauf, ohne die gebauten Programme.
 
@@ -227,6 +227,7 @@ Lokal unter Linux dieselbe Messung mit `cargo-llvm-cov` in der Version aus dem W
 
 ```sh
 rustup component add llvm-tools
+cargo llvm-cov clean --workspace   # sonst zählen frühere Läufe mit
 cargo llvm-cov --workspace --locked --no-fail-fast --no-report --continuous-mode
 mkdir -p target/coverage
 cargo llvm-cov report --html --output-dir target/coverage   # target/coverage/html/index.html
@@ -235,7 +236,7 @@ cargo llvm-cov report --json --summary-only --output-path target/coverage/summar
 python3 scripts/coverage_summary.py target/coverage/summary.json
 ```
 
-Das baut alles noch einmal mit Messpunkten nach `target/llvm-cov-target` (rund 2 GB); `cargo llvm-cov clean` räumt es auf.
+Das baut alles noch einmal mit Messpunkten nach `target/llvm-cov-target` (rund 2 GB); `cargo llvm-cov clean` ohne `--workspace` räumt es ganz weg.
 
 Programme, die ein Test startet, zählen mit, auch der MCP-Server als eigener Prozess und die CLI als Kopie in einem anderen Ordner. Manche Tests beenden den Server hart. Normalerweise gingen seine Daten dabei verloren; mit `--continuous-mode` schreibt er sie laufend.
 

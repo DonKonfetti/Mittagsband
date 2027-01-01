@@ -67,8 +67,10 @@ class CoverageTest(unittest.TestCase):
             for name in ("core", "cli"):
                 (root / "crates" / name).mkdir(parents=True)
                 (root / "crates" / name / "Cargo.toml").touch()
+            for entry in content["data"][0]["files"]:
+                entry["filename"] = entry["filename"].replace(ROOT, root.as_posix())
             summary = root / "summary.json"
-            summary.write_text(json.dumps(content).replace(ROOT, root.as_posix()), encoding="utf-8")
+            summary.write_text(json.dumps(content), encoding="utf-8")
             output = io.TextIOWrapper(io.BytesIO(), encoding="ascii")
             with (mock.patch.object(coverage_summary, "ROOT", root),
                   mock.patch("sys.argv", ["coverage_summary.py", str(summary)]),

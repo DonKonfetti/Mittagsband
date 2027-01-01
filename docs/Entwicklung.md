@@ -78,6 +78,8 @@ bash scripts/check-zip.sh dist/Mittagsband-*.zip ./neuer-ordner   # Windows (Git
 
 Den fehlenden Rechner erkennt das Skript an der Meldung, die GitHub an den Job hängt. Ihr Wortlaut ist nicht dokumentiert. Ändert er sich, sperrt der Job, und `NO_RUNNER` im Skript ist anzupassen. Der Lauf insgesamt bleibt auch dann rot, wenn der Merge möglich ist.
 
+Zusätzlich verlangt `main` Ergebnisse der [Codeanalyse](#codeanalyse-mit-codeql) ohne schwere Befunde.
+
 Ein Pull Request bringt seine Workflows und Prüfskripte selbst mit und könnte die Pflichtjobs damit aushebeln. Änderungen unter `.github` und `scripts` deshalb vor dem Merge eigens darauf ansehen.
 
 Ein macOS-Fehler kann so unbemerkt auf `main` gelangen. Für ein [Release](#release) und für die native Abnahme eines Aufgabenpakets muss der macOS-Job gelaufen und bestanden sein.
@@ -101,7 +103,7 @@ Bis zur Abnahme T4 ist jedes Release eine Vorabversion mit dem Hinweis „nicht 
 
 ## Sicherheitsmeldungen
 
-Die [Sicherheitshinweise](../SECURITY.md) nennen den vertraulichen Meldeweg. Meldungen stehen auf GitHub im Bereich „Security and quality“ unter „Advisories“, gefundene Zugangsdaten unter „Secret scanning“.
+Die [Sicherheitshinweise](../SECURITY.md) nennen den vertraulichen Meldeweg. Meldungen stehen auf GitHub im Bereich „Security and quality“ unter „Advisories“, gefundene Zugangsdaten unter „Secret scanning“, Befunde der Codeanalyse unter „Code scanning“.
 
 ### Sicherheitslücken
 
@@ -119,6 +121,26 @@ Secret Scanning durchsucht das Repository nach Mustern bekannter Anbieter. Push 
 - **Schon veröffentlicht:** Zuerst beim Anbieter widerrufen oder ersetzen und prüfen, ob sie missbraucht wurden. Sie aus der Historie zu entfernen, genügt nicht, denn Kopien können längst bestehen. Danach den Befund mit dem passenden Grund schließen.
 
 Zum Testen nie echte Zugangsdaten einchecken.
+
+### Codeanalyse mit CodeQL
+
+CodeQL untersucht Rust, JavaScript, Python und die Workflows auf Sicherheitslücken: bei Pull Requests, nach jedem Merge auf `main` und wöchentlich, solange es in den letzten 180 Tagen einen Push oder Pull Request gab. Es ersetzt weder Tests noch das Nachdenken über Vertrauensgrenzen, etwa bei Tauri und im MCP-Server. Eingerichtet ist es als „Default Setup“ in den Einstellungen von GitHub, nicht als Workflow im Repository. `gh api repos/DonKonfetti/Mittagsband/code-scanning/default-setup` zeigt die Einstellungen:
+
+- **Query Suite `extended`:** sucht gründlicher als `default`, dafür mit mehr Fehlalarmen.
+- **Threat Model `remote`:** Nur Daten aus dem Netz gelten als nicht vertrauenswürdig. `remote_and_local` wertet auch Dateien, Argumente und Umgebungsvariablen so. Am 01.01.2027 brachte es 86 weitere Befunde, aber keinen Fehler: Ihre Quellen waren Testordner und Testdateien, Argumente eigener Skripte und Umgebungsvariablen des Benutzers. Weitere Tests dieser Art könnten damit den Merge sperren. Nach der Rückkehr zu `remote` führt GitHub diese Befunde als „fixed“, obwohl sich am Code nichts geändert hat.
+
+Mittagsband liest fast nur lokale Eingaben. CodeQL verfolgt sie mit `remote` nicht; Änderungen an Import, Sicherungen und MCP-Eingaben deshalb weiter von Hand darauf prüfen.
+
+Das Ruleset „main schützen“ verlangt für den Merge Ergebnisse von CodeQL. Es sperrt, solange sie fehlen, die Analyse läuft oder ein Sicherheitsbefund ab „high“ offen ist. Dabei zählen [laut GitHub](https://docs.github.com/en/code-security/concepts/code-scanning/merge-protection) nur Befunde, deren Zeilen alle im Diff des Pull Requests liegen. Zwei Arten von Pull Requests brauchen einen eigenen Blick:
+
+- **Dependabot:** Die Sperre gilt dort nicht, wenn wie hier das Default Setup analysiert. Vor dem Merge selbst nach Befunden sehen.
+- **Forks:** Das Default Setup [analysiert sie nicht](https://docs.github.com/en/code-security/concepts/code-scanning/setup-types). Nach der Regel bliebe der Merge mangels Ergebnis gesperrt; erprobt ist das nicht. Die Änderung selbst prüfen. Ist der Merge gesperrt, sie über einen Branch in diesem Repository als eigenen Pull Request einreichen, sonst nach dem Merge den Lauf auf `main` ansehen.
+
+Jeden Befund am Code beurteilen:
+
+- **Echter Fehler:** Mit Regressionstest beheben. Steckt er schon in `main`, vorher entscheiden, ob er wie eine gemeldete [Sicherheitslücke](#sicherheitslücken) vertraulich zu behandeln ist. GitHub schließt den Befund nach dem nächsten Lauf von selbst.
+- **Fehlalarm:** Auf GitHub als „False positive“ schließen, in Tests als „Used in tests“, und konkret begründen, warum an dieser Stelle nichts passieren kann. Tests nicht umschreiben, nur damit CodeQL schweigt.
+- **Unklar:** Offen lassen und klären.
 
 ## Tests
 

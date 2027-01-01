@@ -35,7 +35,7 @@ try{
   await session('start-3c-leere-periode',async()=>{ await a.run(`window.__e=[];addEventListener('error',e=>__e.push(e.message));S.periods[0].part=[];document.querySelector('.steps [data-v="3"]').click()`); check('Wünsche ohne Teilnehmer: Hinweis ohne Fehler',(await text(a)).includes('Hier fehlt noch etwas')&&await a.run(`return __e.length===0`)) });
   /* Echtes Schließen über den Fensterrahmen, während noch Wünsche gespeichert werden. */
   if(process.platform==='linux'){ a=await open(binary,['--data-dir',dir]); await started(a); await a.run(bring+`for(let i=0;i<61;i++)setWishes(2,i%2?['o1']:[]);`); const left=await a.run('return waiting');
-    execFileSync('xdotool',['search','--onlyvisible','--name','^Mittagsband$','windowactivate','--sync']); execFileSync('xdotool',['key','alt+F4']); const end=Date.now()+15000; let open_=true; while(open_&&Date.now()<end){ await a.sleep(100); open_=await a.run('return true').catch(()=>false) } check('Fenster schließt von selbst',!open_); await a.close().catch(()=>{}); a=null;
+    await a.altF4(); const end=Date.now()+15000; let open_=true; while(open_&&Date.now()<end){ await a.sleep(100); open_=await a.run('return true').catch(()=>false) } check('Fenster schließt von selbst',!open_); await a.close().catch(()=>{}); a=null;
     await session('start-3d-geschlossen',async()=>{ check('Beim Schließen ausstehende Wünsche sind gespeichert',await a.run(`return ${wish}===0`),left+' ausstehend') }) }
   const config=path.join(dir,'config.toml'), normal=fs.readFileSync(config), run=`document.querySelector('.steps [data-v="4"]').click()`; fs.writeFileSync(config,'time_budget_seconds = 0\n');
   await session('start-4-highs',async()=>{ check('Schüler nach Neustart noch da',(await text(a)).includes('Sommer, Mia'));

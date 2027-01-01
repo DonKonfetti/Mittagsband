@@ -1,6 +1,6 @@
 // Kleiner WebDriver-Client ohne npm-Pakete für das echte Programmfenster.
 // Linux: WebKitWebDriver direkt. Windows: tauri-driver mit msedgedriver.
-import {spawn} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
 import fs from 'node:fs';
 
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -25,6 +25,11 @@ export async function open(binary,args=[]){
     async until(code,label,ms=8000){ const end=Date.now()+ms; for(;;){ if(await app.run('return !!('+code+')'))return; if(Date.now()>end)throw Error('Nicht eingetreten: '+label); await sleep(25) } },
     async click(text,root='body'){ const ok=await app.run(`const b=[...document.querySelector(arguments[1]).querySelectorAll('button,label')].find(b=>(b.getAttribute('aria-label')||b.textContent).trim().startsWith(arguments[0])); if(!b)return false; b.focus(); b.click(); return true`,text,root); if(!ok)throw Error('Kein Bedienelement: '+text) },
     async shot(file){ await sleep(150); fs.writeFileSync(file,Buffer.from(await call('GET',s+'/screenshot'),'base64')) },
+    /** Schließen wie am Fensterrahmen, nur Linux. Kurz nach dem Start kommt die Taste manchmal in der Seite an statt bei der Fensterverwaltung.
+        Nur dann wird sie wiederholt: Auf gut Glück träfe sie womöglich ein fremdes Fenster. */
+    async altF4(id){ for(let i=0;i<5;i++){ await app.run(`if(window.__f4===undefined)addEventListener('keydown',e=>{ if(e.key==='F4')__f4=true },true); window.__f4=false`);
+      execFileSync('xdotool',id?['windowactivate','--sync',id]:['search','--onlyvisible','--name','^Mittagsband$','windowactivate','--sync']); execFileSync('xdotool',['key','alt+F4']);
+      await sleep(400); if(!await app.run('return __f4').catch(()=>false))return } throw Error('Alt+F4 erreicht die Fensterverwaltung nicht') },
     /** Auf das Ende warten: Die nächste Sitzung nutzt denselben Port. */
     async close(){ try{ await call('DELETE',s) }finally{ driver.kill(); await ended } } };
   return app;

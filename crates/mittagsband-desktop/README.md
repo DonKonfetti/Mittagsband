@@ -8,12 +8,11 @@ Die Desktop-Oberfläche mit [Tauri](https://tauri.app/) führt in fünf Schritte
 
 - Enthalten: Perioden und Schuljahre anlegen, Schüler ins nächste Schuljahr übernehmen, Kurse als Matrix aus Kurs und Tag, Schüler und Teilnahme, Wünsche per Formular, Verteilen mit Abbruch, Listen nach Kurs, Schüler und Stammgruppe, Drucken.
 - HiGHS ist eingebaut; zum Verteilen sind weder Download noch Netz nötig.
-- „Daten sichern“ speichert die gesamte Planung in eine Datei und spielt sie wieder ein.
 - „Über Mittagsband“ unten links nennt Version und Lizenz und öffnet auf Klick die Projektseite bei GitHub im Standardbrowser, auch ohne Planung. Lässt sich kein Browser öffnen, nennt eine Meldung die Adresse; unter Windows ist das nur eingeschränkt erkennbar.
 - „Lizenzhinweise“ in diesem Dialog zeigt die Lizenztexte aller enthaltenen Rust-Pakete, der Rust-Standardbibliothek und weiterer eingebauter Teile. Systembibliotheken wie WebKitGTK stehen dort nicht, weil Mittagsband sie nicht mitliefert.
 - Helle und dunkle Darstellung: Anfangs gilt die Einstellung des Rechners. Der Schalter oben rechts wechselt zwischen Hell und Dunkel, „Einstellungen“ bietet zusätzlich „System“ an. Gedruckt wird immer hell. Die Wahl steht in `config.toml` im Datenordner; ist die Datei kein gültiges TOML, bleibt sie unverändert und die Wahl gilt bis zum Schließen. Andere falsche Angaben darin bleiben stehen und stören die Darstellung nicht. Mit Beispieldaten wird sie beim Schließen verworfen.
 - „Einstellungen“ unten links trägt außerdem den [MCP-Server](../mittagsband-mcp/README.md) in Claude Code und Codex mit ChatGPT-Desktop ein, zeigt den Stand und entfernt ihn wieder, auch ohne Planung. Vorher stehen dort der Datenschutzhinweis und der Befehl, den Mittagsband ausführt; siehe [Anleitung](../../docs/MCP-Einrichtung.md).
-- „Einstellungen“ nennt unter „Daten“ den Speicherort der Planung und öffnet den Datenordner im Dateimanager. Sichern und Einspielen geht auch von dort; die automatischen Kopien lassen sich einzeln einspielen und löschen, siehe [Sicherung](#sicherung). Mit Beispieldaten fehlt der Bereich.
+- „Einstellungen“ nennt unter „Daten“ den Speicherort der Planung und öffnet den Datenordner im Dateimanager. Dort lässt sich die gesamte Planung in eine Datei sichern und wieder einspielen; die automatischen Kopien lassen sich einzeln einspielen und löschen, siehe [Sicherung](#sicherung). Mit Beispieldaten fehlt der Bereich.
 - Nicht enthalten: Import und Export von Planungsdaten. Der Datenordner lässt sich nur beim Start mit `--data-dir` wählen.
 
 ## Starten

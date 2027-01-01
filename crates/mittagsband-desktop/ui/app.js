@@ -233,9 +233,6 @@ function yearsDlg(){ const list=Object.keys(S.years).map(Number).sort((a,b)=>b-a
   /* Der auslösende Schalter wird beim Löschen neu gezeichnet. */
   init:()=>$('#dlg').addEventListener('close',()=>($('[data-act=years]')||$('#main button'))?.focus(),{once:true}) }) }
 /* ---------- Sicherung ---------- */
-function backupDlg(){ dialog({title:'Daten sichern',body:`<ul class="years"><li><span class="grow"><b>Sicherung speichern</b><small>Sichert die gesamte Planung in eine Datei, am besten auf einem USB-Stick oder Netzlaufwerk. Sie enthält Schülerdaten und ist nicht verschlüsselt.</small></span><button type="button" class="main" data-act="savebackup" autofocus>Speichern …</button></li>
-  <li><span class="grow"><b>Sicherung einspielen</b><small>Holt den Stand einer früheren Sicherung zurück. Vorher sehen Sie, was sie enthält.</small></span><button type="button" data-act="restore">Auswählen …</button></li></ul>`,
-  init:()=>$('#dlg').addEventListener('close',()=>($('[data-act=backup]')||$('#main button'))?.focus(),{once:true}) }) }
 /* ---------- Darstellung ---------- */
 /* Hell und Dunkel gelten sofort. Ob das System dunkel ist, sagt das Programm: beim Start auf Nachfrage, danach ruft es `systemTheme` auf. `style.css` richtet sich nach `data-theme`.
    Der Schalter oben rechts legt immer Hell oder Dunkel fest, „System“ gibt es nur in den Einstellungen. */
@@ -260,8 +257,8 @@ function settingsDlg(){ allCopies=false; dialog({title:'Einstellungen',wide:true
 const mayRestore=()=>!!S||!START.error||START.damaged;
 function dataSection(){ const row=(title,text,button)=>`<li><span class="grow"><b>${title}</b><small>${text}</small></span>${button}</li>`;
   return`<section class="set" aria-labelledby="set-da"><h3 id="set-da">Daten</h3><ul class="years">${row('Speicherort',`<span class="where">${esc(START.file||'')}</span>`,'<button type="button" data-act="folder">Ordner öffnen</button>')}
-  ${S?row('Sicherung speichern','Die gesamte Planung in eine Datei, am besten auf einem USB-Stick oder Netzlaufwerk.','<button type="button" data-act="savebackup">Speichern …</button>'):''}
-  ${mayRestore()?row('Sicherung einspielen','Den Stand einer früheren Sicherung zurückholen.','<button type="button" data-act="restore">Auswählen …</button>'):''}</ul>
+  ${S?row('Sicherung speichern','Die gesamte Planung in eine Datei, am besten auf einem USB-Stick oder Netzlaufwerk. Sie enthält Schülerdaten und ist nicht verschlüsselt.','<button type="button" data-act="savebackup">Speichern …</button>'):''}
+  ${mayRestore()?row('Sicherung einspielen','Den Stand einer früheren Sicherung zurückholen. Vorher sehen Sie, was sie enthält.','<button type="button" data-act="restore">Auswählen …</button>'):''}</ul>
   <h4 id="set-co" tabindex="-1">Automatische Kopien</h4><p class="mut">Mittagsband legt eine Kopie an, bevor eine Sicherung oder ein KI-Agent Daten ersetzt. Sie ist nicht verschlüsselt und kann Schüler enthalten, die Sie inzwischen gelöscht haben. Kopien bleiben, bis Sie sie hier löschen.</p>
   <ul class="years" id="copies" aria-labelledby="set-co"><li class="mut" role="status">Kopien werden gesucht …</li></ul></section>` }
 /* KI-Agenten können Dutzende hinterlassen; zuerst erscheinen nur die neuesten. */
@@ -340,7 +337,7 @@ function start(){ const page=(title,text,button='')=>`<div class="empty"><h2>${t
   $('#main button').focus() }
 /* Schuljahre ohne Periode bleiben sichtbar, damit sich ihre Schülerdaten löschen lassen. */
 function nav(){ const years=S?Object.keys(S.years).map(Number).sort((a,b)=>b-a):[];
-  $('#nav').innerHTML=`<div class="brand">${LOGO}Mittagsband</div>`+(S&&S.periods.length?'<button class="new" data-act="newp">+ Neue Periode</button>':'')+years.map(y=>{ const l=newest().filter(p=>p.year===y); return`<h3>Schuljahr ${yl(y)}</h3>`+(l.map(q=>`<button data-act="open" data-v="${esc(q.id)}"${q.id===U.pid?' aria-current="page"':''}>${esc(q.name)}<small>${q.result?(q.result.stale?'Verteilung veraltet':'Verteilt'):'In Vorbereitung'}</small></button>`).join('')||'<p>Keine Periode</p>') }).join('')+`<div class="low">${S&&!START.examples?'<button data-act="backup">Daten sichern</button>':''}${years.length?'<button data-act="years">Schuljahre verwalten</button>':''}<button data-act="settings">Einstellungen</button><button data-act="about">Über Mittagsband</button></div>` }
+  $('#nav').innerHTML=`<div class="brand">${LOGO}Mittagsband</div>`+(S&&S.periods.length?'<button class="new" data-act="newp">+ Neue Periode</button>':'')+years.map(y=>{ const l=newest().filter(p=>p.year===y); return`<h3>Schuljahr ${yl(y)}</h3>`+(l.map(q=>`<button data-act="open" data-v="${esc(q.id)}"${q.id===U.pid?' aria-current="page"':''}>${esc(q.name)}<small>${q.result?(q.result.stale?'Verteilung veraltet':'Verteilt'):'In Vorbereitung'}</small></button>`).join('')||'<p>Keine Periode</p>') }).join('')+`<div class="low">${years.length?'<button data-act="years">Schuljahre verwalten</button>':''}<button data-act="settings">Einstellungen</button><button data-act="about">Über Mittagsband</button></div>` }
 function render(){ $('#say').textContent=''; if(S&&!P())Object.assign(U,{pid:newest()[0]?.id??'',wg:'',wh:'',ws:'',step:1,fail:null}); if(!S||!P())return start();
   const p=P(), st=state(p), hs=homes(p.year); nav();
   /* Beide Filter in jedem Schritt prüfen: Sonst griffe eine entfallene Stammgruppe wieder, sobald sie neu eingetragen wird. */
@@ -474,7 +471,7 @@ const A={
   open(b){ if(busy())return; const p=S.periods.find(p=>p.id===b.dataset.v); Object.assign(U,{pid:p.id,step:p.result&&!p.result.stale?5:1,q:'',fg:'',fh:'',wg:'',wh:'',ws:'',fail:null}); redraw(); refresh() },
   step(b){ if(busy())return; U.step=+b.dataset.v; redraw(); if(U.step===3)$$('.wf input').find(i=>!i.disabled&&!i.value)?.focus({preventScroll:true}); refresh() },
   newp(){ if(!busy())periodDlg() }, editp(){ if(!busy())periodDlg(P()) }, newc(){courseDlg()}, course(b){courseDlg(b.dataset.v)}, offer(b){offerDlg(b.dataset.v,+b.dataset.d,b.dataset.o)},
-  years(){ if(!busy())yearsDlg() }, backup(){ if(!busy())backupDlg() },
+  years(){ if(!busy())yearsDlg() },
   async about(){ if(busy())return; try{ const info=await core('about'); if(U.busy||$('dialog[open]'))return; aboutDlg(info); $('#dlg').addEventListener('close',()=>$('[data-act=about]')?.focus(),{once:true}) }catch(e){ await failed(e) } },
   settings(){ if(!busy())settingsDlg() },
   /* Erst zeigen, was ausgeführt wird, dann fragen. In der Warteschlange, damit das Fenster beim Schließen darauf wartet. */
@@ -483,7 +480,7 @@ const A={
       if(p.commands.length&&!await box(install?`${p.name} einrichten?`:`Aus ${p.name} entfernen?`,{html:`${privacy}${p.notes.map(n=>`<p>${esc(n)}</p>`).join('')}<p>Mittagsband führt aus:</p><pre class="path">${esc(p.commands.join('\n'))}</pre>`},install?'Einrichten':'Entfernen',install?'main':'bad'))return;
       agentList(await serial(()=>core('apply_agent'))); toast(`${install?'Eingerichtet':'Entfernt'}. Starten Sie ${p.name} neu.`) }catch(e){ if(!asked&&closed())return trouble(e); await agentFailed(e); await core('agents').then(agentList).catch(trouble) }finally{ opening=false; if($('#dlg').open)(b.isConnected?b:$(`[data-act=agent][data-v="${client}"]`))?.focus() } },
   async project(){ if(opening)return; opening=true; try{ await core('open_project_page') }catch(e){ await failed(e) }finally{ opening=false } },
-  async savebackup(){ const file=await choose('save_backup',{stamp:stamp().slice(0,10)}); if(!file)return; $('#dlg').close(); await box('Die Sicherung ist gespeichert',{html:`<p>Mittagsband hat die Datei geprüft. Sie liegt hier:</p><p class="path">${esc(file)}</p>`},''); $('[data-act=backup]')?.focus() },
+  async savebackup(){ const file=await choose('save_backup',{stamp:stamp().slice(0,10)}); if(!file)return; $('#dlg').close(); await box('Die Sicherung ist gespeichert',{html:`<p>Mittagsband hat die Datei geprüft. Sie liegt hier:</p><p class="path">${esc(file)}</p>`},''); $('[data-act=settings]')?.focus() },
   async folder(){ if(opening)return; opening=true; try{ await core('open_data_folder') }catch(e){ await failed(e) }finally{ opening=false } },
   allcopies(){ allCopies=true; copyList(copies); $$('#copies li')[COPIES]?.querySelector('button')?.focus() },
   async delcopy(b){ if(opening)return; opening=true; const at=copies.findIndex(c=>c.name===b.dataset.v), c=copies[at];
@@ -498,7 +495,7 @@ const A={
       $('#dlg').close(); Object.assign(U,{pid:'',step:1,q:'',fg:'',fh:'',wg:'',wh:'',ws:'',fail:null}); await boot();
       const where=kept?`<p>${plan?'Ihre vorherige Planung':'Die unlesbare Datei'} liegt weiterhin hier:</p><p class="path">${esc(kept)}</p>`:'';
       if(S)await box('Die Sicherung ist eingespielt',where?{html:where}:'Sie können jetzt weiterarbeiten.','');
-      else await box('Eingespielt, aber nicht geöffnet',{html:`<p>Die Sicherung ist eingespielt. Die Planung ließ sich danach aber nicht öffnen. ${esc(START.error?.message||'Bitte starten Sie Mittagsband neu.')}</p>${where}`},''); $('[data-act=backup]')?.focus() }) },
+      else await box('Eingespielt, aber nicht geöffnet',{html:`<p>Die Sicherung ist eingespielt. Die Planung ließ sich danach aber nicht öffnen. ${esc(START.error?.message||'Bitte starten Sie Mittagsband neu.')}</p>${where}`},''); $('[data-act=settings]')?.focus() }) },
   async dely(b){ if(busy()||deleting)return; deleting=true; const y=+b.dataset.v, n=Object.keys(S.years[y]).length, all=S.periods.filter(p=>p.year===y); const done=await save('delete_school_year',{year:y},`Das Schuljahr ${yl(y)} wurde gelöscht.`,{title:`Schuljahr ${yl(y)} löschen?`,yes:'Löschen',text:l=>(all.length?`${all.length===1?'Die Periode':'Die Perioden'} ${quoted(all)} ${all.length===1?'wird':'werden'} mit allen Kursangeboten und Listen gelöscht. `:'')+(n?`Die Angaben zu ${pl(n,'Schüler','Schülern')} in diesem Schuljahr werden gelöscht. `:'')+(l.students?`${pl(l.students,'Schüler kommt danach nirgends mehr vor und wird','Schüler kommen danach nirgends mehr vor und werden')} ganz gelöscht.`:n?'Ihre Namen bleiben erhalten, weil andere Daten darauf verweisen.':'Darin sind keine Schüler erfasst.')}); deleting=false;
     if(done&&b.isConnected&&$('#dlg').open){ if(Object.keys(S.years).length)yearsDlg(); else $('#dlg').close() } },
   news(){studentDlg()}, stud(b){studentDlg(b.dataset.v)},

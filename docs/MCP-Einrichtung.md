@@ -62,7 +62,7 @@ Die Datei selbst bauen: `cargo build --release --locked -p mittagsband-mcp`, dan
 
 ## Freigaben
 
-In der üblichen Einstellung fragen die KI-Programme nach, bevor sie etwas überschreiben, löschen oder eine Verteilung ersetzen. Schalten Sie diese Nachfragen nicht ab: Sonst speichert der Agent ohne Ihre Zustimmung. **Lesen Sie die Anfrage, bevor Sie zustimmen:** Sie nennt, was sich ändert und was verloren geht. Geben Sie `apply_destructive_plan` und `replace_allocation` nicht dauerhaft frei; das eine löscht Daten, das andere ersetzt eine Verteilung. Vor beiden legt der Server eine Sicherung im Ordner `sicherungen` neben der Planung an. Einspielen lässt sie sich in Mittagsband unter „Daten sichern“.
+In der üblichen Einstellung fragen die KI-Programme nach, bevor sie etwas überschreiben, löschen oder eine Verteilung ersetzen. Schalten Sie diese Nachfragen nicht ab: Sonst speichert der Agent ohne Ihre Zustimmung. **Lesen Sie die Anfrage, bevor Sie zustimmen:** Sie nennt, was sich ändert und was verloren geht. Geben Sie `apply_destructive_plan` und `replace_allocation` nicht dauerhaft frei; das eine löscht Daten, das andere ersetzt eine Verteilung. Vor beiden legt der Server eine Sicherung im Ordner `sicherungen` neben der Planung an. Einspielen lässt sie sich in Mittagsband unter „Einstellungen“ bei „Daten“.
 
 ## Musterablauf
 

@@ -132,7 +132,7 @@ Diese Bestätigungen ersetzen keine Signatur mit einem Zertifikat. Windows und m
 
 Mittagsband sucht nicht selbst nach neuen Versionen.
 
-1. In der Oberfläche unter „Daten sichern“ eine Sicherung speichern.
+1. In der Oberfläche unter „Einstellungen“ bei „Daten“ eine Sicherung speichern.
 2. Mittagsband und alle KI-Programme schließen, die es verwenden.
 3. Die neue Version an denselben Ort bringen: unter Windows den Inhalt des Ordners ersetzen, unter macOS die App in „Programme“ ersetzen, unter Linux den Installationsbefehl mit der neuen Datei ausführen.
 4. Für Claude Desktop auch die neue `.mcpb`-Datei installieren.

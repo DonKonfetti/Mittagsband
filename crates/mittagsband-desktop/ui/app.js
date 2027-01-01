@@ -80,6 +80,9 @@ function keepFocus(){ const a=document.activeElement, area=a?.closest('#nav,#mai
   const inWishes=!!a.closest('.wf'), who=()=>inWishes&&U.pid+' '+U.ws, before=who(), key=e=>JSON.stringify([e.id,{...e.dataset}]), mine=key(a), all=()=>$$(a.tagName,area).filter(e=>key(e)===mine&&!e.disabled), n=all().indexOf(a), marked=a.type==='search'&&[a.selectionStart,a.selectionEnd];
   return ()=>{ const l=before===who()?all():[], b=l[n]||l[0]||inWishes&&before===who()&&$$(`.wf [data-cb="${a.dataset.cb||a.dataset.d}"]:not(:disabled)`).at(-1)||$('[aria-current=step]'); b?.focus({preventScroll:true}); if(marked&&b?.type==='search')b.setSelectionRange(...marked) } }
 const redraw=()=>{ const focus=keepFocus(); render(); focus() };
+/* Den Fokusrahmen braucht nur, wer die Tastatur benutzt, siehe `.mouse` in style.css. */
+addEventListener('pointerdown',()=>document.documentElement.classList.add('mouse'),true);
+addEventListener('keydown',e=>{ if(!['Shift','Control','Alt','AltGraph','Meta'].includes(e.key))document.documentElement.classList.remove('mouse') },true);
 /* Zwischen Drücken und Loslassen darf der Schalter nicht verschwinden, sonst geht der Klick verloren. Auch die Leertaste löst erst beim Loslassen aus. */
 addEventListener('pointerdown',e=>{ if(e.button===0)pressed.set(e.pointerId,{}) },true);
 addEventListener('keydown',e=>{ if(e.key===' '&&e.target.matches?.('button,[type=checkbox]'))pressed.set('space',{}) },true);

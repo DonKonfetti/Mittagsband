@@ -277,32 +277,50 @@ function setTheme(to){ theme=to; showTheme(); unsaved++; themes=themes.then(()=>
 /* Eine Meldung, die vor der Antwort kam, ist neuer als diese. */
 invoke('shown_theme').catch(e=>{ trouble(e); return {theme:'system',dark:false} }).then(r=>{ theme=r.theme; systemDark??=r.dark; showTheme() });
 /* ---------- Einstellungen ---------- */
-/* Jeder Bereich hat eine eigene <section>. */
-function settingsDlg(){ allCopies=false; dialog({title:'Einstellungen',wide:true,body:`<section class="set" aria-labelledby="set-th"><h3 id="set-th">Darstellung</h3><div><div class="seg" role="group" aria-labelledby="set-th">${Object.entries(THEME).map(([k,t])=>`<button type="button" data-act="look" data-v="${k}" aria-pressed="${k===theme}">${t}</button>`).join('')}</div></div><p class="mut">„System“ richtet sich nach der Einstellung dieses Rechners. Gedruckt wird immer hell.</p></section>
-  ${START.examples?'':dataSection()}
-  <section class="set" aria-labelledby="set-ag"><h3 id="set-ag">KI-Agenten</h3>${START.examples?'<p class="mut">Mit Beispieldaten lassen sich keine KI-Agenten einrichten.</p>':`
-  <p class="mut">Ein KI-Programm auf diesem Rechner kann die Planung für Sie auswerten, ändern und verteilen. Dazu muss Mittagsband dort eingetragen sein.</p><div class="note warn" id="privacy" hidden></div>
-  <ul class="years" id="agents"><li class="mut" role="status">Installierte Programme werden gesucht …</li></ul>`}</section>`,
-  init:()=>{ $('#dlg').addEventListener('close',()=>$('[data-act=settings]')?.focus(),{once:true}); if(!START.examples){ core('copies').then(copyList).catch(copiesFailed); core('agents').then(agentList).catch(agentFailed) } } }) }
+/* Links die Bereiche, rechts der gewählte. Ein Bereich lädt seine Liste erst, wenn man ihn öffnet: So erscheint ein Fehler dort, wo er hingehört, und `claude` und `codex` starten nicht unnötig. */
+const AREAS={look:'Darstellung',data:'Daten',agents:'KI-Agenten'};
+/* Je Bereich der Befehl, der seine Liste holt, und wer sie zeichnet. Das `ul` heißt wie der Befehl. */
+const LISTS={data:['copies',copyList],agents:['agents',agentList]}, listCall={}; let openedAreas=new Set(), areaVisit={};
+/* Es zählt nur die letzte Anfrage, und nur im Dialog, der sie gestellt hat. */
+async function loadList(id){ const [name,show]=LISTS[id], ul=$('#'+name), mine=listCall[id]={}, current=()=>ul?.isConnected&&listCall[id]===mine; if(!ul)return;
+  try{ const list=await core(name); if(current())redrawList(id,ul,()=>show(list)) }catch(e){ trouble(e); if(current())redrawList(id,ul,()=>listFailed(id,ul,e)) } }
+/* Stand der Fokus in der Liste, steht er danach auf demselben Schalter. Gibt es ihn nicht mehr, auf der Auswahl des Bereichs. */
+function redrawList(id,ul,draw){ const a=document.activeElement, inside=ul.contains(a), key=b=>b.dataset.act+' '+b.dataset.v; draw(); if(inside)($$('button',ul).find(b=>key(b)===key(a))||$(`#dlg [data-act=area][data-v="${id}"]`)).focus() }
+/* Der Fehler steht in seinem Bereich, statt einen anderen mit einer Meldung zu unterbrechen. */
+function listFailed(id,ul,e){ if(id==='data')copyInfo('');
+  ul.innerHTML=`<li><span class="grow" role="alert"><b>Die Liste ließ sich nicht laden</b><small>${esc(e?.message||String(e))}</small></span><button type="button" data-act="relist" data-v="${id}">Erneut versuchen</button></li>` }
+/* Nach einer Änderung: `list` ist der neue Stand für das `ul`, von dem sie ausging. In einem inzwischen neu geöffneten Dialog lädt ein schon gezeigter Bereich neu. */
+function changedList(id,ul,list){ if(!ul.isConnected){ if(openedAreas.has(id))loadList(id); return } listCall[id]={}; LISTS[id][1](list) }
+function settingsDlg(){ allCopies=false; openedAreas=new Set();
+  const areas={look:lookArea(),...(START.examples?{}:{data:dataArea()}),agents:agentArea()}, ids=Object.keys(areas);
+  dialog({title:'Einstellungen',wide:true,body:`<nav class="areas" aria-label="Bereiche">${ids.map((id,i)=>`<button type="button" data-act="area" data-v="${id}"${i?'':' autofocus'}>${AREAS[id]}</button>`).join('')}</nav>${ids.map(id=>`<div class="area" data-area="${id}">${areas[id]}</div>`).join('')}`,
+  init:()=>{ $('#dlg').addEventListener('close',()=>$('[data-act=settings]')?.focus(),{once:true}); showArea(ids[0]) } }) }
+/* `areaVisit` wechselt, sobald man einen Bereich verlässt. */
+function showArea(id){ if($(`#dlg [data-area="${id}"]`).hidden)areaVisit={}; for(const b of $$('#dlg [data-act=area]'))b.dataset.v===id?b.setAttribute('aria-current','true'):b.removeAttribute('aria-current'); for(const x of $$('#dlg .area'))x.hidden=x.dataset.area!==id;
+  if(LISTS[id]&&!START.examples&&!openedAreas.has(id)){ openedAreas.add(id); loadList(id) } }
+function lookArea(){ return`<section aria-labelledby="set-th"><h3 id="set-th">Darstellung</h3><div class="seg" role="group" aria-labelledby="set-th">${Object.entries(THEME).map(([k,t])=>`<button type="button" data-act="look" data-v="${k}" aria-pressed="${k===theme}">${t}</button>`).join('')}</div><p class="mut">„System“ folgt der Einstellung dieses Rechners. Gedruckt wird immer hell.</p></section>` }
+const SEARCHING='<li class="mut" role="status">Installierte Programme werden gesucht …</li>';
+function agentArea(){ return`<section aria-labelledby="set-ag"><h3 id="set-ag">KI-Agenten</h3>${START.examples?'<p class="mut">Mit Beispieldaten lassen sich keine KI-Agenten einrichten.</p>':`<p class="mut">Ein KI-Programm auf diesem Rechner kann die Planung auswerten, ändern und verteilen.</p><div class="note warn" id="privacy" hidden></div>
+  <ul class="years" id="agents">${SEARCHING}</ul>`}</section>` }
 /* Ist die Planung nur gerade nicht erreichbar, ließe sich nichts einspielen. */
 const mayRestore=()=>!!S||!START.error||START.damaged;
-function dataSection(){ const row=(title,text,button)=>`<li><span class="grow"><b>${title}</b><small>${text}</small></span>${button}</li>`;
-  return`<section class="set" aria-labelledby="set-da"><h3 id="set-da">Daten</h3><ul class="years">${row('Speicherort',`<span class="where">${esc(START.file||'')}</span>`,'<button type="button" data-act="folder">Ordner öffnen</button>')}
-  ${S?row('Sicherung speichern','Die gesamte Planung in eine Datei, am besten auf einem USB-Stick oder Netzlaufwerk. Sie enthält Schülerdaten und ist nicht verschlüsselt.','<button type="button" data-act="savebackup">Speichern …</button>'):''}
-  ${mayRestore()?row('Sicherung einspielen','Den Stand einer früheren Sicherung zurückholen. Vorher sehen Sie, was sie enthält.','<button type="button" data-act="restore">Auswählen …</button>'):''}</ul>
-  <h4 id="set-co" tabindex="-1">Automatische Kopien</h4><p class="mut">Mittagsband legt eine Kopie an, bevor eine Sicherung oder ein KI-Agent Daten ersetzt. Sie ist nicht verschlüsselt und kann Schüler enthalten, die Sie inzwischen gelöscht haben. Kopien bleiben, bis Sie sie hier löschen.</p>
-  <ul class="years" id="copies" aria-labelledby="set-co"><li class="mut" role="status">Kopien werden gesucht …</li></ul></section>` }
+function dataArea(){ const row=(title,text,button)=>`<li><span class="grow"><b>${title}</b><small>${text}</small></span>${button}</li>`;
+  return`<section aria-labelledby="set-da"><h3 id="set-da">Planung und Sicherung</h3><ul class="years">${row('Speicherort',`<span class="where">${esc(START.file||'')}</span>`,'<button type="button" data-act="folder">Ordner öffnen</button>')}
+  ${S?row('Sicherung speichern','Enthält Schülerdaten, unverschlüsselt. Am besten auf USB-Stick oder Netzlaufwerk.','<button type="button" data-act="savebackup">Speichern …</button>'):''}
+  ${mayRestore()?row('Sicherung einspielen','Vorher sehen Sie, was sie enthält.','<button type="button" data-act="restore">Auswählen …</button>'):''}</ul></section>
+  <section aria-labelledby="set-co"><h3 id="set-co" tabindex="-1">Automatische Kopien</h3><p class="mut" id="co-info" role="status">Kopien werden gesucht …</p><ul class="years" id="copies" aria-labelledby="set-co"></ul></section>` }
+/* Nur Neues eintragen, sonst lesen Vorlesehilfen den Text nach jedem Löschen noch einmal vor. */
+function copyInfo(text){ const p=$('#co-info'); if(p&&p.textContent!==text)p.textContent=text }
 /* KI-Agenten können Dutzende hinterlassen; zuerst erscheinen nur die neuesten. */
-const COPIES=5, when=c=>new Date(c.written).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})+' Uhr'; let copies=[], allCopies=false;
+const COPIES=3, when=c=>new Date(c.written).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})+' Uhr'; let copies=[], allCopies=false;
 function copyList(list){ copies=list; const ul=$('#copies'); if(!ul)return; const shown=allCopies?list:list.slice(0,COPIES);
-  const button=(c,act,text,look='',icon='')=>`<button type="button"${look} data-act="${act}" data-v="${esc(c.name)}" aria-label="${text}: Kopie vom ${when(c)}">${icon}${text}</button>`;
-  ul.innerHTML=shown.map(c=>`<li><span class="grow"><b>${when(c)}</b><small>${esc(c.occasion)}</small></span>${mayRestore()?button(c,'readcopy','Einspielen …'):''}${button(c,'delcopy','Löschen …',' class="del"',BIN)}</li>`).join('')+(shown.length<list.length?`<li><button type="button" data-act="allcopies">Alle ${list.length} Kopien anzeigen</button></li>`:'')||'<li class="mut">Es gibt keine.</li>' }
-async function copiesFailed(e){ trouble(e); const ul=$('#copies'); if(ul)ul.innerHTML=''; await box('Das hat nicht geklappt',e?.message||String(e),'') }
+  copyInfo(list.length?'Mittagsband legt sie an, bevor eine Sicherung oder ein KI-Agent Daten ersetzt. Sie sind unverschlüsselt, können inzwischen gelöschte Schüler enthalten und bleiben, bis Sie sie löschen.':'Noch keine Kopien. Mittagsband legt eine an, bevor eine Sicherung oder ein KI-Agent Daten ersetzt.');
+  const button=(c,act,text,look='',face=text)=>`<button type="button"${look} data-act="${act}" data-v="${esc(c.name)}" aria-label="${text}: Kopie vom ${when(c)}">${face}</button>`;
+  ul.innerHTML=shown.map(c=>`<li><span class="grow"><b>${when(c)}</b><small>${esc(c.occasion)}</small></span>${mayRestore()?button(c,'readcopy','Einspielen …'):''}${button(c,'delcopy','Löschen …',' class="del icon" title="Löschen …"',BIN)}</li>`).join('')+(shown.length<list.length?`<li><button type="button" class="quiet" data-act="allcopies">Alle ${list.length} Kopien anzeigen</button></li>`:'') }
 function agentList({clients,privacy}){ const list=$('#agents'); if(!list)return; $('#privacy').textContent=privacy; $('#privacy').hidden=false;
   const button=(c,action,text,look='')=>`<button type="button"${look} data-act="agent" data-v="${c.client}" data-do="${action}" aria-label="${text}: ${esc(c.name)}">${text}</button>`;
   const buttons=c=>({not_found:button(c,'install','Eintrag anzeigen'),not_installed:button(c,'install','Einrichten …'),installed:button(c,'uninstall','Entfernen …',' class="del"'),differs:button(c,'install','Neu einrichten …')+button(c,'uninstall','Entfernen …',' class="del"')}[c.state]||'');
-  list.innerHTML=clients.map(c=>`<li><span class="grow"><b>${esc(c.name)}</b><small>${esc(c.text)}</small></span>${buttons(c)}</li>`).join('')+'<li><span class="grow"><b>Claude Desktop</b><small>Hat eine eigene Erweiterung: die Datei mit der Endung „.mcpb“ von der Projektseite in Claude Desktop öffnen.</small></span></li>' }
-async function agentFailed(e){ trouble(e); const list=$('#agents'); if(list)list.innerHTML=''; await box('Das hat nicht geklappt',e?.message||String(e),'') }
+  list.innerHTML=clients.map(c=>`<li><span class="grow"><b>${esc(c.name)}</b><small>${esc(c.text)}</small></span>${buttons(c)}</li>`).join('')+'<li><span class="grow"><b>Claude Desktop</b><small>Wird dort eingerichtet: die „.mcpb“-Datei von der Projektseite in Claude Desktop öffnen.</small></span></li>' }
 /* ---------- Über Mittagsband ---------- */
 /* `back`: Rückkehr aus den Lizenzhinweisen, der Fokus steht dann wieder auf deren Schalter. */
 function aboutDlg(info,back){ dialog({title:'Über Mittagsband',body:`<div class="about">${LOGO}<span><b>Mittagsband</b><small>Version ${esc(info.version)}</small></span></div>
@@ -495,7 +513,7 @@ function halt(){ U.stop=true; const again=()=>{ if(U.busy&&U.stop){ invoke('canc
 const busy=()=>U.busy&&(toast(`Bitte warten Sie, bis die Verteilung fertig ist.`),true);
 /* Der Kern kennt den neuen Stand womöglich schon; eine Zustimmung zum gezeigten gälte dann für einen anderen. */
 const reloading=()=>loading>0&&(toast('Die Planung wird gerade neu geladen. Bitte versuchen Sie es noch einmal.'),true);
-let deleting=false, opening=false; // gegen doppelte Klicks
+let deleting=false, opening=false, preparing=false; // gegen doppelte Klicks. `preparing` sperrt nur die KI-Agenten, weil `plan_agent` dauern kann.
 const A={
   async again(b){ b.disabled=true; await boot() },
   create(b){ b.disabled=true; return serial(async()=>{ try{ await core('create') }catch(e){ await failed(e) } await boot() }) },
@@ -504,20 +522,23 @@ const A={
   newp(){ if(!busy())periodDlg() }, editp(){ if(!busy())periodDlg(P()) }, newc(){courseDlg()}, course(b){courseDlg(b.dataset.v)}, offer(b){offerDlg(b.dataset.v,+b.dataset.d,b.dataset.o)},
   years(){ if(!busy())yearsDlg() },
   async about(){ if(busy())return; try{ const info=await core('about'); if(U.busy||$('dialog[open]'))return; aboutDlg(info); $('#dlg').addEventListener('close',()=>$('[data-act=about]')?.focus(),{once:true}) }catch(e){ await failed(e) } },
-  settings(){ if(!busy())settingsDlg() },
-  /* Erst zeigen, was ausgeführt wird, dann fragen. In der Warteschlange, damit das Fenster beim Schließen darauf wartet. */
-  async agent(b){ if(opening)return; opening=true; const client=b.dataset.v, install=b.dataset.do==='install', closed=()=>!b.isConnected||!$('#dlg').open; let asked=false; try{ const p=await core('plan_agent',{client,action:b.dataset.do}); if(closed())return; asked=true; const privacy=install?`<div class="note warn">${esc($('#privacy').textContent)}</div>`:'';
+  settings(){ if(!busy())settingsDlg() }, area(b){ showArea(b.dataset.v) },
+  relist(b){ return loadList(b.dataset.v) },
+  /* Erst zeigen, was ausgeführt wird, dann fragen. In der Warteschlange, damit das Fenster beim Schließen darauf wartet.
+     Wer inzwischen den Bereich verlassen hat, wird nicht mehr gefragt: Dort kann schon ein Dateidialog offen sein. */
+  async agent(b){ if(preparing)return; preparing=true; const client=b.dataset.v, install=b.dataset.do==='install', ul=$('#agents'), visit=areaVisit, closed=()=>!b.isConnected||!$('#dlg').open||visit!==areaVisit; let asked=false; try{ const p=await core('plan_agent',{client,action:b.dataset.do}); if(closed())return; asked=true; const privacy=install?`<div class="note warn">${esc($('#privacy').textContent)}</div>`:'';
       if(p.manual)return await box(`${p.name}: Eintrag von Hand`,{html:`${privacy}<p>Mittagsband findet das Programm nicht. Ist es trotzdem installiert, können Sie diesen Eintrag markieren, kopieren und selbst einfügen in:</p><p class="path">${esc(p.manual.file)}</p><pre class="path">${esc(p.manual.text)}</pre>`},'');
       if(p.commands.length&&!await box(install?`${p.name} einrichten?`:`Aus ${p.name} entfernen?`,{html:`${privacy}${p.notes.map(n=>`<p>${esc(n)}</p>`).join('')}<p>Mittagsband führt aus:</p><pre class="path">${esc(p.commands.join('\n'))}</pre>`},install?'Einrichten':'Entfernen',install?'main':'bad'))return;
-      agentList(await serial(()=>core('apply_agent'))); toast(`${install?'Eingerichtet':'Entfernt'}. Starten Sie ${p.name} neu.`) }catch(e){ if(!asked&&closed())return trouble(e); await agentFailed(e); await core('agents').then(agentList).catch(trouble) }finally{ opening=false; if($('#dlg').open)(b.isConnected?b:$(`[data-act=agent][data-v="${client}"]`))?.focus() } },
+      changedList('agents',ul,await serial(()=>core('apply_agent'))); toast(`${install?'Eingerichtet':'Entfernt'}. Starten Sie ${p.name} neu.`) }catch(e){ trouble(e); if(!asked&&closed())return; ul.innerHTML=SEARCHING; await box('Das hat nicht geklappt',e?.message||String(e),''); if(openedAreas.has('agents'))await loadList('agents') }finally{ preparing=false; if(ul.isConnected&&$('#dlg').open)(b.isConnected?b:$(`[data-act=agent][data-v="${client}"]`))?.focus() } },
   async project(){ if(opening)return; opening=true; try{ await core('open_project_page') }catch(e){ await failed(e) }finally{ opening=false } },
   async savebackup(){ const file=await choose('save_backup',{stamp:stamp().slice(0,10)}); if(!file)return; $('#dlg').close(); await box('Die Sicherung ist gespeichert',{html:`<p>Mittagsband hat die Datei geprüft. Sie liegt hier:</p><p class="path">${esc(file)}</p>`},''); $('[data-act=settings]')?.focus() },
   async folder(){ if(opening)return; opening=true; try{ await core('open_data_folder') }catch(e){ await failed(e) }finally{ opening=false } },
   allcopies(){ allCopies=true; copyList(copies); $$('#copies li')[COPIES]?.querySelector('button')?.focus() },
-  async delcopy(b){ if(opening)return; opening=true; const at=copies.findIndex(c=>c.name===b.dataset.v), c=copies[at];
+  async delcopy(b){ if(opening)return; opening=true; const ul=$('#copies'), at=copies.findIndex(c=>c.name===b.dataset.v), c=copies[at];
     try{ if(!await box('Kopie löschen?',`Die Kopie vom ${when(c)} wird endgültig gelöscht. Ihre jetzige Planung bleibt, wie sie ist.`,'Löschen'))return;
-      copyList(await serial(()=>core('delete_copy',{name:c.name}))); toast('Die Kopie wurde gelöscht.'); const left=$$('#copies .del'); (left[Math.min(at,left.length-1)]||$('#set-co'))?.focus()
-    }catch(e){ await failed(e); await core('copies').then(copyList).catch(trouble) }finally{ opening=false } },
+      changedList('data',ul,await serial(()=>core('delete_copy',{name:c.name}))); toast('Die Kopie wurde gelöscht.'); if(!ul.isConnected)return; const left=$$('.del',ul); (left[Math.min(at,left.length-1)]||$('#set-co')).focus()
+    /* Einen inzwischen geöffneten anderen Dialog unterbricht keine Meldung. */
+    }catch(e){ if(!ul.isConnected&&$('#dlg').open){ trouble(e); toast('Die Kopie wurde nicht gelöscht.') }else await failed(e); if(openedAreas.has('data'))await loadList('data') }finally{ opening=false } },
   readcopy(b){ return A.restore(b,'read_copy',{name:b.dataset.v},'Die Kopie wird geprüft …') },
   async restore(b,command='choose_backup',args,text){ if(busy())return; const p=await choose(command,args,text); if(!p)return;
     const plan=p.replaces==='plan', broken=p.replaces==='unreadable';

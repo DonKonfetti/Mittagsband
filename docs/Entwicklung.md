@@ -78,7 +78,7 @@ bash scripts/check-zip.sh dist/Mittagsband-*.zip ./neuer-ordner   # Windows (Git
 
 Den fehlenden Rechner erkennt das Skript an der Meldung, die GitHub an den Job hängt. Ihr Wortlaut ist nicht dokumentiert. Ändert er sich, sperrt der Job, und `NO_RUNNER` im Skript ist anzupassen. Der Lauf insgesamt bleibt auch dann rot, wenn der Merge möglich ist.
 
-Zusätzlich verlangt `main` Ergebnisse der [Codeanalyse](#codeanalyse-mit-codeql) ohne schwere Befunde.
+Zusätzlich verlangt `main` den Job „Dependency Review“, der [neue verwundbare Abhängigkeiten](#abhängigkeiten-aktualisieren) abweist, und Ergebnisse der [Codeanalyse](#codeanalyse-mit-codeql) ohne schwere Befunde.
 
 Ein Pull Request bringt seine Workflows und Prüfskripte selbst mit und könnte die Pflichtjobs damit aushebeln. Änderungen unter `.github` und `scripts` deshalb vor dem Merge eigens darauf ansehen.
 
@@ -103,7 +103,7 @@ Bis zur Abnahme T4 ist jedes Release eine Vorabversion mit dem Hinweis „nicht 
 
 ## Sicherheitsmeldungen
 
-Die [Sicherheitshinweise](../SECURITY.md) nennen den vertraulichen Meldeweg. Meldungen stehen auf GitHub im Bereich „Security and quality“ unter „Advisories“, gefundene Zugangsdaten unter „Secret scanning“, Befunde der Codeanalyse unter „Code scanning“.
+Die [Sicherheitshinweise](../SECURITY.md) nennen den vertraulichen Meldeweg. Meldungen stehen auf GitHub im Bereich „Security and quality“ unter „Advisories“, gefundene Zugangsdaten unter „Secret scanning“, Befunde der Codeanalyse unter „Code scanning“, bekannte Schwachstellen in [Abhängigkeiten](#abhängigkeiten-aktualisieren) unter „Dependabot“.
 
 ### Sicherheitslücken
 
@@ -187,6 +187,33 @@ Die Zahlen zeigen nur die Größenordnung. Knappe Plätze und viele Bedingungen 
 
 Eine feste Obergrenze für die Schülerzahl gibt es nicht. Die Prüfung vor dem Verteilen bricht aber ab, wenn es in einer Periode mehr als eine Million zulässige Kombinationen aus Schüler und Angebot gibt. Bei 120 Angeboten, die allen offenstehen, wären das gut 8.300 Schüler.
 
+## Abhängigkeiten aktualisieren
+
+Dependabot meldet bekannte Schwachstellen in den Rust-Paketen aus `Cargo.lock`, auch in indirekt verwendeten. Die [Konfiguration](../.github/dependabot.yml) und die Einstellungen von GitHub legen fest, wofür Pull Requests entstehen:
+
+| Abhängigkeit | Pull Requests von Dependabot |
+| --- | --- |
+| Rust-Pakete | nur bei bekannten Schwachstellen, sofern es eine passende korrigierte Version gibt |
+| GitHub Actions | wöchentlich, kleinere Updates gesammelt |
+
+Für Actions, die auf eine Commit-SHA festgelegt sind, gibt es [keine Meldungen](https://docs.github.com/en/code-security/reference/supply-chain-security/dependency-graph-supported-package-ecosystems). Umso wichtiger sind die wöchentlichen Updates. Neue Actions ebenso auf die SHA festlegen und die Version als Kommentar dahinter schreiben, etwa `# v7.0.1`; Dependabot aktualisiert beides. Es liest `.github/workflows`, aber nicht `.github/actions`. Externe Actions deshalb nur in den Workflows verwenden.
+
+**Pull Requests von Dependabot** nie automatisch freigeben oder mergen. Vorher:
+
+1. Die Änderungen der neuen Version ansehen, bei Actions auch, ob die SHA zur genannten Version gehört.
+2. Bei Rust-Paketen den Branch auschecken, die [Lizenzhinweise](#lizenzhinweise-pflegen) erneuern und mit in den Branch pushen. Ohne das scheitert die Pipeline meist an der Lizenzprüfung. Die Prüfung nicht abschwächen. Nach einem fremden Commit [aktualisiert Dependabot den Branch nicht mehr von selbst](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/manage-your-dependency-security/manage-dependabot-prs); `@dependabot recreate` verwirft den Commit.
+3. Nach Befunden von [CodeQL](#codeanalyse-mit-codeql) sehen, denn sie sperren diese Pull Requests nicht.
+4. Titel und Beschreibung an die [Regeln für Commit-Meldungen](../AGENTS.md#commit-meldungen) anpassen. Dependabot setzt nur den Typ davor und schreibt englisch.
+
+**Von Hand** bleiben:
+
+- gewöhnliche Updates der Rust-Pakete, gesammelt und etwa monatlich: `cargo update`, danach die Lizenzhinweise erneuern und alle [Tests](#tests) ausführen. HiGHS, SQLite, Tauri und `rmcp` nur bewusst anheben, denn an ihnen hängen Kompatibilität und Lizenztexte. Danach auch prüfen, ob [HiGHS nur einmal kompiliert](#highs-nur-einmal-kompilieren) wird.
+- die Rust-Version in `rust-toolchain.toml`, Ubuntu 22.04 als Grundlage der Pakete und die Tauri-CLI, deren Download die Pipeline mit einer SHA256-Summe prüft.
+
+**Dependency Review:** Der [Workflow](../.github/workflows/dependency-review.yml) vergleicht bei jedem Pull Request die Abhängigkeiten mit denen des Zielbranches, auch erneut, wenn der Zielbranch wechselt. Er scheitert, wenn eine neue oder geänderte Version eine bekannte Schwachstelle ab „high“ hat, auch bei Build- und Testabhängigkeiten. Ältere Schwachstellen im Zielbranch beanstandet er nicht. Dependabot überwacht dagegen den Stand von `main` laufend, auch auf Schwachstellen, die erst nach dem Merge bekannt werden. Der Bericht von Dependency Review kann Pakete ohne erkannte Lizenz aufzählen; gesperrt wird deswegen nicht. Für Lizenzen bleibt `scripts/rust-notices.py --check` maßgeblich. Bei Pull Requests externer Beitragender aus Forks startet er wie die übrige Pipeline erst, wenn jemand mit Schreibrecht [den Lauf freigibt](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/approve-runs-from-forks). Erprobt ist das nicht.
+
+Schlägt Dependency Review an, eine korrigierte Version verwenden oder auf die Abhängigkeit verzichten. Gibt es keine korrigierte Version und betrifft die Schwachstelle Mittagsband nachweislich nicht, lässt sich die einzelne Meldung mit `allow-ghsas` im Workflow ausnehmen, mit Begründung als Kommentar. Die Schwelle nicht senken.
+
 ## Lizenzhinweise pflegen
 
-Nach Änderungen an Abhängigkeiten `cargo fetch --locked` und `python3 scripts/rust-notices.py` ausführen und das Ergebnis mit committen. Enthält ein Crate seine Lizenzdatei nicht oder bringt es fremden Code mit, liegen die Texte unter `licenses/sources/`. Ein Wechsel der Rust-Version braucht dort ein neues Verzeichnis `rust-std-<Version>`; die [Anleitung](../licenses/sources/rust-std-1.98.0/SOURCE.txt) liegt beim bisherigen.
+Nach Änderungen an Abhängigkeiten `cargo fetch --locked` und `python3 scripts/rust-notices.py` ausführen, mit `python3 scripts/rust-notices.py --check` prüfen und das Ergebnis mit committen. Das gilt auch für Pull Requests von [Dependabot](#abhängigkeiten-aktualisieren). Enthält ein Crate seine Lizenzdatei nicht oder bringt es fremden Code mit, liegen die Texte unter `licenses/sources/`. Ein Wechsel der Rust-Version braucht dort ein neues Verzeichnis `rust-std-<Version>`; die [Anleitung](../licenses/sources/rust-std-1.98.0/SOURCE.txt) liegt beim bisherigen.

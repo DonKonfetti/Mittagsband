@@ -17,7 +17,7 @@ Mittagsband ist eine lokale Kursplanung in Rust mit SQLite und dem statisch eing
 - [README](crates/mittagsband-desktop/README.md) und [Entwicklung.md](crates/mittagsband-desktop/Entwicklung.md) des Desktop-Crates, [Desktop-Stil.md](docs/Desktop-Stil.md): Bedienung, Umsetzung und Gestaltung der Oberfläche.
 - [README](crates/mittagsband-mcp/README.md) und [Entwicklung.md](crates/mittagsband-mcp/Entwicklung.md) des MCP-Crates, [MCP-Einrichtung.md](docs/MCP-Einrichtung.md) und [MCP-Agentenanbindung.md](docs/MCP-Agentenanbindung.md): Server für KI-Agenten, Anleitung und Konzept.
 - [examples/evaluation/README.md](examples/evaluation/README.md): Bewertungsfälle mit handgerechneten Erwartungen.
-- [.github/workflows/rust.yml](.github/workflows/rust.yml): technische Prüfungen und native Abnahme, die Tests stehen in [action.yml](.github/actions/test/action.yml); [release.yml](.github/workflows/release.yml) ruft sie für Releases auf.
+- [.github/workflows/rust.yml](.github/workflows/rust.yml): technische Prüfungen und native Abnahme, die Tests stehen in [action.yml](.github/actions/test/action.yml); [release.yml](.github/workflows/release.yml) ruft sie für Releases auf. [dependency-review.yml](.github/workflows/dependency-review.yml) und [dependabot.yml](.github/dependabot.yml) überwachen die Abhängigkeiten, siehe [Entwicklung](docs/Entwicklung.md#abhängigkeiten-aktualisieren).
 
 Den wechselnden Paketstatus ausschließlich in den dafür vorgesehenen Projektdokumenten pflegen. Offene Vorschläge sind keine beschlossenen Anforderungen. Fachliche Widersprüche benennen und klären. Die Entwicklungsgeschichte vor der Veröffentlichung liegt in einem privaten Archiv; nicht darauf verlinken und nichts daraus übernehmen, ohne den Benutzer zu fragen.
 

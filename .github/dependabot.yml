@@ -1,0 +1,26 @@
+version: 2
+
+# See "Abhängigkeiten aktualisieren" in docs/Entwicklung.md.
+updates:
+  # Rust: security updates only. The limit does not apply to them, only to version updates.
+  - package-ecosystem: cargo
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: build
+
+  # Reads only .github/workflows, not the local actions in .github/actions.
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: ci
+    groups:
+      actions-minor-and-patch:
+        update-types:
+          - minor
+          - patch

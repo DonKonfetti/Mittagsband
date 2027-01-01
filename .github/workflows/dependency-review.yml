@@ -1,0 +1,28 @@
+name: Dependency Review
+
+# See "Abhängigkeiten aktualisieren" in docs/Entwicklung.md.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-review-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependency-review:
+    # The protection of main requires this name.
+    name: Dependency Review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Compares the dependencies through the API of GitHub and needs no checkout.
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+          # By default only runtime; GitHub counts build dependencies as development, for example.
+          fail-on-scopes: runtime, development, unknown
+          # Only informative, but it asks other services, whose failure could block the merge.
+          show-openssf-scorecard: false

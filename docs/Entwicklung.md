@@ -99,6 +99,26 @@ Fällt nur der letzte Job aus, genügt es, ihn erneut zu starten. Bricht er beim
 
 Bis zur Abnahme T4 ist jedes Release eine Vorabversion mit dem Hinweis „nicht für echte Schülerdaten“. Danach `--prerelease` im Workflow und den Hinweis in [release-notes.md](../packaging/release-notes.md) entfernen.
 
+## Sicherheitsmeldungen
+
+Die [Sicherheitshinweise](../SECURITY.md) nennen den vertraulichen Meldeweg. Meldungen stehen auf GitHub im Bereich „Security and quality“ unter „Advisories“, gefundene Zugangsdaten unter „Secret scanning“.
+
+### Sicherheitslücken
+
+1. **Sichten:** Mit erfundenen Daten nachvollziehen. Rückfragen nur in der Meldung selbst stellen. Trifft sie zu, mit „Accept and open as draft“ annehmen, sonst mit Begründung schließen.
+2. **Betroffene Versionen ermitteln:** Veröffentlichte Versionen und `main` prüfen und im Entwurf des Advisorys eintragen.
+3. **Vertraulich beheben:** In der Meldung mit „Start a temporary private fork“ einen privaten Fork anlegen. Branches, Pull Requests und Commits im öffentlichen Repository würden die Lücke verraten. Im privaten Fork [läuft keine Pipeline](https://docs.github.com/en/code-security/tutorials/fix-reported-vulnerabilities/collaborate-in-a-fork), und beim Merge aus der Meldung heraus gelten die Regeln für `main` nicht. Deshalb vorher alle [Tests](#tests) von Hand ausführen und danach den Lauf für `main` abwarten.
+4. **Veröffentlichen:** Mit dem Merge ist die Korrektur öffentlich. Waren veröffentlichte Versionen betroffen, gleich danach ein [Release](#release) mit neuer Versionsnummer erstellen und das Advisory mit betroffenen und korrigierten Versionen veröffentlichen.
+
+### Zugangsdaten
+
+Secret Scanning durchsucht das Repository, Push Protection weist Pushes mit erkannten Zugangsdaten ab. Beide erkennen nur Muster bekannter Anbieter, private Schlüssel zum Beispiel nicht. Das Suchen nach allgemeinen Mustern und die Gültigkeitsprüfung bietet GitHub nur für Repositorys von Organisationen an.
+
+- **Push abgewiesen:** Die Zugangsdaten aus allen betroffenen lokalen Commits entfernen. Die Sperre nur umgehen, wenn es nachweislich keine echten Zugangsdaten sind.
+- **Schon veröffentlicht:** Zuerst beim Anbieter widerrufen oder ersetzen und prüfen, ob sie missbraucht wurden. Sie aus der Historie zu entfernen, genügt nicht, denn Kopien können längst bestehen. Danach den Befund mit dem passenden Grund schließen.
+
+Zum Testen nie echte Zugangsdaten einchecken.
+
 ## Tests
 
 ```sh

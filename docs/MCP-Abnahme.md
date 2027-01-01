@@ -25,7 +25,7 @@ target/release/mittagsband-desktop --data-dir /voller/pfad/Probe-ChatGPT
 
 | Nr. | Schritt | Erwartet |
 | --- | --- | --- |
-| A1 | In Mittagsband „Einstellungen“ öffnen | Datenschutzhinweis; bei „Codex und ChatGPT-Desktop“ steht „Nicht eingerichtet“ |
+| A1 | In Mittagsband „Einstellungen“ öffnen, dort „KI-Agenten“ | Datenschutzhinweis; bei „Codex und ChatGPT-Desktop“ steht „Nicht eingerichtet“ |
 | A2 | „Einrichten …“, Text lesen, „Abbrechen“ | Nichts ändert sich |
 | A3 | „Einrichten …“, „Einrichten“ | „Eingerichtet“; der gezeigte Befehl nannte den Testordner |
 | A4 | ChatGPT-Desktop ganz beenden, neu starten, Bereich „Codex“ öffnen | Unter „Settings → MCP servers“ steht `mittagsband` |

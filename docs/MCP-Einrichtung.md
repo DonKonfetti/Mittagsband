@@ -22,7 +22,7 @@ ChatGPT und Claude im Browser können den Server nicht starten.
 
 ## Einrichten in Mittagsband
 
-1. Links unten „Einstellungen“ öffnen.
+1. Links unten „Einstellungen“ öffnen und „KI-Agenten“ wählen.
 2. Beim gewünschten Programm „Einrichten …“ wählen.
 3. Mittagsband zeigt den Befehl, den es ausführt. Mit „Einrichten“ zustimmen.
 4. Das KI-Programm neu starten.

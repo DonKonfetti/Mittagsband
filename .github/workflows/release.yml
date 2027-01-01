@@ -51,8 +51,11 @@ jobs:
     needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    # Only this job may sign; no run for a pull request gets these permissions.
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
@@ -68,20 +71,31 @@ jobs:
           merge-multiple: true
       - name: Check that all files are there and write the checksums
         run: python3 scripts/release.py sums release
-      - name: Create the draft, never change an existing release
+      # Before the attestations: they are public at once and remain even without a draft.
+      - name: Check that the tag has not moved and has no release or draft yet
+        run: bash scripts/check-release-free.sh
+      # Every file of the draft including SHA256SUMS; release.py allows no others in this folder.
+      - name: Attest where the files come from
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: release/*
+      # As users do it, with the attestations from GitHub, but also for this workflow, tag and commit.
+      - name: Verify the attestation of every file
         shell: bash
         run: |
-          tagged=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
-          if [ "$tagged" != "$(git rev-parse HEAD)" ]; then
-            echo "$TAG has moved to $tagged since this run started"
-            exit 1
-          fi
-          # The list also contains drafts, for which gh would create a second one.
-          existing=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == env.TAG) | .html_url')
-          if [ -n "$existing" ]; then
-            echo "$TAG already has a release or draft; delete the draft first: $existing"
-            exit 1
-          fi
+          commit=$(git rev-parse HEAD)
+          for file in release/*; do
+            echo "$file"
+            gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-ref "refs/tags/$TAG" --source-digest "$commit"
+          done
+      - name: Create the draft
+        shell: bash
+        run: |
+          # Again, for changes since the check above.
+          bash scripts/check-release-free.sh
+          commit=$(git rev-parse HEAD)
           # A prerelease until the acceptance T4 in docs/Aufgabenpakete.md is done; the notes say so, too.
           gh release create "$TAG" --verify-tag --draft --prerelease --title "Mittagsband ${TAG#v}" \
-            --notes "$(cat packaging/release-notes.md; printf '\nGebaut und geprüft am Commit %s.' "$tagged")" release/*
+            --notes "$(cat packaging/release-notes.md; printf '\nGebaut und geprüft am Commit %s.' "$commit")" release/*

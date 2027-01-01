@@ -17,7 +17,7 @@ Mittagsband ist eine lokale Kursplanung in Rust mit SQLite und dem statisch eing
 - [README](crates/mittagsband-desktop/README.md) und [Entwicklung.md](crates/mittagsband-desktop/Entwicklung.md) des Desktop-Crates, [Desktop-Stil.md](docs/Desktop-Stil.md): Bedienung, Umsetzung und Gestaltung der Oberfläche.
 - [README](crates/mittagsband-mcp/README.md) und [Entwicklung.md](crates/mittagsband-mcp/Entwicklung.md) des MCP-Crates, [MCP-Einrichtung.md](docs/MCP-Einrichtung.md) und [MCP-Agentenanbindung.md](docs/MCP-Agentenanbindung.md): Server für KI-Agenten, Anleitung und Konzept.
 - [examples/evaluation/README.md](examples/evaluation/README.md): Bewertungsfälle mit handgerechneten Erwartungen.
-- [.github/workflows/rust.yml](.github/workflows/rust.yml): technische Prüfungen und native Abnahme, die Tests stehen in [action.yml](.github/actions/test/action.yml); [release.yml](.github/workflows/release.yml) ruft sie für Releases auf. [dependency-review.yml](.github/workflows/dependency-review.yml) und [dependabot.yml](.github/dependabot.yml) überwachen die Abhängigkeiten, siehe [Entwicklung](docs/Entwicklung.md#abhängigkeiten-aktualisieren).
+- [.github/workflows/rust.yml](.github/workflows/rust.yml): technische Prüfungen und native Abnahme, die Tests stehen in [action.yml](.github/actions/test/action.yml); [release.yml](.github/workflows/release.yml) ruft sie für Releases auf. [coverage.yml](.github/workflows/coverage.yml) misst die [Testabdeckung](docs/Entwicklung.md#testabdeckung). [dependency-review.yml](.github/workflows/dependency-review.yml) und [dependabot.yml](.github/dependabot.yml) überwachen die Abhängigkeiten, siehe [Entwicklung](docs/Entwicklung.md#abhängigkeiten-aktualisieren).
 
 Den wechselnden Paketstatus ausschließlich in den dafür vorgesehenen Projektdokumenten pflegen. Offene Vorschläge sind keine beschlossenen Anforderungen. Fachliche Widersprüche benennen und klären. Die Entwicklungsgeschichte vor der Veröffentlichung liegt in einem privaten Archiv; nicht darauf verlinken und nichts daraus übernehmen, ohne den Benutzer zu fragen.
 
@@ -41,6 +41,7 @@ Den wechselnden Paketstatus ausschließlich in den dafür vorgesehenen Projektdo
 | `crates/mittagsband-mcp` | MCP-Server über stdio, Beschreibungen und Handbuch für Agenten, siehe [README](crates/mittagsband-mcp/README.md) und [Entwicklung](crates/mittagsband-mcp/Entwicklung.md) |
 | `scripts/acceptance.py` | Unabhängige native CLI-Abnahme und exakte Rohdatenprüfung |
 | `scripts/check-cli.py` | Offline-CLI-, Backup- und SQLite-Roundtrips |
+| `scripts/coverage_summary.py` | Testabdeckung je Crate für die Zusammenfassung des Laufs, siehe [Entwicklung](docs/Entwicklung.md#testabdeckung) |
 | `scripts/macos_gate.py` | Entscheidet bei Pull Requests, ob macOS den Merge sperrt, siehe [Entwicklung](docs/Entwicklung.md#prüfungen-vor-dem-merge) |
 | `scripts/mcpb.py` | Erweiterung für Claude Desktop aus dem gebauten MCP-Server |
 | `scripts/package.py`, `packaging/` | Gemeinsame Pakete aus CLI, MCP-Server und Oberfläche; geprüft mit `scripts/check-linux-package.sh` und `scripts/check-zip.sh` |

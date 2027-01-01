@@ -217,6 +217,37 @@ Das Arbeitsverzeichnis darf noch nicht bestehen. Der Prüfer verteilt 300 und 50
 
 Grenzen: Bei den großen Fällen prüft er den Optimalitätsnachweis des Solvers auf Widersprüche, beweist das Optimum aber nicht selbst. Gemessene Laufzeiten sind Einzelwerte. Unter Windows braucht der Abbruchtest eine gemeinsame Konsole; fehlt sie, beendet er den Prozess und vermerkt das im Bericht.
 
+### Testabdeckung
+
+Der [Workflow](../.github/workflows/coverage.yml) „Testabdeckung“ misst nach Änderungen auf `main` und auf Wunsch von Hand, welchen Rust-Code die Unit- und Integrationstests ausführen. Folgen zwei Änderungen schnell aufeinander, bricht der neuere Lauf den älteren ab. Der Workflow läuft nicht bei Pull Requests, sperrt keinen Merge und lädt nichts zu anderen Diensten hoch. Eine Mindestquote gibt es nicht.
+
+Die Zusammenfassung des Laufs zeigt Zeilen, Funktionen und Regionen gesamt und je Crate; `scripts/coverage_summary.py` rechnet sie aus dem Bericht zusammen. Was in einer Datei fehlt, zeigen die Berichte als HTML und LCOV. Sie liegen 30 Tage lang als Artefakt am Lauf, ohne die gebauten Programme.
+
+Lokal unter Linux dieselbe Messung mit `cargo-llvm-cov` in der Version aus dem Workflow, entweder als [fertiges Programm](https://github.com/taiki-e/cargo-llvm-cov/releases) oder mit `cargo install cargo-llvm-cov --version 0.9.4 --locked`. Die `llvm-tools` stehen absichtlich nicht in `rust-toolchain.toml`, denn nur die Messung braucht sie:
+
+```sh
+rustup component add llvm-tools
+cargo llvm-cov clean --workspace   # sonst zählen frühere Läufe mit
+cargo llvm-cov --workspace --locked --no-fail-fast --no-report --continuous-mode
+mkdir -p target/coverage
+cargo llvm-cov report --html --output-dir target/coverage   # target/coverage/html/index.html
+cargo llvm-cov report --lcov --output-path target/coverage/lcov.info
+cargo llvm-cov report --json --summary-only --output-path target/coverage/summary.json
+python3 scripts/coverage_summary.py target/coverage/summary.json
+```
+
+Das baut alles noch einmal mit Messpunkten nach `target/llvm-cov-target` (rund 2 GB); `cargo llvm-cov clean` ohne `--workspace` räumt es ganz weg.
+
+Programme, die ein Test startet, zählen mit, auch der MCP-Server als eigener Prozess und die CLI als Kopie in einem anderen Ordner. Manche Tests beenden den Server hart. Normalerweise gingen seine Daten dabei verloren; mit `--continuous-mode` schreibt er sie laufend. Die Meldung „LLVM Profile Error“ bei „Running unittests src/main.rs“ des MCP-Servers ist dabei harmlos: Dieses Testprogramm enthält keine Tests und nichts zu messen.
+
+Grenzen:
+
+- **Nur Linux:** Code für Windows und macOS fehlt im Bericht ganz. Die Werte sagen nichts darüber, ob er getestet ist.
+- **Nur `cargo test`:** Die Fenstertests, `check-cli.py`, die CLI-Abnahme und die mit `ignored` gekennzeichneten Tests laufen nicht mit. Die Befehle der Oberfläche und Teile der CLI wirken dadurch schlechter getestet, als sie sind.
+- **Nur Rust:** JavaScript, Python und das C++ von HiGHS sind nicht erfasst. Zweige und Doctests bräuchten eine Nightly-Toolchain.
+- **Testcode:** Eigene Testdateien zählen nicht mit, Testmodule innerhalb einer Quelldatei schon. Sie verschieben die Werte leicht.
+- **Ausgeführt heißt nicht geprüft:** Eine hohe Abdeckung belegt nicht, dass ein Test das Ergebnis kontrolliert. Zwischen zwei Läufen schwanken die Werte um einzelne Zeilen, weil manche Tests vom Zeitverlauf abhängen.
+
 ## Dauer einer Verteilung
 
 Zeit für `allocate` in der zweiten Periode, einschließlich Laden, Prüfen und Speichern. Alle Ergebnisse waren nachweislich optimal.
@@ -256,7 +287,7 @@ Für Actions, die auf eine Commit-SHA festgelegt sind, gibt es [keine Meldungen]
 **Von Hand** bleiben:
 
 - gewöhnliche Updates der Rust-Pakete, gesammelt und etwa monatlich: `cargo update`, danach die Lizenzhinweise erneuern und alle [Tests](#tests) ausführen. HiGHS, SQLite, Tauri und `rmcp` nur bewusst anheben, denn an ihnen hängen Kompatibilität und Lizenztexte. Danach auch prüfen, ob [HiGHS nur einmal kompiliert](#highs-nur-einmal-kompilieren) wird. Meldet `scripts/sbom.py` einen geänderten Bestandteil, siehe [Stückliste](#stückliste-sbom).
-- die Rust-Version in `rust-toolchain.toml`, Ubuntu 22.04 als Grundlage der Pakete und die Tauri-CLI, deren Download die Pipeline mit einer SHA256-Summe prüft.
+- die Rust-Version in `rust-toolchain.toml`, Ubuntu 22.04 als Grundlage der Pakete sowie die Tauri-CLI und `cargo-llvm-cov`, deren Downloads die Workflows mit einer SHA256-Summe prüfen.
 
 **Dependency Review:** Der [Workflow](../.github/workflows/dependency-review.yml) vergleicht bei jedem Pull Request die Abhängigkeiten mit denen des Zielbranches, auch erneut, wenn der Zielbranch wechselt. Er scheitert, wenn eine neue oder geänderte Version eine bekannte Schwachstelle ab „high“ hat, auch bei Build- und Testabhängigkeiten. Ältere Schwachstellen im Zielbranch beanstandet er nicht. Dependabot überwacht dagegen den Stand von `main` laufend, auch auf Schwachstellen, die erst nach dem Merge bekannt werden. Der Bericht von Dependency Review kann Pakete ohne erkannte Lizenz aufzählen; gesperrt wird deswegen nicht. Für Lizenzen bleibt `scripts/rust-notices.py --check` maßgeblich. Bei Pull Requests externer Beitragender aus Forks startet er wie die übrige Pipeline erst, wenn jemand mit Schreibrecht [den Lauf freigibt](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/approve-runs-from-forks). Erprobt ist das nicht.
 

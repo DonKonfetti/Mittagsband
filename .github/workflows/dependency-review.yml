@@ -9,10 +9,7 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: dependency-review-${{ github.ref }}
-  cancel-in-progress: true
-
+# No concurrency: a late run for the previous target branch could cancel the one that counts.
 jobs:
   dependency-review:
     # The protection of main requires this name.

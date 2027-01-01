@@ -42,13 +42,16 @@ td input[type=checkbox]{vertical-align:middle}#twin:empty,#drop:empty,#yr:empty,
 .trial{background:var(--bar);color:#fff;padding:6px 16px;display:flex;gap:6px 14px;align-items:center;flex-wrap:wrap;font-size:13px}.trial[hidden]{display:none}
 /* Rahmen */
 .app{flex:1;min-height:0;position:relative;display:grid;grid-template-columns:224px minmax(0,1fr)}
-nav{background:var(--side);border-right:1px solid var(--line);padding:16px 10px;display:flex;flex-direction:column;overflow:auto}
+nav{position:relative;background:var(--side);border-right:1px solid var(--line);padding:16px 10px;display:flex;flex-direction:column;overflow:auto}
 .brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:18px;padding:0 10px 14px}
-nav h3{font-size:13px;color:var(--mut);padding:12px 10px 4px}
-nav button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 10px;min-height:0;margin-bottom:2px}
-nav button small{display:block;color:var(--mut);font-size:13px}
-nav button[aria-current]{background:var(--sel);font-weight:700}nav button[aria-current] small{font-weight:400;color:var(--ink)}
-nav p{font-size:13px;color:var(--mut);padding:2px 10px}nav .low{margin-top:auto}nav .low:has(button){border-top:1px solid var(--line);padding-top:8px}nav .low button{color:var(--blue);margin:0}
+nav button{display:block;width:100%;text-align:left;border:0;background:none;padding:8px 10px;min-height:0;margin-bottom:2px;overflow-wrap:anywhere}
+nav small{display:block;color:var(--mut);font-size:13px;font-weight:400}
+nav button[aria-current]{background:var(--sel);font-weight:700}nav button[aria-current] small{color:var(--ink)}nav small.stale,nav button[aria-current] small.stale{color:var(--warn)}
+/* Schuljahre: eine Zeile mit Pfeil, darunter eingerückt an einer Linie die Perioden. Eingeklappt ist das Schuljahr der geöffneten Periode hinterlegt. */
+nav h3>*{display:flex;align-items:center;gap:0 8px;padding:8px 10px 8px 6px;margin:0;font-weight:700}nav h3>span{padding-left:10px}nav h3 small{margin-left:auto}
+nav h3 svg{flex:none;color:var(--mut)}nav h3 [aria-expanded=true] svg{transform:rotate(90deg)}
+.periods{margin:0 0 8px 11px;padding-left:8px;border-left:1px solid var(--line)}
+nav .low{margin-top:auto}nav .low:has(button){border-top:1px solid var(--line);padding-top:8px}nav .low button{color:var(--blue);margin:0}
 .years{list-style:none;margin:0;padding:0}.years li{display:flex;gap:12px;align-items:center;padding:11px 0}.years li+li{border-top:1px solid var(--line)}.years small{display:block;color:var(--mut);font-size:14px}
 nav .new{border:1px solid var(--edge);background:var(--field);text-align:center;padding:9px;margin:2px 0 8px}
 main{display:flex;flex-direction:column;overflow:hidden}
@@ -154,13 +157,14 @@ dialog h2{padding:20px 24px 0}.dc{padding:16px 24px;overflow:auto;display:grid;g
 @media(forced-colors:active){select{appearance:auto;background-image:none;padding-right:11px}input[type=checkbox]{appearance:auto;background:none!important}
 .chips label:has(:checked){forced-color-adjust:none;background:Highlight!important;border-color:HighlightText!important;color:HighlightText}
 .seg button[aria-pressed=true]{forced-color-adjust:none;background:Highlight;color:HighlightText}
+nav button[aria-current]{forced-color-adjust:none;background:Highlight!important}nav button[aria-current],nav button[aria-current] :is(small,svg){color:HighlightText!important}
 .chips label:hover:not(:has(:disabled)){text-decoration:underline}
 .chips label:has(:checked:focus-visible){outline-color:CanvasText;box-shadow:0 0 0 1px Canvas}.chips label:has(:disabled:not(:checked)){color:GrayText}}
 .ck{display:flex;gap:10px;align-items:center;cursor:pointer}
 #ask{width:min(440px,calc(100vw - 32px))}#ask p{overflow-wrap:anywhere}
 #toast,.toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:var(--bar);color:#fff;padding:10px 18px;border-radius:8px;z-index:20}
 #toast:empty,.toast:empty{display:none}
-@media(max-width:900px){.app{grid-template-columns:176px minmax(0,1fr)}.steps small{display:none}.wish{grid-template-columns:210px minmax(0,1fr)}.top,#body,.foot{padding-left:16px;padding-right:16px}}
+@media(max-width:900px){.app{grid-template-columns:176px minmax(0,1fr)}nav h3>*{flex-wrap:wrap}nav h3 small{flex-basis:100%}nav h3 svg~small{margin-left:20px;flex-basis:calc(100% - 20px)}.steps small{display:none}.wish{grid-template-columns:210px minmax(0,1fr)}.top,#body,.foot{padding-left:16px;padding-right:16px}}
 .matrix td small{display:block;color:var(--mut);font-size:13px}
 #print{display:none}
 @page{size:A4;margin:14mm}

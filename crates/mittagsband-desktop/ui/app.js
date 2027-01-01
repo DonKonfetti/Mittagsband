@@ -14,6 +14,7 @@ const BIN='<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="c
 const LOGO='<svg viewBox="0 0 96 96" width="26" height="26" aria-hidden="true"><rect width="96" height="96" rx="24" fill="#294cb4"/><rect x="18" y="20" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="40" y="20" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="62" y="20" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="18" y="62" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="40" y="62" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="62" y="62" width="16" height="14" rx="4" fill="#a9bdf6"/><rect x="18" y="40" width="60" height="16" rx="5" fill="#ffc94d"/></svg>'; // wie icons/icon.svg
 const EXTERN='<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 7.5 8.5M11.5 9.5v4h-9v-9h4"/></svg>';
 const TICK='<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="M3 8.5l3.3 3.3L13 5"/></svg>';
+const CHEVRON='<svg viewBox="0 0 12 12" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.2 2l4 4-4 4"/></svg>';
 const SUN='<svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="2.8"/><path d="M8 1.2v1.6M8 13.2v1.6M1.2 8h1.6M13.2 8h1.6M3.2 3.2l1.1 1.1M11.7 11.7l1.1 1.1M3.2 12.8l1.1-1.1M11.7 4.3l1.1-1.1"/></svg>';
 const MOON='<svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M13.6 9.9A6 6 0 0 1 6.1 2.4a6 6 0 1 0 7.5 7.5z"/></svg>';
 const pl=(n,a,b)=>`${n} ${n===1?a:b}`;
@@ -78,6 +79,9 @@ function showStored({id,file,view}){ const focus=keepFocus(), before=U.step===3&
 function keepFocus(){ const a=document.activeElement, area=a?.closest('#nav,#main'); if(!area)return ()=>{};
   const inWishes=!!a.closest('.wf'), who=()=>inWishes&&U.pid+' '+U.ws, before=who(), key=e=>JSON.stringify([e.id,{...e.dataset}]), mine=key(a), all=()=>$$(a.tagName,area).filter(e=>key(e)===mine&&!e.disabled), n=all().indexOf(a), marked=a.type==='search'&&[a.selectionStart,a.selectionEnd];
   return ()=>{ const l=before===who()?all():[], b=l[n]||l[0]||inWishes&&before===who()&&$$(`.wf [data-cb="${a.dataset.cb||a.dataset.d}"]:not(:disabled)`).at(-1)||$('[aria-current=step]'); b?.focus({preventScroll:true}); if(marked&&b?.type==='search')b.setSelectionRange(...marked) } }
+/* Verteilen fertig oder abgebrochen: Die Seitenleiste ließ sich währenddessen bedienen. Ein dort gedrückter Schalter wirkt noch, und der Fokus bleibt dort.
+   Nach 5 Sekunden geht es trotzdem weiter, falls das Loslassen nie ankommt. */
+async function finishRun(change){ for(let i=0;pressed.size&&i<250;i++)await new Promise(r=>setTimeout(r,20)); const focus=$('#nav').contains(document.activeElement)&&keepFocus(); change(); render(); if(focus)focus(); return !!focus }
 const redraw=()=>{ const focus=keepFocus(); render(); focus() };
 /* Zwischen Drücken und Loslassen darf der Schalter nicht verschwinden, sonst geht der Klick verloren. Auch die Leertaste löst erst beim Loslassen aus. */
 addEventListener('pointerdown',e=>{ if(e.button===0)pressed.set(e.pointerId,{}) },true);
@@ -335,9 +339,19 @@ function start(){ const page=(title,text,button='')=>`<div class="empty"><h2>${t
   :START.error?page('Die Planung lässt sich nicht öffnen',`<p role="alert">${esc({internal:'Die Datei ist beschädigt.',schema_incompatible:'Die Datei stammt aus einer anderen Version von Mittagsband oder ist beschädigt.'}[START.error.code]||START.error.message)}</p>${path}${START.damaged?'<p>Haben Sie eine Sicherung, können Sie damit weiterarbeiten. Diese Datei bleibt dabei erhalten.</p>':''}`,'<button class="main" data-act="again">Erneut versuchen</button>'+(START.damaged?' <button data-act="restore">Sicherung einspielen …</button>':''))
   :page('Willkommen bei Mittagsband',`<p>Hier gibt es noch keine Planung. Mittagsband legt eine leere an und speichert sie auf diesem Rechner:</p>${path}`,'<button class="main" data-act="create">Neue Planung beginnen</button> <button data-act="restore">Sicherung einspielen …</button>');
   $('#main button').focus() }
+/* Aufgeklappte Schuljahre. Das einer neu geöffneten Periode klappt auf, danach gilt die Wahl des Benutzers, bis das Programm endet. */
+const unfolded=new Set(); let unfoldedFor='';
+const stale=q=>!!q.result?.stale;
 /* Schuljahre ohne Periode bleiben sichtbar, damit sich ihre Schülerdaten löschen lassen. */
-function nav(){ const years=S?Object.keys(S.years).map(Number).sort((a,b)=>b-a):[];
-  $('#nav').innerHTML=`<div class="brand">${LOGO}Mittagsband</div>`+(S&&S.periods.length?'<button class="new" data-act="newp">+ Neue Periode</button>':'')+years.map(y=>{ const l=newest().filter(p=>p.year===y); return`<h3>Schuljahr ${yl(y)}</h3>`+(l.map(q=>`<button data-act="open" data-v="${esc(q.id)}"${q.id===U.pid?' aria-current="page"':''}>${esc(q.name)}<small>${q.result?(q.result.stale?'Verteilung veraltet':'Verteilt'):'In Vorbereitung'}</small></button>`).join('')||'<p>Keine Periode</p>') }).join('')+`<div class="low">${years.length?'<button data-act="years">Schuljahre verwalten</button>':''}<button data-act="settings">Einstellungen</button><button data-act="about">Über Mittagsband</button></div>` }
+function nav(){ const years=S?Object.keys(S.years).map(Number).sort((a,b)=>b-a):[], p=S&&P();
+  const opened=p?`${p.year} ${p.id}`:''; if(opened!==unfoldedFor){ unfoldedFor=opened; if(p)unfolded.add(p.year) } // Nach einem Datenwechsel kann dieselbe Kennung eine andere Periode meinen.
+  $('#nav').innerHTML=`<div class="brand">${LOGO}Mittagsband</div>`+(S&&S.periods.length?'<button class="new" data-act="newp">+ Neue Periode</button>':'')+years.map(y=>navYear(y,years.length>1)).join('')+`<div class="low">${years.length?'<button data-act="years">Schuljahre verwalten</button>':''}<button data-act="settings">Einstellungen</button><button data-act="about">Über Mittagsband</button></div>` }
+/* Ein einzelnes oder leeres Schuljahr lässt sich nicht einklappen. Eingeklappt nennt es veraltete Verteilungen statt der Zahl der Perioden.
+   Ohne das feste Leerzeichen läsen Vorlesehilfen „Schuljahr2026/27“. */
+function navYear(y,several){ const l=newest().filter(q=>q.year===y), folds=several&&l.length>0, open=!folds||unfolded.has(y), old=l.filter(stale).length;
+  const name=`<b><span class="say">Schuljahr&nbsp;</span>${yl(y)}</b>`, note=!l.length?'<small>Keine Periode</small>':open?'':old?`<small class="stale">${old} veraltet</small>`:`<small>${pl(l.length,'Periode','Perioden')}</small>`;
+  return `<h3>${folds?`<button data-act="fold" data-v="${y}" aria-expanded="${open}"${!open&&P()?.year===y?' aria-current="true"':''}>${CHEVRON}${name}${note}</button>`:`<span>${name}${note}</span>`}</h3>`
+    +(open&&l.length?`<div class="periods">${l.map(q=>`<button data-act="open" data-v="${esc(q.id)}"${q.id===U.pid?' aria-current="page"':''}>${esc(q.name)}<small${stale(q)?' class="stale"':''}>${q.result?(stale(q)?'Verteilung veraltet':'Verteilt'):'In Vorbereitung'}</small></button>`).join('')}</div>`:'') }
 function render(){ $('#say').textContent=''; if(S&&!P())Object.assign(U,{pid:newest()[0]?.id??'',wg:'',wh:'',ws:'',step:1,fail:null}); if(!S||!P())return start();
   const p=P(), st=state(p), hs=homes(p.year); nav();
   /* Beide Filter in jedem Schritt prüfen: Sonst griffe eine entfallene Stammgruppe wieder, sobald sie neu eingetragen wird. */
@@ -469,6 +483,7 @@ const A={
   async again(b){ b.disabled=true; await boot() },
   create(b){ b.disabled=true; return serial(async()=>{ try{ await core('create') }catch(e){ await failed(e) } await boot() }) },
   open(b){ if(busy())return; const p=S.periods.find(p=>p.id===b.dataset.v); Object.assign(U,{pid:p.id,step:p.result&&!p.result.stale?5:1,q:'',fg:'',fh:'',wg:'',wh:'',ws:'',fail:null}); redraw(); refresh() },
+  fold(b){ const y=+b.dataset.v, focus=keepFocus(); unfolded.delete(y)||unfolded.add(y); nav(); focus() },
   step(b){ if(busy())return; U.step=+b.dataset.v; redraw(); if(U.step===3)$$('.wf input').find(i=>!i.disabled&&!i.value)?.focus({preventScroll:true}); refresh() },
   newp(){ if(!busy())periodDlg() }, editp(){ if(!busy())periodDlg(P()) }, newc(){courseDlg()}, course(b){courseDlg(b.dataset.v)}, offer(b){offerDlg(b.dataset.v,+b.dataset.d,b.dataset.o)},
   years(){ if(!busy())yearsDlg() },
@@ -492,7 +507,7 @@ const A={
     const plan=p.replaces==='plan', broken=p.replaces==='unreadable';
     if(!await box('Sicherung einspielen?',{html:`<p>${plan?'<b>Die Sicherung ersetzt Ihre jetzige Planung vollständig.</b> Mittagsband legt vorher automatisch eine Kopie davon an.':broken?'<b>Die Sicherung tritt an die Stelle Ihrer jetzigen Planung, die Mittagsband nicht lesen kann.</b> Die unlesbare Datei bleibt erhalten.':'Mittagsband übernimmt die Planung aus dieser Datei.'}</p>${compare(p.backup,plan&&p.current)}<p class="path">${esc(p.file)}</p>`},'Einspielen',plan||broken?'bad':'main'))return core('discard_backup',{id:p.id});
     await serial(async()=>{ let kept; try{ kept=(await block('Die Sicherung wird eingespielt …',async()=>{ choosing=true; try{ return await core('restore_backup',{id:p.id,stamp:stamp()}) }finally{ choosing=false } })).kept }catch(e){ if(e.code!=='conflict')return failed(e); undone++; await resync(); return box('Nicht eingespielt',e.message,'') }
-      $('#dlg').close(); Object.assign(U,{pid:'',step:1,q:'',fg:'',fh:'',wg:'',wh:'',ws:'',fail:null}); await boot();
+      $('#dlg').close(); Object.assign(U,{pid:'',step:1,q:'',fg:'',fh:'',wg:'',wh:'',ws:'',fail:null}); unfolded.clear(); unfoldedFor=''; await boot();
       const where=kept?`<p>${plan?'Ihre vorherige Planung':'Die unlesbare Datei'} liegt weiterhin hier:</p><p class="path">${esc(kept)}</p>`:'';
       if(S)await box('Die Sicherung ist eingespielt',where?{html:where}:'Sie können jetzt weiterarbeiten.','');
       else await box('Eingespielt, aber nicht geöffnet',{html:`<p>Die Sicherung ist eingespielt. Die Planung ließ sich danach aber nicht öffnen. ${esc(START.error?.message||'Bitte starten Sie Mittagsband neu.')}</p>${where}`},''); $('[data-act=settings]')?.focus() }) },
@@ -505,9 +520,9 @@ const A={
     if(U.busy||P()?.id!==p.id)return;
     /* Die Zustimmung gilt nur für die gezeigten Folgen. */
     if(outdated(mine))return A.run(); begun++; U.busy='run'; U.stop=false; U.fail=null; render(); $('[data-act=stop]')?.focus(); await queue;
-    if(U.stop||outdated(mine)){ U.busy=false; render(); caughtUp(); return U.stop?toast('Abgebrochen. Es wurde nichts geändert.'):reloading() }
-    try{ S=await core('allocate',{period:p.id}); U.busy=false; U.step=5; render(); toast('Alle Schüler sind verteilt.') }
-    catch(e){ trouble(e); U.busy=false; if(e.code==='infeasible')U.fail=e.message; render(); ($('[data-act=run]:not(:disabled)')||$('#main button'))?.focus();
+    if(U.stop||outdated(mine)){ await finishRun(()=>{ U.busy=false }); caughtUp(); return U.stop?toast('Abgebrochen. Es wurde nichts geändert.'):reloading() }
+    try{ const view=await core('allocate',{period:p.id}); await finishRun(()=>{ S=view; U.busy=false; U.step=5 }); toast('Alle Schüler sind verteilt.') }
+    catch(e){ trouble(e); if(!await finishRun(()=>{ U.busy=false; if(e.code==='infeasible')U.fail=e.message }))($('[data-act=run]:not(:disabled)')||$('#main button'))?.focus();
       if(e.code==='canceled')toast('Abgebrochen. Es wurde nichts geändert.'); else if(e.code!=='infeasible')await failed(e) } caughtUp() },
   theme(){ setTheme(isDark()?'light':'dark') }, look(b){ setTheme(b.dataset.v) },
   stop(b){ b.disabled=true; b.textContent='Wird abgebrochen …'; halt() },

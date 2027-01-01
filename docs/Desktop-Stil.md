@@ -5,6 +5,7 @@ Gestaltungsregeln der Tauri-Oberfläche. Alle Farben und Maße stehen in [`ui/st
 ## Aufbau
 
 - Links stehen die Schuljahre mit ihren Perioden, darüber „Neue Periode“. Rechts führen fünf Schritte durch die geöffnete Periode: Schüler, Kurse, Wünsche, Verteilen und Listen. Jeder Schritt zeigt seinen Stand als Text und nicht nur als Farbe; bis 900 Pixel Fensterbreite entfällt dieser Text.
+- In der Seitenleiste steht das Neueste oben. Schuljahre sind kräftige Zeilen mit Pfeil, ihre Perioden stehen eingerückt an einer Linie darunter. Eingeklappte Schuljahre nennen die Zahl ihrer Perioden, bei veralteten Verteilungen stattdessen deren Zahl in Ocker. Ein einzelnes Schuljahr und eines ohne Periode haben keinen Pfeil. Vorlesehilfen hören „Schuljahr“ vor der Jahreszahl.
 - Alle Ansichten bleiben bis 800 Pixel Fensterbreite ohne seitlichen Überlauf bedienbar; breite Tabellen scrollen für sich.
 - Bearbeitet wird in Dialogen. Titel und Schalter bleiben sichtbar, der Inhalt scrollt.
 

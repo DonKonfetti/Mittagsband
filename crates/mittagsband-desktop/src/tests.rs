@@ -1261,6 +1261,9 @@ fn command_line_is_checked() {
     assert_eq!(parse(&["--data-dir", "x"]).unwrap().unwrap().data_dir, "x");
     assert!(parse(&["--data-dir", ""]).is_err());
     assert!(parse(&["--menueintrag"]).unwrap().unwrap().menu);
+    for version in ["--version", "-V"] {
+        assert!(parse(&[version]).unwrap().unwrap().version);
+    }
     assert!(parse(&["--unbekannt"]).is_err());
 }
 

@@ -43,6 +43,7 @@ const HELP: &str = "Mittagsband – Kursplanung am eigenen Rechner
   --beispiele N      mit 1 bis 1000 erfundenen Schülern starten; beim Schließen wird
                      alles gelöscht, die eigene Planung bleibt unberührt
   --menueintrag      Symbol und Eintrag im Anwendungsmenü anlegen (nur Linux)
+  --version, -V      Version anzeigen
   --help             diese Hilfe anzeigen
 ";
 
@@ -51,6 +52,7 @@ struct Options {
     data_dir: String,
     examples: Option<usize>,
     menu: bool,
+    version: bool,
 }
 
 /// `None` bedeutet: nur Hilfe anzeigen.
@@ -82,6 +84,7 @@ fn options(args: impl Iterator<Item = std::ffi::OsString>) -> anyhow::Result<Opt
                 )
             }
             Some("--menueintrag") => options.menu = true,
+            Some("--version" | "-V") => options.version = true,
             _ => anyhow::bail!("Unbekannte Option {}. Siehe --help.", arg.display()),
         }
     }
@@ -753,6 +756,10 @@ fn start() -> anyhow::Result<()> {
         print!("{HELP}");
         return Ok(());
     };
+    if options.version {
+        println!("mittagsband-desktop {}", env!("CARGO_PKG_VERSION"));
+        return Ok(());
+    }
     if options.menu {
         println!("{}", menu::install()?);
         return Ok(());

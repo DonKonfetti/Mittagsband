@@ -25,6 +25,8 @@ Herunterladen, Freigabe unter Windows und macOS und den ersten Start beschreibt 
 | `--data-dir ORDNER` | dauerhafte Planung in diesem Ordner |
 | `--beispiele 200` | 200 erfundene Schüler in einem temporären Ordner, der beim Schließen gelöscht wird |
 
+`mittagsband-desktop --version` gibt nur die Version aus und öffnet kein Fenster. Unter Windows erscheinen diese Ausgabe und die von `--help` nicht im Terminal, sondern nur umgeleitet in eine Datei oder ein anderes Programm; dort nennt „Über Mittagsband“ die Version.
+
 RPM und DEB bringen einen Eintrag im Anwendungsmenü mit. Für ein selbst gebautes Programm legt ihn unter Linux `mittagsband-desktop --menueintrag` einmalig an. Ohne ihn zeigt GNOME unter Wayland beim Fensterwechsel nur ein allgemeines Symbol. Der Aufruf schreibt zwei Dateien nach `~/.local/share` und nennt sie. Sie gehen dem Eintrag aus einem Paket vor; nach dessen Installation deshalb löschen.
 
 Beim ersten Start wird erst nach einem Klick auf „Neue Planung beginnen“ eine Planung angelegt. Wer vorher die Darstellung ändert, legt damit nur `config.toml` an. Eine beschädigte oder inkompatible Datei wird gemeldet und nicht verändert.

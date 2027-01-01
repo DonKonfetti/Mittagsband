@@ -35,11 +35,25 @@ pub fn run_presented(
     presentation: Option<&terminal::Presentation>,
 ) -> Result<()> {
     ctx.check()?;
-    let global = parse(args, &["data-dir", "db"], &["no-color", "no-progress"])?;
+    let global = parse(
+        args,
+        &["data-dir", "db"],
+        &["no-color", "no-progress", "version", "V"],
+    )?;
     if let Some(p) = presentation {
         p.enable_native_ansi();
     }
 
+    let version = global.boolean("version", false)?
+        || global.boolean("V", false)?
+        || global
+            .rest
+            .first()
+            .is_some_and(|command| command == "version");
+    if version && !global.help {
+        writeln!(out, "mittagsband {}", env!("CARGO_PKG_VERSION"))?;
+        return Ok(());
+    }
     if global.help || global.rest.is_empty() || global.rest[0] == "help" {
         out.write_all(USAGE.as_bytes())?;
         return Ok(());

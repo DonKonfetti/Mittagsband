@@ -78,7 +78,7 @@ bash scripts/check-zip.sh dist/Mittagsband-*.zip ./neuer-ordner   # Windows (Git
 
 Den fehlenden Rechner erkennt das Skript an der Meldung, die GitHub an den Job hängt. Ihr Wortlaut ist nicht dokumentiert. Ändert er sich, sperrt der Job, und `NO_RUNNER` im Skript ist anzupassen. Der Lauf insgesamt bleibt auch dann rot, wenn der Merge möglich ist.
 
-Zusätzlich sperren Befunde der [Codeanalyse](#codeanalyse-mit-codeql) den Merge.
+Zusätzlich verlangt `main` Ergebnisse der [Codeanalyse](#codeanalyse-mit-codeql) ohne schwere Befunde.
 
 Ein Pull Request bringt seine Workflows und Prüfskripte selbst mit und könnte die Pflichtjobs damit aushebeln. Änderungen unter `.github` und `scripts` deshalb vor dem Merge eigens darauf ansehen.
 
@@ -124,17 +124,17 @@ Zum Testen nie echte Zugangsdaten einchecken.
 
 ### Codeanalyse mit CodeQL
 
-CodeQL untersucht Rust, JavaScript, Python und die Workflows auf Sicherheitslücken: bei Pull Requests, nach jedem Merge auf `main` und wöchentlich. Es ersetzt weder Tests noch das Nachdenken über Vertrauensgrenzen, etwa bei Tauri und im MCP-Server. Eingerichtet ist es als „Default Setup“ in den Einstellungen von GitHub, nicht als Workflow im Repository. `gh api repos/DonKonfetti/Mittagsband/code-scanning/default-setup` zeigt die Einstellungen:
+CodeQL untersucht Rust, JavaScript, Python und die Workflows auf Sicherheitslücken: bei Pull Requests, nach jedem Merge auf `main` und wöchentlich, solange es in den letzten 180 Tagen einen Push oder Pull Request gab. Es ersetzt weder Tests noch das Nachdenken über Vertrauensgrenzen, etwa bei Tauri und im MCP-Server. Eingerichtet ist es als „Default Setup“ in den Einstellungen von GitHub, nicht als Workflow im Repository. `gh api repos/DonKonfetti/Mittagsband/code-scanning/default-setup` zeigt die Einstellungen:
 
 - **Query Suite `extended`:** sucht gründlicher als `default`, dafür mit mehr Fehlalarmen.
-- **Threat Model `remote`:** Nur Daten aus dem Netz gelten als nicht vertrauenswürdig. `remote_and_local` wertet auch Dateien, Argumente und Umgebungsvariablen so. Am 01.01.2027 brachte es 86 weitere Befunde, aber keinen Fehler: Ihre Quellen waren Testordner und Testdateien, Argumente eigener Skripte und Umgebungsvariablen des Benutzers. Neue Tests mit temporären Ordnern hätten damit regelmäßig den Merge gesperrt.
+- **Threat Model `remote`:** Nur Daten aus dem Netz gelten als nicht vertrauenswürdig. `remote_and_local` wertet auch Dateien, Argumente und Umgebungsvariablen so. Am 01.01.2027 brachte es 86 weitere Befunde, aber keinen Fehler: Ihre Quellen waren Testordner und Testdateien, Argumente eigener Skripte und Umgebungsvariablen des Benutzers. Weitere Tests dieser Art könnten damit den Merge sperren. Nach der Rückkehr zu `remote` führt GitHub diese Befunde als „fixed“, obwohl sich am Code nichts geändert hat.
 
 Mittagsband liest fast nur lokale Eingaben. CodeQL verfolgt sie mit `remote` nicht; Änderungen an Import, Sicherungen und MCP-Eingaben deshalb weiter von Hand darauf prüfen.
 
-Das Ruleset „main schützen“ sperrt den Merge, solange die Analyse läuft oder ein Sicherheitsbefund ab „high“ offen ist. Dabei zählen [laut GitHub](https://docs.github.com/en/code-security/concepts/code-scanning/merge-protection) nur Befunde, deren Zeilen alle im Diff des Pull Requests liegen. Zwei Arten von Pull Requests brauchen einen eigenen Blick:
+Das Ruleset „main schützen“ verlangt für den Merge Ergebnisse von CodeQL. Es sperrt, solange sie fehlen, die Analyse läuft oder ein Sicherheitsbefund ab „high“ offen ist. Dabei zählen [laut GitHub](https://docs.github.com/en/code-security/concepts/code-scanning/merge-protection) nur Befunde, deren Zeilen alle im Diff des Pull Requests liegen. Zwei Arten von Pull Requests brauchen einen eigenen Blick:
 
-- **Dependabot:** Die Sperre gilt dort nicht. Vor dem Merge selbst nach Befunden sehen.
-- **Forks:** Das Default Setup [analysiert sie nicht](https://docs.github.com/en/code-security/concepts/code-scanning/setup-types). Ob die Sperre dann greift, ist nicht erprobt. Die Änderung selbst prüfen und nach dem Merge den Lauf auf `main` ansehen.
+- **Dependabot:** Die Sperre gilt dort nicht, wenn wie hier das Default Setup analysiert. Vor dem Merge selbst nach Befunden sehen.
+- **Forks:** Das Default Setup [analysiert sie nicht](https://docs.github.com/en/code-security/concepts/code-scanning/setup-types). Nach der Regel bliebe der Merge mangels Ergebnis gesperrt; erprobt ist das nicht. Die Änderung selbst prüfen und nach dem Merge den Lauf auf `main` ansehen.
 
 Jeden Befund am Code beurteilen:
 

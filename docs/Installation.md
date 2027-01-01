@@ -132,7 +132,7 @@ Diese Bestätigungen ersetzen keine Signatur mit einem Zertifikat. Windows und m
 
 Mittagsband sucht nicht selbst nach neuen Versionen.
 
-1. In der Oberfläche unter „Daten sichern“ eine Sicherung speichern.
+1. In der Oberfläche unter „Einstellungen“ bei „Daten“ eine Sicherung speichern.
 2. Mittagsband und alle KI-Programme schließen, die es verwenden.
 3. Die neue Version an denselben Ort bringen: unter Windows den Inhalt des Ordners ersetzen, unter macOS die App in „Programme“ ersetzen, unter Linux den Installationsbefehl mit der neuen Datei ausführen.
 4. Für Claude Desktop auch die neue `.mcpb`-Datei installieren.
@@ -146,4 +146,4 @@ Meldet die neue Version, dass sie die Planung nicht öffnen kann, hat sie nichts
 1. Eingerichtete KI-Agenten zuerst in Mittagsband unter „Einstellungen“ mit „Entfernen …“ austragen, in Claude Desktop die Erweiterung entfernen.
 2. Das Programm löschen: unter Windows den entpackten Ordner, unter macOS die App in „Programme“. Unter Linux `sudo dnf remove mittagsband` oder `sudo apt remove mittagsband`.
 
-**Die Planung bleibt dabei erhalten.** Sie enthält Schülerdaten und ist nicht verschlüsselt. Soll auch sie weg, den Ordner `.mittagsband` löschen. Darin liegen auch die automatischen Sicherungen. Selbst gespeicherte Sicherungen und Exporte liegen dort, wo Sie sie abgelegt haben.
+**Die Planung bleibt dabei erhalten.** Sie enthält Schülerdaten und ist nicht verschlüsselt. Soll auch sie weg, den Ordner `.mittagsband` löschen. Darin liegen auch die automatischen Sicherungen; einzeln löschen lassen sie sich in Mittagsband unter „Einstellungen“. Selbst gespeicherte Sicherungen und Exporte liegen dort, wo Sie sie abgelegt haben.

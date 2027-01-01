@@ -311,7 +311,7 @@ impl Service {
             Action::Change { .. } => None,
         };
         if plan.destructive {
-            let copy = self.keep_copy(ctx, expected, &copy_name("vor-Datenverlust"));
+            let copy = self.keep_copy(ctx, expected, &copy_name(super::BEFORE_LOSS));
             let copy = copy.map_err(|cause| not_saved(cause, COPY_FAILED))?;
             applied.backup = Some(copy.display().to_string());
         }

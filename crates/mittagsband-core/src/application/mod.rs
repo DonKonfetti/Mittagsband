@@ -15,6 +15,7 @@ mod backup;
 mod calculation;
 #[cfg(test)]
 mod commit_tests;
+mod copies;
 mod drafts;
 mod error;
 mod exchange;
@@ -31,6 +32,7 @@ pub use allocation::*;
 pub use backup::{Current, read_backup};
 use calculation::analyze_snapshot;
 pub use calculation::{WishChoice, WishOptions};
+pub use copies::{BEFORE_ALLOCATION, BEFORE_LOSS, KeptCopy};
 pub use drafts::{OfferDraft, PeriodDraft, SchoolYearDraft, SchoolYearRow};
 pub use error::{Error, describe};
 pub use exchange::*;

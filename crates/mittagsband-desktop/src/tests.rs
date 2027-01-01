@@ -1418,12 +1418,33 @@ fn a_backup_brings_back_the_saved_plan_and_keeps_the_replaced_one() {
 
     // Auch das Einspielen lässt sich mit der automatischen Kopie zurücknehmen. Die zweite Kopie
     // in derselben Sekunde ersetzt die erste nicht.
-    let id = app.read_backup(kept.as_ref()).unwrap().id;
-    let second = app.restore_backup(&id, stamp).unwrap().kept.unwrap();
+    let name = |path: &str| {
+        let name = std::path::Path::new(path).file_name().unwrap();
+        name.to_str().unwrap().to_owned()
+    };
+    let copies = app.copies().unwrap();
+    assert_eq!(copies.len(), 1);
+    assert_eq!(copies[0].name, name(&kept));
+    assert_eq!(copies[0].occasion, "Vor dem Einspielen einer Sicherung");
+    assert!(copies[0].written > 0);
+    let preview = app.read_copy(&copies[0].name).unwrap();
+    assert_eq!(preview.file, kept);
+    let second = app.restore_backup(&preview.id, stamp);
+    let second = second.unwrap().kept.unwrap();
     app.reload().unwrap();
     assert!(app.snapshot_input().periods.is_empty());
     assert_ne!(kept, second);
-    assert!(std::path::Path::new(&kept).exists());
+
+    // Löschen trifft nur die genannte Kopie, nicht die Planung oder andere Dateien.
+    assert_eq!(app.copies().unwrap().len(), 2);
+    let left = app.delete_copy(&name(&kept)).unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].name, name(&second));
+    assert!(!std::path::Path::new(&kept).exists());
+    assert_eq!(code(app.read_copy(&name(&kept)).unwrap_err()), "not_found");
+    let other = format!("../stick/{}", name(&file.display().to_string()));
+    assert_eq!(code(app.delete_copy(&other).unwrap_err()), "not_found");
+    assert!(file.exists());
 
     // Schon ein leeres Schuljahr ist eine Planung, die ersetzt würde.
     let fresh = tempfile::tempdir().unwrap();
@@ -1608,6 +1629,34 @@ fn examples_have_no_backups() {
     assert_eq!(code(app.save_backup(&file).unwrap_err()), "invalid");
     assert_eq!(code(app.read_backup(&file).unwrap_err()), "invalid");
     assert_eq!(code(app.restore_backup("", "1").unwrap_err()), "invalid");
+    assert_eq!(code(app.copies().unwrap_err()), "invalid");
+    assert_eq!(code(app.read_copy("x.json").unwrap_err()), "invalid");
+    assert_eq!(code(app.delete_copy("x.json").unwrap_err()), "invalid");
+}
+
+#[test]
+fn copies_written_for_agents_say_why_they_exist() {
+    let (_directory, app) = empty();
+    let service = &app.service;
+    let ctx = Context::background();
+    let snapshot = service.snapshot(&ctx).unwrap();
+    for (name, occasion) in [
+        (
+            application::BEFORE_LOSS,
+            "Bevor ein KI-Agent Daten ersetzte oder löschte",
+        ),
+        (
+            application::BEFORE_ALLOCATION,
+            "Bevor ein KI-Agent neu verteilte",
+        ),
+        ("eigene", "eigene.json"),
+    ] {
+        service.keep_copy(&ctx, &snapshot, name).unwrap();
+        let copies = app.copies().unwrap();
+        let name = format!("{name}.json");
+        let copy = copies.iter().find(|copy| copy.name == name).unwrap();
+        assert_eq!(copy.occasion, occasion);
+    }
 }
 
 #[test]

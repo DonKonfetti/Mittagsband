@@ -200,7 +200,7 @@ impl Service {
             _ => explain(cause),
         })?;
         let backup = order.replaces.as_ref().map(|_| {
-            self.keep_copy(ctx, &expected, &copy_name("vor-neuer-Verteilung"))
+            self.keep_copy(ctx, &expected, &copy_name(super::BEFORE_ALLOCATION))
                 .map_err(|cause| not_saved(cause, COPY_FAILED))
         });
         Ok(PreparedAllocation {

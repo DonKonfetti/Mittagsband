@@ -190,7 +190,7 @@ fn missing(path: &Path) -> anyhow::Error {
     Error::new("not_found", &message).at("file").into()
 }
 
-fn link(path: &Path) -> anyhow::Error {
+pub(super) fn link(path: &Path) -> anyhow::Error {
     let message = format!(
         "Verknüpfungen sind hier nicht erlaubt, weil sie in andere Ordner führen können: {}",
         plain(path).display()

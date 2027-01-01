@@ -41,12 +41,12 @@ Unter Linux prüfen automatische [Fenstertests](../crates/mittagsband-desktop/En
 
 | Nr. | Schritt | Erwartet |
 | --- | --- | --- |
-| B1 | „Daten sichern“, „Speichern …“, im Dateidialog abbrechen | Es entsteht keine Datei und keine Fehlermeldung |
+| B1 | „Einstellungen“, unter „Daten“ „Speichern …“, im Dateidialog abbrechen | Es entsteht keine Datei und keine Fehlermeldung |
 | B2 | Noch einmal, in den Ordner `Sicherung Größe 1` auf dem Stick | Vorgeschlagen ist `Mittagsband-Sicherung-<Datum>.json`. Die Meldung nennt den richtigen Ort |
 | B3 | Den Stick auswerfen, wieder anschließen, die Datei ansehen | Sie ist da und nicht leer |
 | B4 | Noch einmal unter demselben Namen speichern | Der Dateidialog fragt, ob er ersetzen soll. Danach ist die Sicherung gespeichert |
 | B5 | Unter eigenem Namen ohne Endung speichern, etwa `Probe 2` | Die Datei heißt `Probe 2.json` |
-| B6 | Mia in „Mia Geändert“ umbenennen. „Daten sichern“, „Auswählen …“, die Datei aus B2 wählen, die Rückfrage ablehnen | Die Rückfrage stellt „Jetzt“ und „Sicherung“ gegenüber. Es bleibt bei „Mia Geändert“ |
+| B6 | Mia in „Mia Geändert“ umbenennen. „Einstellungen“, unter „Daten“ „Auswählen …“, die Datei aus B2 wählen, die Rückfrage ablehnen | Die Rückfrage stellt „Jetzt“ und „Sicherung“ gegenüber. Es bleibt bei „Mia Geändert“ |
 | B7 | Dasselbe mit „Einspielen“ | Mia heißt wieder Sommer, die Verteilung ist da. Die Meldung nennt die Kopie der vorherigen Planung im Ordner `sicherungen` |
 | B8 | Diese Kopie einspielen | Es steht wieder „Mia Geändert“ da |
 | B9 | Eine andere Datei einspielen, etwa ein Foto oder Textdokument, das in `.json` umbenannt ist | „keine vollständige Sicherung“, nichts ändert sich |

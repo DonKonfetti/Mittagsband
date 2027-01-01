@@ -13,7 +13,7 @@ use mittagsband_core::{
 use serde::Serialize;
 use std::{
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, SystemTime},
 };
 
 /// Geprüfte Sicherung, die auf die Zustimmung des Benutzers wartet.
@@ -39,6 +39,41 @@ pub struct Contents {
     pub courses: usize,
     pub wishes: usize,
     pub allocated: usize,
+}
+
+/// Kopie, die Mittagsband vor dem Ersetzen oder Verlust von Daten selbst angelegt hat.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Kept {
+    pub name: String,
+    /// Millisekunden seit 1970; die Oberfläche kennt die Zeitzone.
+    pub written: u64,
+    pub occasion: String,
+}
+
+impl Kept {
+    fn of(copy: application::KeptCopy) -> Self {
+        let since = copy.written.duration_since(SystemTime::UNIX_EPOCH);
+        let millis = since.unwrap_or_default().as_millis();
+        let occasions = [
+            (BEFORE_RESTORE, "Vor dem Einspielen einer Sicherung"),
+            (
+                application::BEFORE_LOSS,
+                "Bevor ein KI-Agent Daten ersetzte oder löschte",
+            ),
+            (
+                application::BEFORE_ALLOCATION,
+                "Bevor ein KI-Agent neu verteilte",
+            ),
+        ];
+        let mut occasions = occasions.into_iter();
+        let known = occasions.find(|(prefix, _)| copy.name.starts_with(prefix));
+        Self {
+            written: u64::try_from(millis).unwrap_or(u64::MAX),
+            // Der Benutzer kann auch selbst etwas hineingelegt haben.
+            occasion: known.map_or_else(|| copy.name.clone(), |(_, text)| text.into()),
+            name: copy.name,
+        }
+    }
 }
 
 #[derive(Debug, Serialize)]
@@ -76,6 +111,8 @@ impl Contents {
         }
     }
 }
+
+const BEFORE_RESTORE: &str = "vor-dem-Einspielen";
 
 fn context() -> Context {
     Context::background().with_timeout(Duration::from_secs(60))
@@ -172,6 +209,25 @@ impl App {
         Ok(preview)
     }
 
+    /// Die automatischen Kopien, die neueste zuerst.
+    pub fn copies(&self) -> Result<Vec<Kept>> {
+        self.require_own()?;
+        Ok(self.service.copies()?.into_iter().map(Kept::of).collect())
+    }
+
+    /// Wie [`Self::read_backup`] für eine automatische Kopie.
+    pub fn read_copy(&self, name: &str) -> Result<Preview> {
+        self.require_own()?;
+        self.read_backup(&self.service.copy_path(name)?)
+    }
+
+    /// Liefert die übrigen Kopien.
+    pub fn delete_copy(&self, name: &str) -> Result<Vec<Kept>> {
+        self.require_own()?;
+        self.service.delete_copy(name)?;
+        self.copies()
+    }
+
     /// Der Benutzer hat abgelehnt.
     pub fn discard_backup(&self, id: &str) {
         lock(&self.pending).take_if(|p| p.id == id);
@@ -204,7 +260,7 @@ impl App {
                 return Ok(Restored { kept });
             }
         };
-        let name = format!("vor-dem-Einspielen-{stamp}");
+        let name = format!("{BEFORE_RESTORE}-{stamp}");
         let kept = (*old != Snapshot::default())
             .then(|| self.service.keep_copy(&ctx, &old, &name))
             .transpose()

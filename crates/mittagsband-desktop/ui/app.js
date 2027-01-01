@@ -233,9 +233,6 @@ function yearsDlg(){ const list=Object.keys(S.years).map(Number).sort((a,b)=>b-a
   /* Der auslösende Schalter wird beim Löschen neu gezeichnet. */
   init:()=>$('#dlg').addEventListener('close',()=>($('[data-act=years]')||$('#main button'))?.focus(),{once:true}) }) }
 /* ---------- Sicherung ---------- */
-function backupDlg(){ dialog({title:'Daten sichern',body:`<ul class="years"><li><span class="grow"><b>Sicherung speichern</b><small>Sichert die gesamte Planung in eine Datei, am besten auf einem USB-Stick oder Netzlaufwerk. Sie enthält Schülerdaten und ist nicht verschlüsselt.</small></span><button type="button" class="main" data-act="savebackup" autofocus>Speichern …</button></li>
-  <li><span class="grow"><b>Sicherung einspielen</b><small>Holt den Stand einer früheren Sicherung zurück. Vorher sehen Sie, was sie enthält.</small></span><button type="button" data-act="restore">Auswählen …</button></li></ul>`,
-  init:()=>$('#dlg').addEventListener('close',()=>($('[data-act=backup]')||$('#main button'))?.focus(),{once:true}) }) }
 /* ---------- Darstellung ---------- */
 /* Hell und Dunkel gelten sofort. Ob das System dunkel ist, sagt das Programm: beim Start auf Nachfrage, danach ruft es `systemTheme` auf. `style.css` richtet sich nach `data-theme`.
    Der Schalter oben rechts legt immer Hell oder Dunkel fest, „System“ gibt es nur in den Einstellungen. */
@@ -250,11 +247,26 @@ function setTheme(to){ theme=to; showTheme(); unsaved++; themes=themes.then(()=>
 invoke('shown_theme').catch(e=>{ trouble(e); return {theme:'system',dark:false} }).then(r=>{ theme=r.theme; systemDark??=r.dark; showTheme() });
 /* ---------- Einstellungen ---------- */
 /* Jeder Bereich hat eine eigene <section>. */
-function settingsDlg(){ dialog({title:'Einstellungen',wide:true,body:`<section class="set" aria-labelledby="set-th"><h3 id="set-th">Darstellung</h3><div><div class="seg" role="group" aria-labelledby="set-th">${Object.entries(THEME).map(([k,t])=>`<button type="button" data-act="look" data-v="${k}" aria-pressed="${k===theme}">${t}</button>`).join('')}</div></div><p class="mut">„System“ richtet sich nach der Einstellung dieses Rechners. Gedruckt wird immer hell.</p></section>
+function settingsDlg(){ allCopies=false; dialog({title:'Einstellungen',wide:true,body:`<section class="set" aria-labelledby="set-th"><h3 id="set-th">Darstellung</h3><div><div class="seg" role="group" aria-labelledby="set-th">${Object.entries(THEME).map(([k,t])=>`<button type="button" data-act="look" data-v="${k}" aria-pressed="${k===theme}">${t}</button>`).join('')}</div></div><p class="mut">„System“ richtet sich nach der Einstellung dieses Rechners. Gedruckt wird immer hell.</p></section>
+  ${START.examples?'':dataSection()}
   <section class="set" aria-labelledby="set-ag"><h3 id="set-ag">KI-Agenten</h3>${START.examples?'<p class="mut">Mit Beispieldaten lassen sich keine KI-Agenten einrichten.</p>':`
   <p class="mut">Ein KI-Programm auf diesem Rechner kann die Planung für Sie auswerten, ändern und verteilen. Dazu muss Mittagsband dort eingetragen sein.</p><div class="note warn" id="privacy" hidden></div>
   <ul class="years" id="agents"><li class="mut" role="status">Installierte Programme werden gesucht …</li></ul>`}</section>`,
-  init:()=>{ $('#dlg').addEventListener('close',()=>$('[data-act=settings]')?.focus(),{once:true}); if(!START.examples)core('agents').then(agentList).catch(agentFailed) } }) }
+  init:()=>{ $('#dlg').addEventListener('close',()=>$('[data-act=settings]')?.focus(),{once:true}); if(!START.examples){ core('copies').then(copyList).catch(copiesFailed); core('agents').then(agentList).catch(agentFailed) } } }) }
+/* Ist die Planung nur gerade nicht erreichbar, ließe sich nichts einspielen. */
+const mayRestore=()=>!!S||!START.error||START.damaged;
+function dataSection(){ const row=(title,text,button)=>`<li><span class="grow"><b>${title}</b><small>${text}</small></span>${button}</li>`;
+  return`<section class="set" aria-labelledby="set-da"><h3 id="set-da">Daten</h3><ul class="years">${row('Speicherort',`<span class="where">${esc(START.file||'')}</span>`,'<button type="button" data-act="folder">Ordner öffnen</button>')}
+  ${S?row('Sicherung speichern','Die gesamte Planung in eine Datei, am besten auf einem USB-Stick oder Netzlaufwerk. Sie enthält Schülerdaten und ist nicht verschlüsselt.','<button type="button" data-act="savebackup">Speichern …</button>'):''}
+  ${mayRestore()?row('Sicherung einspielen','Den Stand einer früheren Sicherung zurückholen. Vorher sehen Sie, was sie enthält.','<button type="button" data-act="restore">Auswählen …</button>'):''}</ul>
+  <h4 id="set-co" tabindex="-1">Automatische Kopien</h4><p class="mut">Mittagsband legt eine Kopie an, bevor eine Sicherung oder ein KI-Agent Daten ersetzt. Sie ist nicht verschlüsselt und kann Schüler enthalten, die Sie inzwischen gelöscht haben. Kopien bleiben, bis Sie sie hier löschen.</p>
+  <ul class="years" id="copies" aria-labelledby="set-co"><li class="mut" role="status">Kopien werden gesucht …</li></ul></section>` }
+/* KI-Agenten können Dutzende hinterlassen; zuerst erscheinen nur die neuesten. */
+const COPIES=5, when=c=>new Date(c.written).toLocaleString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'})+' Uhr'; let copies=[], allCopies=false;
+function copyList(list){ copies=list; const ul=$('#copies'); if(!ul)return; const shown=allCopies?list:list.slice(0,COPIES);
+  const button=(c,act,text,look='',icon='')=>`<button type="button"${look} data-act="${act}" data-v="${esc(c.name)}" aria-label="${text}: Kopie vom ${when(c)}">${icon}${text}</button>`;
+  ul.innerHTML=shown.map(c=>`<li><span class="grow"><b>${when(c)}</b><small>${esc(c.occasion)}</small></span>${mayRestore()?button(c,'readcopy','Einspielen …'):''}${button(c,'delcopy','Löschen …',' class="del"',BIN)}</li>`).join('')+(shown.length<list.length?`<li><button type="button" data-act="allcopies">Alle ${list.length} Kopien anzeigen</button></li>`:'')||'<li class="mut">Es gibt keine.</li>' }
+async function copiesFailed(e){ trouble(e); const ul=$('#copies'); if(ul)ul.innerHTML=''; await box('Das hat nicht geklappt',e?.message||String(e),'') }
 function agentList({clients,privacy}){ const list=$('#agents'); if(!list)return; $('#privacy').textContent=privacy; $('#privacy').hidden=false;
   const button=(c,action,text,look='')=>`<button type="button"${look} data-act="agent" data-v="${c.client}" data-do="${action}" aria-label="${text}: ${esc(c.name)}">${text}</button>`;
   const buttons=c=>({not_found:button(c,'install','Eintrag anzeigen'),not_installed:button(c,'install','Einrichten …'),installed:button(c,'uninstall','Entfernen …',' class="del"'),differs:button(c,'install','Neu einrichten …')+button(c,'uninstall','Entfernen …',' class="del"')}[c.state]||'');
@@ -279,7 +291,7 @@ const compare=(backup,now)=>`<table class="cmp"><thead><tr><td></td>${now?'<th s
 let blocked=false, choosing=false; // `choosing`: Dateidialog offen oder Sicherung in Arbeit
 async function block(text,job){ const d=$('#wait'); $('#wait-t').textContent=text; blocked=true; d.oncancel=e=>e.preventDefault(); d.onclose=()=>{ if(blocked&&!d.open)d.showModal() }; d.showModal(); try{ return await job() }finally{ blocked=false; d.close() } }
 /* Der Dateidialog gehört dem Betriebssystem und sperrt dieses Fenster nicht überall. */
-async function choose(command,args){ if(blocked)return null; try{ return await block('Bitte wählen Sie die Datei im geöffneten Fenster aus.',async()=>{ await queue; choosing=true; try{ return await core(command,args) }finally{ choosing=false } }) }catch(e){ await failed(e); return null } }
+async function choose(command,args,text='Bitte wählen Sie die Datei im geöffneten Fenster aus.'){ if(blocked)return null; try{ return await block(text,async()=>{ await queue; choosing=true; try{ return await core(command,args) }finally{ choosing=false } }) }catch(e){ await failed(e); return null } }
 async function newPeriod(x,year,mine){ if(!await save('save_period',{period:x},`${x.name} ${yl(year)} wurde angelegt.`,{},mine))return false;
   const p=S.periods.find(q=>q.start===x.start); if(p)Object.assign(U,{pid:p.id,step:1,q:'',fg:'',fh:'',wg:'',wh:'',ws:'',fail:null}); render(); return true }
 function takeDlg(x,plan,mine){ const R=plan.rows.filter(r=>S.students[r.id]).sort((a,b)=>a.previous-b.previous||cmp(sname(a.id),sname(b.id))), same={};
@@ -325,7 +337,7 @@ function start(){ const page=(title,text,button='')=>`<div class="empty"><h2>${t
   $('#main button').focus() }
 /* Schuljahre ohne Periode bleiben sichtbar, damit sich ihre Schülerdaten löschen lassen. */
 function nav(){ const years=S?Object.keys(S.years).map(Number).sort((a,b)=>b-a):[];
-  $('#nav').innerHTML=`<div class="brand">${LOGO}Mittagsband</div>`+(S&&S.periods.length?'<button class="new" data-act="newp">+ Neue Periode</button>':'')+years.map(y=>{ const l=newest().filter(p=>p.year===y); return`<h3>Schuljahr ${yl(y)}</h3>`+(l.map(q=>`<button data-act="open" data-v="${esc(q.id)}"${q.id===U.pid?' aria-current="page"':''}>${esc(q.name)}<small>${q.result?(q.result.stale?'Verteilung veraltet':'Verteilt'):'In Vorbereitung'}</small></button>`).join('')||'<p>Keine Periode</p>') }).join('')+`<div class="low">${S&&!START.examples?'<button data-act="backup">Daten sichern</button>':''}${years.length?'<button data-act="years">Schuljahre verwalten</button>':''}<button data-act="settings">Einstellungen</button><button data-act="about">Über Mittagsband</button></div>` }
+  $('#nav').innerHTML=`<div class="brand">${LOGO}Mittagsband</div>`+(S&&S.periods.length?'<button class="new" data-act="newp">+ Neue Periode</button>':'')+years.map(y=>{ const l=newest().filter(p=>p.year===y); return`<h3>Schuljahr ${yl(y)}</h3>`+(l.map(q=>`<button data-act="open" data-v="${esc(q.id)}"${q.id===U.pid?' aria-current="page"':''}>${esc(q.name)}<small>${q.result?(q.result.stale?'Verteilung veraltet':'Verteilt'):'In Vorbereitung'}</small></button>`).join('')||'<p>Keine Periode</p>') }).join('')+`<div class="low">${years.length?'<button data-act="years">Schuljahre verwalten</button>':''}<button data-act="settings">Einstellungen</button><button data-act="about">Über Mittagsband</button></div>` }
 function render(){ $('#say').textContent=''; if(S&&!P())Object.assign(U,{pid:newest()[0]?.id??'',wg:'',wh:'',ws:'',step:1,fail:null}); if(!S||!P())return start();
   const p=P(), st=state(p), hs=homes(p.year); nav();
   /* Beide Filter in jedem Schritt prüfen: Sonst griffe eine entfallene Stammgruppe wieder, sobald sie neu eingetragen wird. */
@@ -459,7 +471,7 @@ const A={
   open(b){ if(busy())return; const p=S.periods.find(p=>p.id===b.dataset.v); Object.assign(U,{pid:p.id,step:p.result&&!p.result.stale?5:1,q:'',fg:'',fh:'',wg:'',wh:'',ws:'',fail:null}); redraw(); refresh() },
   step(b){ if(busy())return; U.step=+b.dataset.v; redraw(); if(U.step===3)$$('.wf input').find(i=>!i.disabled&&!i.value)?.focus({preventScroll:true}); refresh() },
   newp(){ if(!busy())periodDlg() }, editp(){ if(!busy())periodDlg(P()) }, newc(){courseDlg()}, course(b){courseDlg(b.dataset.v)}, offer(b){offerDlg(b.dataset.v,+b.dataset.d,b.dataset.o)},
-  years(){ if(!busy())yearsDlg() }, backup(){ if(!busy())backupDlg() },
+  years(){ if(!busy())yearsDlg() },
   async about(){ if(busy())return; try{ const info=await core('about'); if(U.busy||$('dialog[open]'))return; aboutDlg(info); $('#dlg').addEventListener('close',()=>$('[data-act=about]')?.focus(),{once:true}) }catch(e){ await failed(e) } },
   settings(){ if(!busy())settingsDlg() },
   /* Erst zeigen, was ausgeführt wird, dann fragen. In der Warteschlange, damit das Fenster beim Schließen darauf wartet. */
@@ -468,15 +480,22 @@ const A={
       if(p.commands.length&&!await box(install?`${p.name} einrichten?`:`Aus ${p.name} entfernen?`,{html:`${privacy}${p.notes.map(n=>`<p>${esc(n)}</p>`).join('')}<p>Mittagsband führt aus:</p><pre class="path">${esc(p.commands.join('\n'))}</pre>`},install?'Einrichten':'Entfernen',install?'main':'bad'))return;
       agentList(await serial(()=>core('apply_agent'))); toast(`${install?'Eingerichtet':'Entfernt'}. Starten Sie ${p.name} neu.`) }catch(e){ if(!asked&&closed())return trouble(e); await agentFailed(e); await core('agents').then(agentList).catch(trouble) }finally{ opening=false; if($('#dlg').open)(b.isConnected?b:$(`[data-act=agent][data-v="${client}"]`))?.focus() } },
   async project(){ if(opening)return; opening=true; try{ await core('open_project_page') }catch(e){ await failed(e) }finally{ opening=false } },
-  async savebackup(){ const file=await choose('save_backup',{stamp:stamp().slice(0,10)}); if(!file)return; $('#dlg').close(); await box('Die Sicherung ist gespeichert',{html:`<p>Mittagsband hat die Datei geprüft. Sie liegt hier:</p><p class="path">${esc(file)}</p>`},''); $('[data-act=backup]')?.focus() },
-  async restore(){ if(busy())return; const p=await choose('choose_backup'); if(!p)return;
+  async savebackup(){ const file=await choose('save_backup',{stamp:stamp().slice(0,10)}); if(!file)return; $('#dlg').close(); await box('Die Sicherung ist gespeichert',{html:`<p>Mittagsband hat die Datei geprüft. Sie liegt hier:</p><p class="path">${esc(file)}</p>`},''); $('[data-act=settings]')?.focus() },
+  async folder(){ if(opening)return; opening=true; try{ await core('open_data_folder') }catch(e){ await failed(e) }finally{ opening=false } },
+  allcopies(){ allCopies=true; copyList(copies); $$('#copies li')[COPIES]?.querySelector('button')?.focus() },
+  async delcopy(b){ if(opening)return; opening=true; const at=copies.findIndex(c=>c.name===b.dataset.v), c=copies[at];
+    try{ if(!await box('Kopie löschen?',`Die Kopie vom ${when(c)} wird endgültig gelöscht. Ihre jetzige Planung bleibt, wie sie ist.`,'Löschen'))return;
+      copyList(await serial(()=>core('delete_copy',{name:c.name}))); toast('Die Kopie wurde gelöscht.'); const left=$$('#copies .del'); (left[Math.min(at,left.length-1)]||$('#set-co'))?.focus()
+    }catch(e){ await failed(e); await core('copies').then(copyList).catch(trouble) }finally{ opening=false } },
+  readcopy(b){ return A.restore(b,'read_copy',{name:b.dataset.v},'Die Kopie wird geprüft …') },
+  async restore(b,command='choose_backup',args,text){ if(busy())return; const p=await choose(command,args,text); if(!p)return;
     const plan=p.replaces==='plan', broken=p.replaces==='unreadable';
     if(!await box('Sicherung einspielen?',{html:`<p>${plan?'<b>Die Sicherung ersetzt Ihre jetzige Planung vollständig.</b> Mittagsband legt vorher automatisch eine Kopie davon an.':broken?'<b>Die Sicherung tritt an die Stelle Ihrer jetzigen Planung, die Mittagsband nicht lesen kann.</b> Die unlesbare Datei bleibt erhalten.':'Mittagsband übernimmt die Planung aus dieser Datei.'}</p>${compare(p.backup,plan&&p.current)}<p class="path">${esc(p.file)}</p>`},'Einspielen',plan||broken?'bad':'main'))return core('discard_backup',{id:p.id});
     await serial(async()=>{ let kept; try{ kept=(await block('Die Sicherung wird eingespielt …',async()=>{ choosing=true; try{ return await core('restore_backup',{id:p.id,stamp:stamp()}) }finally{ choosing=false } })).kept }catch(e){ if(e.code!=='conflict')return failed(e); undone++; await resync(); return box('Nicht eingespielt',e.message,'') }
       $('#dlg').close(); Object.assign(U,{pid:'',step:1,q:'',fg:'',fh:'',wg:'',wh:'',ws:'',fail:null}); await boot();
       const where=kept?`<p>${plan?'Ihre vorherige Planung':'Die unlesbare Datei'} liegt weiterhin hier:</p><p class="path">${esc(kept)}</p>`:'';
       if(S)await box('Die Sicherung ist eingespielt',where?{html:where}:'Sie können jetzt weiterarbeiten.','');
-      else await box('Eingespielt, aber nicht geöffnet',{html:`<p>Die Sicherung ist eingespielt. Die Planung ließ sich danach aber nicht öffnen. ${esc(START.error?.message||'Bitte starten Sie Mittagsband neu.')}</p>${where}`},''); $('[data-act=backup]')?.focus() }) },
+      else await box('Eingespielt, aber nicht geöffnet',{html:`<p>Die Sicherung ist eingespielt. Die Planung ließ sich danach aber nicht öffnen. ${esc(START.error?.message||'Bitte starten Sie Mittagsband neu.')}</p>${where}`},''); $('[data-act=settings]')?.focus() }) },
   async dely(b){ if(busy()||deleting)return; deleting=true; const y=+b.dataset.v, n=Object.keys(S.years[y]).length, all=S.periods.filter(p=>p.year===y); const done=await save('delete_school_year',{year:y},`Das Schuljahr ${yl(y)} wurde gelöscht.`,{title:`Schuljahr ${yl(y)} löschen?`,yes:'Löschen',text:l=>(all.length?`${all.length===1?'Die Periode':'Die Perioden'} ${quoted(all)} ${all.length===1?'wird':'werden'} mit allen Kursangeboten und Listen gelöscht. `:'')+(n?`Die Angaben zu ${pl(n,'Schüler','Schülern')} in diesem Schuljahr werden gelöscht. `:'')+(l.students?`${pl(l.students,'Schüler kommt danach nirgends mehr vor und wird','Schüler kommen danach nirgends mehr vor und werden')} ganz gelöscht.`:n?'Ihre Namen bleiben erhalten, weil andere Daten darauf verweisen.':'Darin sind keine Schüler erfasst.')}); deleting=false;
     if(done&&b.isConnected&&$('#dlg').open){ if(Object.keys(S.years).length)yearsDlg(); else $('#dlg').close() } },
   news(){studentDlg()}, stud(b){studentDlg(b.dataset.v)},

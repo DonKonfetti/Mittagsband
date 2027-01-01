@@ -99,6 +99,27 @@ Fällt nur der letzte Job aus, genügt es, ihn erneut zu starten. Bricht er beim
 
 Bis zur Abnahme T4 ist jedes Release eine Vorabversion mit dem Hinweis „nicht für echte Schülerdaten“. Danach `--prerelease` im Workflow und den Hinweis in [release-notes.md](../packaging/release-notes.md) entfernen.
 
+## Sicherheitsmeldungen
+
+Die [Sicherheitshinweise](../SECURITY.md) nennen den vertraulichen Meldeweg. Meldungen stehen auf GitHub im Bereich „Security and quality“ unter „Advisories“, gefundene Zugangsdaten unter „Secret scanning“.
+
+### Sicherheitslücken
+
+1. **Sichten:** Mit erfundenen Daten nachvollziehen. Rückfragen nur in der Meldung selbst stellen. Trifft sie zu, mit „Accept and open as draft“ annehmen, sonst mit Begründung schließen.
+2. **Betroffene Versionen ermitteln:** Veröffentlichte Versionen und `main` prüfen und im Entwurf des Advisorys eintragen.
+3. **Vertraulich beheben:** In der Meldung mit „Start a temporary private fork“ einen privaten Fork anlegen und die Korrektur dort als Pull Request vorbereiten. Branches und Commits im öffentlichen Repository würden die Lücke verraten. Im privaten Fork [läuft keine Pipeline](https://docs.github.com/en/code-security/tutorials/fix-reported-vulnerabilities/collaborate-in-a-fork), deshalb alle [Tests](#tests) von Hand ausführen. Sind veröffentlichte Versionen betroffen, dort auch schon die Versionsnummer für das nächste [Release](#release) erhöhen.
+4. **Mergen:** Vorher den Text des Advisorys fertigstellen, denn ab jetzt wird die Lücke erkennbar. In der Meldung „Merge pull request(s)“ wählen; der Lauf für `main` holt die Prüfungen auf allen Systemen nach. GitHub kann diesen Merge ablehnen, weil die Pflichtprüfungen für `main` fehlen. Dann die Regeln nicht lockern, sondern die fertige Korrektur als normalen Pull Request einreichen und mergen, sobald er besteht. Sie ist dann schon mit dem Push des Branches öffentlich, sonst erst mit dem Merge.
+5. **Veröffentlichen:** Waren veröffentlichte Versionen betroffen, sofort nach dem Merge das Release erstellen und veröffentlichen, dann das Advisory mit betroffenen und korrigierten Versionen.
+
+### Zugangsdaten
+
+Secret Scanning durchsucht das Repository nach Mustern bekannter Anbieter. Push Protection weist Pushes ab, die Zugangsdaten nach einem Teil dieser Muster enthalten. Allgemeine Muster, etwa private Schlüssel, erkennen beide hier nicht: Diese Suche bietet GitHub nur für Repositorys von Organisationen an, ebenso die erweiterte Gültigkeitsprüfung für Zugangsdaten anderer Anbieter.
+
+- **Push abgewiesen:** Die Zugangsdaten aus allen betroffenen lokalen Commits entfernen. Die Sperre nur umgehen, wenn es nachweislich keine echten Zugangsdaten sind.
+- **Schon veröffentlicht:** Zuerst beim Anbieter widerrufen oder ersetzen und prüfen, ob sie missbraucht wurden. Sie aus der Historie zu entfernen, genügt nicht, denn Kopien können längst bestehen. Danach den Befund mit dem passenden Grund schließen.
+
+Zum Testen nie echte Zugangsdaten einchecken.
+
 ## Tests
 
 ```sh

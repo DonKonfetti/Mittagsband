@@ -1,0 +1,65 @@
+name: Fehlerbericht
+description: Etwas in Mittagsband funktioniert nicht wie erwartet.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Dieses Issue ist öffentlich. Laden Sie keine echten Schülerdaten hoch**, auch keine Planungsdateien, Sicherungen, Exporte, unbereinigten Protokolle oder Bildschirmfotos mit echten Daten. Verwenden Sie erfundene Beispiele.
+
+        **Sicherheitslücken bitte nicht hier melden**, sondern [vertraulich](https://github.com/DonKonfetti/Mittagsband/security/advisories/new). Näheres steht in den [Hinweisen zur Sicherheit](https://github.com/DonKonfetti/Mittagsband/blob/main/SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: In der Oberfläche unter „Über Mittagsband“, sonst im Namen des geladenen Pakets. Bei selbst gebauten Programmen den Commit nennen.
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Betriebssystem
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: dropdown
+    id: component
+    attributes:
+      label: Betroffener Teil
+      multiple: true
+      options:
+        - Desktop-Oberfläche
+        - CLI
+        - MCP-Server
+        - Installation oder Paket
+        - Dokumentation
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Schritte
+      description: Wie lässt sich der Fehler mit erfundenen Daten nachvollziehen?
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Was passiert, und was haben Sie erwartet?
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Meldungen und Protokoll
+      description: Fehlermeldungen können Namen und Pfade enthalten. Ersetzen Sie persönliche Angaben, bevor Sie etwas einfügen.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Datenschutz
+      options:
+        - label: Dieser Bericht und seine Anhänge enthalten keine echten Schülerdaten.
+          required: true

@@ -65,6 +65,7 @@ Für das ganze Projekt:
 - [Entwicklung](docs/Entwicklung.md): Architektur, Bauen, Pakete, Releases und Tests
 - [Aufgabenpakete](docs/Aufgabenpakete.md): Arbeitsstand und offene Punkte
 - [Beispieldaten](examples/README.md)
+- [Sicherheit](SECURITY.md): Sicherheitslücken vertraulich melden
 
 ## Lizenz
 

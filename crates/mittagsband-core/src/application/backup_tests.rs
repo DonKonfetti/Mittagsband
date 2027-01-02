@@ -547,6 +547,31 @@ fn a_locked_plan_is_not_blamed_on_the_destination() {
     assert!(!target.exists());
 }
 
+/// Reading the plan first, writing it and finishing the change each meet another lock.
+#[test]
+fn a_locked_plan_is_not_replaced() {
+    let locks = [
+        "BEGIN EXCLUSIVE",
+        "BEGIN IMMEDIATE",
+        "BEGIN; SELECT count(*) FROM students",
+    ];
+    // Each one waits for several seconds.
+    std::thread::scope(|scope| {
+        for lock in locks {
+            scope.spawn(move || {
+                let (_dir, app, old) = setup();
+                let other = Connection::open(&app.db_path).unwrap();
+                other.execute_batch(lock).unwrap();
+                let result = app.restore(&context(), &old, &Snapshot::default());
+                assert_eq!(error_code(result), "database_in_use", "{lock}");
+                other.execute_batch("ROLLBACK").unwrap();
+                assert_eq!(app.snapshot(&context()).unwrap(), old, "{lock}");
+                app.restore(&context(), &old, &Snapshot::default()).unwrap();
+            });
+        }
+    });
+}
+
 #[cfg(unix)]
 #[test]
 fn a_directory_that_cannot_be_synced_is_refused_before_anything_changes() {

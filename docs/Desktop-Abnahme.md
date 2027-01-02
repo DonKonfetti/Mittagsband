@@ -68,7 +68,7 @@ echo kaputt > "/voller/pfad/Probe 2/mittagsband.sqlite"
 
 ## C – Beenden während einer Sicherung (T4)
 
-Eine kleine Sicherung ist sofort fertig. Damit Zeit zum Beenden bleibt, sperrt ein zweites Terminal die Planung 20 Sekunden lang. Mittagsband wartet dann bis zu fünf Sekunden auf sie.
+Eine kleine Sicherung ist sofort fertig. Damit Zeit zum Beenden bleibt, sperrt ein zweites Terminal die Planung 20 Sekunden lang. Mittagsband wartet dann etwa fünf bis acht Sekunden auf sie.
 
 ```powershell
 # Windows
@@ -87,10 +87,10 @@ Mittagsband wieder mit dem Ordner `Probe` starten.
 
 | Nr. | Schritt | Erwartet |
 | --- | --- | --- |
-| C1 | „Speichern …“ wählen und den Dateinamen `Abbruch` eingeben, aber noch nicht bestätigen. Die Sperre starten, bestätigen und **sofort** beenden: unter Windows mit dem X des Fensters, unter macOS mit ⌘Q | Das Fenster bleibt offen und erklärt, dass es wartet. Nach etwa fünf Sekunden meldet Mittagsband, dass ein anderes Programm die Planung verwendet |
+| C1 | „Speichern …“ wählen und den Dateinamen `Abbruch` eingeben, aber noch nicht bestätigen. Die Sperre starten, bestätigen und **sofort** beenden: unter Windows mit dem X des Fensters, unter macOS mit ⌘Q | Das Fenster bleibt offen und erklärt, dass es wartet. Nach etwa fünf bis acht Sekunden meldet Mittagsband, dass ein anderes Programm die Planung verwendet |
 | C2 | „frei“ abwarten, Mittagsband wenn nötig neu starten | Die Planung ist unverändert. `Abbruch.json` fehlt oder lässt sich einspielen, eine halbe Datei gibt es nicht |
 | C3 | Nur macOS: C1 noch einmal, aber mit „Beenden“ über das Symbol im Dock, danach C2 | Mittagsband endet nach wenigen Sekunden. Die Planung ist unverändert |
-| C4 | Eine Sicherung auswählen und in der Rückfrage warten. Die Sperre starten, „Einspielen“ wählen und sofort beenden wie in C1. „frei“ abwarten, das Fenster schließen, falls es noch offen ist, und neu starten | Es steht entweder ganz der alte oder ganz der neue Stand da |
+| C4 | Eine Sicherung auswählen und in der Rückfrage warten. **Erst dann** die Sperre starten, sonst scheitert schon das Auswählen. „Einspielen“ wählen und sofort beenden wie in C1. „frei“ abwarten, das Fenster schließen, falls es noch offen ist, und neu starten | Ist die Planung noch gesperrt, meldet Mittagsband, dass ein anderes Programm sie verwendet. Es steht entweder ganz der alte oder ganz der neue Stand da |
 | C5 | „Speichern …“ öffnen und bei offenem Dateidialog beenden | Mittagsband lässt sich beenden, notfalls nachdem der Dateidialog geschlossen ist |
 
 ## D – Bedienung, Drucken und Darstellung
@@ -122,3 +122,5 @@ Danach die Testordner und die Sicherungen auf dem Stick löschen.
 | D – Bedienung, Drucken, Darstellung | abgenommen, gemeldet am 02.01.2027 | offen |
 
 Unter Windows 11 (10.0.26300) hat der Benutzer die Teile A bis D mit dem Paket aus dem Release-Entwurf 0.1.0 ausgeführt und gemeldet, dass alles funktioniert. Der Entwurf stammt vom Stand `b06c2ca` ([Release-Lauf vom 01.01.2027](https://github.com/DonKonfetti/Mittagsband/actions/runs/53185992085)); die Prüfsumme der dort heruntergeladenen ZIP-Datei stimmt mit ihm überein, die verwendeten Programme sind bytegleich mit ihrem Inhalt. Einzelne Zeilen und Bildschirmfotos sind nicht festgehalten.
+
+Das Betriebsprotokoll zeigte danach, dass das Einspielen bei gesperrter Planung (C4) nur einen allgemeinen internen Fehler meldete. Das ist [behoben](https://github.com/DonKonfetti/Mittagsband/pull/92). Mit dem neuen Entwurf vom Stand `bae3e4b` ([Release-Lauf vom 02.01.2027](https://github.com/DonKonfetti/Mittagsband/actions/runs/53314729063)) hat der Benutzer C1 und C4 am 02.01.2027 unter Windows wiederholt. Laut Protokoll lehnte Mittagsband das Speichern und das Einspielen nach je 7,4 Sekunden mit `database_in_use` ab; die Datenbankdatei blieb unverändert. Die übrigen Schritte sind mit diesem Entwurf nicht wiederholt.

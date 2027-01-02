@@ -410,7 +410,7 @@ function render(){ $('#say').textContent=''; if(S&&!P())Object.assign(U,{pid:new
   U.fh=homeLeft(U.fh,hs); U.wh=homeLeft(U.wh,hs);
   const old=$('#body'), top=old?.dataset.k===U.pid+U.step?old.scrollTop:0, wtop=$('.wl ul')?.scrollTop;
   $('#main').innerHTML=`<div class="top"><div class="row"><h1>${esc(p.name)} ${yl(p.year)}</h1><span class="mut">${de(p.start)} bis ${de(p.end)}</span><button class="quiet" data-act="editp" aria-label="Periode bearbeiten">Bearbeiten</button></div><div class="steps">${steps(st)}</div></div>
-  <div id="body" data-k="${esc(U.pid+U.step)}">${[0,vStudents,vCourses,vWishes,vRun,vLists][U.step](p,st)}</div>${U.step<4?`<div class="foot"><button${U.step===3?'':' class="main"'} data-act="step" data-v="${U.step+1}">Weiter zu ${STEP[U.step+1]}</button></div>`:''}`;
+  <div id="body" data-k="${esc(U.pid+U.step)}">${[0,vStudents,vCourses,vWishes,vRun,vLists][U.step](p,st)}</div>${U.step<4?`<div class="foot"><button class="main" data-act="step" data-v="${U.step+1}">Weiter zu ${STEP[U.step+1]}</button></div>`:''}`;
   $('#body').scrollTop=top; if(U.step===1&&$('#rows'))rows(); if(U.step===3&&$('#wul')){ wlist(); if(wtop!=null)$('.wl ul').scrollTop=wtop; options() } }
 const note=(k,t,b='')=>`<div class="note ${k}"><span class="grow">${t}</span>${b}</div>`;
 

@@ -267,7 +267,7 @@ impl Service {
         Store::open(ctx, &self.active_path()?).map_err(backup::explain_lock)
     }
     pub fn snapshot(&self, ctx: &Context) -> Result<Snapshot> {
-        self.open(ctx)?.export(ctx)
+        self.open(ctx)?.export(ctx).map_err(backup::explain_lock)
     }
     /// Like [`Service::snapshot`], but changes nothing in the data directory.
     fn read_only(&self, ctx: &Context) -> Result<Snapshot> {

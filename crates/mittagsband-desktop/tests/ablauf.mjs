@@ -18,7 +18,7 @@ try{
   await a.shot(out+'/2-dialog.png'); await tabTo('Speichern'); if(await focus()!=='Speichern')await a.keys('Tab'); await a.keys('Enter');
   await a.until(`!document.querySelector('#dlg').open&&document.body.innerText.includes('Sommer, Mia')`,'Mia in der Liste'); check('Schüler aufgenommen',true);
   await tabTo('Schritt Kurse',20); await a.keys('Enter'); await a.until(`document.querySelector('.matrix')`,'Kurse'); await a.shot(out+'/3-kurse.png');
-  await tabTo('Weiter zu Wünsche'); await a.keys('Enter'); await a.until(`document.querySelector('#wul')`,'Wünsche');
+  await tabTo('Weiter zu Wünsche'); await a.keys('Enter'); await a.until(`document.querySelector('#wul')`,'Wünsche'); check('Weiter zu Verteilen ist blau wie in den anderen Schritten',await a.run(`return document.querySelector('.foot [data-act=step]').classList.contains('main')`));
   /* Mit dem Mausrad über der Liste drehen: Der letzte Name muss erreichbar sein, Suche und Fußzeile bleiben stehen. */
   if(process.platform==='linux'){ const [x,y]=await a.run(`const r=document.querySelector('#wul').getBoundingClientRect();return [r.left+60,Math.min(r.top+80,innerHeight-80)].map(Math.round)`), id=execFileSync('xdotool',['search','--onlyvisible','--name','^Mittagsband$']).toString().trim().split('\n').pop();
     execFileSync('xdotool',['mousemove','--window',id,String(x),String(y),'click','--repeat','80','--delay','8','5']); await a.sleep(500) } else await a.run(`document.querySelector('#wul').scrollTop=1e6`);

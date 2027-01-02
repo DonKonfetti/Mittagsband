@@ -21,8 +21,8 @@ Entscheidung vom 23.12.2026: Es gibt noch keine Benutzer und keine alten Dateien
 
 **Bis zur ausstehenden Abnahme gehören keine echten Schülerdaten in die Oberfläche.**
 
-- [ ] **T4 – Datensicherung, manuelle Abnahme** (erst nach M1 der MCP-Anbindung, weil M1 den Code der Oberfläche ändert)**:** echte Dateidialoge und Bedienung unter Windows und macOS, dort auch „Beenden“ während einer Sicherung, nach der [Schrittliste](Desktop-Abnahme.md). Screenreader werden nicht geprüft; das hat der Benutzer am 30.12.2026 entschieden. Der Review vom 30.12.2026 hat die Sicherung in drei Runden unabhängig geprüft; nur die kleinen Korrekturen aus der letzten Runde hat danach niemand mehr geprüft.
-- [ ] **T2 – Schuljahresplanung:** Test durch den Benutzer (Schuljahre, Perioden, Übernahme, Löschen), Teil A derselben [Schrittliste](Desktop-Abnahme.md).
+- [ ] **T4 – Datensicherung, manuelle Abnahme** (erst nach M1 der MCP-Anbindung, weil M1 den Code der Oberfläche ändert)**:** echte Dateidialoge und Bedienung unter Windows und macOS, dort auch „Beenden“ während einer Sicherung, nach der [Schrittliste](Desktop-Abnahme.md). Windows ist [abgenommen](Desktop-Abnahme.md#ergebnisse), gemeldet am 02.01.2027; macOS ist offen. Screenreader werden nicht geprüft; das hat der Benutzer am 30.12.2026 entschieden. Der Review vom 30.12.2026 hat die Sicherung in drei Runden unabhängig geprüft; nur die kleinen Korrekturen aus der letzten Runde hat danach niemand mehr geprüft.
+- [ ] **T2 – Schuljahresplanung:** Test durch den Benutzer (Schuljahre, Perioden, Übernahme, Löschen), Teil A derselben [Schrittliste](Desktop-Abnahme.md). Windows ist [abgenommen](Desktop-Abnahme.md#ergebnisse), gemeldet am 02.01.2027; macOS ist offen.
 - [ ] **T5 – Weitergabe der Programme** ([Issue 20](https://github.com/DonKonfetti/Mittagsband/issues/20))**:** CLI, MCP-Server und Oberfläche bei Releases gemeinsam in einem Paket anbieten: `.rpm` und `.deb` für Linux/x64, `.zip` für Windows/x64, `.zip` mit `Mittagsband.app` für macOS/ARM64. Ein AppImage gibt es nicht, damit WebKitGTK nicht mitverteilt wird. Uploads gibt es nur bei Releases; Läufe für Pull Requests und `main` laden weder Pakete noch Programme hoch.
   - Erledigt: Lizenzhinweise für Rust-Standardbibliothek, MPL-Quellen, WebView2-Loader, `highs-sys` und SQLite; Bedingungen der statischen Visual-C++-Laufzeit geprüft. Ergebnis und Belege: [Lizenzprüfung](Lizenzprüfung-HiGHS.md).
   - Entschieden am 27.12.2026: Die [Visual-C++-Laufzeit](Lizenzprüfung-HiGHS.md#statische-visual-c-laufzeit) bleibt statisch gelinkt. Microsofts Liste nennt einen Teil der eingebundenen Bibliotheken nicht; dieses Risiko nimmt das Projekt an.
@@ -32,11 +32,11 @@ Entscheidung vom 23.12.2026: Es gibt noch keine Benutzer und keine alten Dateien
   - Erledigt: [Anleitung](Installation.md) zu Installation, Warnungen wegen fehlender Signatur und Pfaden. Die Schritte für Windows und macOS stützen sich auf Angaben von Microsoft und Apple. Unter macOS 27.3 haben sich die Freigabe beim ersten Start und der Ordner „Programme“ als Voraussetzung für die KI-Agenten [bestätigt](MCP-Abnahme.md#ergebnisse).
   - Erledigt: Der Benutzer hat den Entwurf von `v0.1.0` mehrfach unter Windows, Linux und macOS installiert (gemeldet am 30.12.2026). Der [letzte Lauf](https://github.com/DonKonfetti/Mittagsband/actions/runs/52777549411) am Stand `9d3596c` bestand auf allen drei Systemen; dieser Entwurf liest die Einstellungen aus `config.toml`.
   - Erledigt: [Attestierungen und unveränderliche Releases](Entwicklung.md#attestierungen-und-unveränderliche-releases) ([Issue 67](https://github.com/DonKonfetti/Mittagsband/issues/67)) und je System eine [Stückliste (SBOM)](Entwicklung.md#stückliste-sbom) ([Issue 68](https://github.com/DonKonfetti/Mittagsband/issues/68)). Der [Release-Lauf vom 01.01.2027](https://github.com/DonKonfetti/Mittagsband/actions/runs/53161382298) am Stand `226a5d0` bestand auf allen drei Systemen, unter Linux nach einem zufälligen Testfehler erst im zweiten Versuch. An den heruntergeladenen Dateien [geprüft](https://github.com/DonKonfetti/Mittagsband/issues/20#issuecomment-8285323417): Prüfsummen, die Attestierung jeder Datei und die SBOM, die gleich den auf einem anderen Rechner erzeugten sind.
-  - Die manuelle Abnahme (T4, T2) verwendet die Dateien dieses Entwurfs von `v0.1.0`.
+  - Die manuelle Abnahme (T4, T2) verwendet die Dateien des Entwurfs von `v0.1.0`. Er ist seither ersetzt: Der aktuelle stammt vom Stand `b06c2ca`, sein [Release-Lauf vom 01.01.2027](https://github.com/DonKonfetti/Mittagsband/actions/runs/53185992085) bestand auf allen drei Systemen beim ersten Versuch. Mit ihm ist Windows abgenommen.
   - Offen: `v0.1.0` nach der Abnahme von Hand veröffentlichen. Danach `immutable: true` und `gh release verify-asset` prüfen.
 - [ ] Klären, ob das Programm auf den verwalteten Schulrechnern starten darf.
 
-Nicht enthalten sind Import und Export in der Oberfläche und weitere Einstellungen. Die dunkle Darstellung ([Issue 9](https://github.com/DonKonfetti/Mittagsband/issues/9)) ist umgesetzt; unter Linux und macOS steht eine Sichtprüfung auf echten Rechnern aus. Drucken ist unter Windows und macOS ungeprüft. Eine Verschlüsselung der Sicherungen mit Kennwort ist eine Idee; zu klären wären vergessene Kennwörter und die Verträglichkeit mit der CLI.
+Nicht enthalten sind Import und Export in der Oberfläche und weitere Einstellungen. Die dunkle Darstellung ([Issue 9](https://github.com/DonKonfetti/Mittagsband/issues/9)) ist umgesetzt; unter Linux und macOS steht eine Sichtprüfung auf echten Rechnern aus. Drucken ist unter macOS ungeprüft. Eine Verschlüsselung der Sicherungen mit Kennwort ist eine Idee; zu klären wären vergessene Kennwörter und die Verträglichkeit mit der CLI.
 
 ### Bewusst belassene Restrisiken
 
@@ -63,7 +63,7 @@ Vom Benutzer am 25.12.2026 beauftragt ([Issue 11](https://github.com/DonKonfetti
 
 Das Programm führt ein lokales Protokoll ohne personenbezogene Daten und überträgt es nie. Verhalten und Format beschreibt die [README der Oberfläche](../crates/mittagsband-desktop/README.md#betriebsprotokoll).
 
-- [ ] **P1 – Protokolldatei:** umgesetzt; der Nachweis unter Windows und macOS fehlt. Die sechs Korrekturen aus dem zweiten Review hat niemand unabhängig geprüft, darunter die Sperre gegen Exporte auf eine Protokolldatei. Fest im Programm stehende Fehlertexte erscheinen im Protokoll. Dass keine zur Laufzeit erzeugten dazugehören, sichert eine Regel und nicht der Compiler.
+- [ ] **P1 – Protokolldatei:** umgesetzt; unter Windows ist der Inhalt der Datei [geprüft](Desktop-Abnahme.md#ergebnisse) (D6), unter macOS fehlt der Nachweis. Die sechs Korrekturen aus dem zweiten Review hat niemand unabhängig geprüft, darunter die Sperre gegen Exporte auf eine Protokolldatei. Fest im Programm stehende Fehlertexte erscheinen im Protokoll. Dass keine zur Laufzeit erzeugten dazugehören, sichert eine Regel und nicht der Compiler.
 - [ ] **P2 – Weitergabe und Fehler-ID:** Bei internen Fehlern zeigt der Dialog eine Kennung, die auch im Protokoll steht. „Protokoll speichern …“ legt eine Kopie zur Weitergabe ab.
 - [ ] **P3 – Solver und CLI:** Solverläufe mit Modellgröße, Status und Exitcode festhalten. Die CLI schreibt in dieselben Dateien; stdout und stderr bleiben unverändert.
 
@@ -95,7 +95,7 @@ Entschieden am 24.12.2026: Fehlende Attribute, Kursleitung oder Variante bleiben
 Beauftragt am 25.12.2026 in [Issue 6](https://github.com/DonKonfetti/Mittagsband/issues/6): optionales Feld je Schuljahr und Listen je Stammgruppe nach der Verteilung. Regeln stehen in der [Planung](Mittagsband-Planung.md#datenmodell).
 
 - [x] Datenmodell, Import, Export, CLI, Oberfläche, Druck und Tests umsetzen.
-- [x] Native Abnahme durch die Pipeline ([Lauf vom 25.12.2026](https://github.com/DonKonfetti/Mittagsband/actions/runs/51808174734) am Stand `f9fdf2f`). Das Drucken ist nur unter Linux geprüft.
+- [x] Native Abnahme durch die Pipeline ([Lauf vom 25.12.2026](https://github.com/DonKonfetti/Mittagsband/actions/runs/51808174734) am Stand `f9fdf2f`). Das Drucken ist unter Linux und Windows geprüft, unter macOS nicht.
 
 ## Zurückgestellt
 

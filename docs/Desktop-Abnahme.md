@@ -116,7 +116,9 @@ Danach die Testordner und die Sicherungen auf dem Stick löschen.
 
 | Teil | Windows/x64 | macOS/ARM64 |
 | --- | --- | --- |
-| A – Schuljahresplanung | offen | offen |
-| B – Sicherung | offen | offen |
-| C – Beenden | offen | offen |
-| D – Bedienung, Drucken, Darstellung | offen | offen |
+| A – Schuljahresplanung | abgenommen, gemeldet am 02.01.2027 | offen |
+| B – Sicherung | abgenommen, gemeldet am 02.01.2027 | offen |
+| C – Beenden | abgenommen, gemeldet am 02.01.2027 | offen |
+| D – Bedienung, Drucken, Darstellung | abgenommen, gemeldet am 02.01.2027 | offen |
+
+Unter Windows 11 (10.0.26300) hat der Benutzer die Teile A bis D mit dem Paket aus dem Release-Entwurf 0.1.0 ausgeführt und gemeldet, dass alles funktioniert. Der Entwurf stammt vom Stand `b06c2ca` ([Release-Lauf vom 01.01.2027](https://github.com/DonKonfetti/Mittagsband/actions/runs/53185992085)); die Prüfsumme der dort heruntergeladenen ZIP-Datei stimmt mit ihm überein, die verwendeten Programme sind bytegleich mit ihrem Inhalt. Einzelne Zeilen und Bildschirmfotos sind nicht festgehalten.

@@ -135,7 +135,9 @@ impl Service {
         let calculation = ctx.with_timeout(budget_duration(seconds)?);
         let db = self.open(&calculation)?;
         let _lock = super::acquire_allocation_lock(&self.db_path)?;
-        let current = db.export(&calculation)?;
+        let current = db
+            .export(&calculation)
+            .map_err(super::backup::explain_lock)?;
         if current != *expected {
             return Err(Error::new(
                 "conflict",

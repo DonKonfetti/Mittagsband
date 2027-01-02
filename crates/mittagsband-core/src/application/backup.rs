@@ -283,9 +283,6 @@ fn is_newer(cause: &anyhow::Error) -> bool {
 
 /// Why an undamaged database does not open.
 pub(super) fn explain(cause: anyhow::Error) -> anyhow::Error {
-    use rusqlite::ErrorCode::{DatabaseBusy, DatabaseLocked};
-    let locked =
-        |e: &rusqlite::Error| matches!(e.sqlite_error_code(), Some(DatabaseBusy | DatabaseLocked));
     let (code, message) = if is_newer(&cause) {
         (
             "database_newer",
@@ -293,11 +290,8 @@ pub(super) fn explain(cause: anyhow::Error) -> anyhow::Error {
         )
     } else if describe(&cause).code != "internal" {
         return cause;
-    } else if cause.chain().filter_map(|e| e.downcast_ref()).any(locked) {
-        (
-            "database_in_use",
-            "Ein anderes Programm verwendet die Planung gerade. Bitte schließen Sie es und versuchen Sie es noch einmal.",
-        )
+    } else if is_locked(&cause) {
+        return explain_lock(cause);
     } else {
         (
             "database_unreadable",
@@ -305,6 +299,24 @@ pub(super) fn explain(cause: anyhow::Error) -> anyhow::Error {
         )
     };
     cause.context(Error::new(code, message))
+}
+
+/// Like [`explain`] for changes, where only a lock is certain to be the reason.
+pub(super) fn explain_lock(cause: anyhow::Error) -> anyhow::Error {
+    if describe(&cause).code != "internal" || !is_locked(&cause) {
+        return cause;
+    }
+    cause.context(Error::new(
+        "database_in_use",
+        "Ein anderes Programm verwendet die Planung gerade. Bitte schließen Sie es und versuchen Sie es noch einmal.",
+    ))
+}
+
+fn is_locked(cause: &anyhow::Error) -> bool {
+    use rusqlite::ErrorCode::{DatabaseBusy, DatabaseLocked};
+    let locked =
+        |e: &rusqlite::Error| matches!(e.sqlite_error_code(), Some(DatabaseBusy | DatabaseLocked));
+    cause.chain().filter_map(|e| e.downcast_ref()).any(locked)
 }
 
 /// Why a plan cannot be read, for programs that offer no rescue themselves.

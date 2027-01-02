@@ -264,10 +264,10 @@ impl Service {
         if !self.has_database()? {
             return Err(not_initialized());
         }
-        Store::open(ctx, &self.active_path()?)
+        Store::open(ctx, &self.active_path()?).map_err(backup::explain_lock)
     }
     pub fn snapshot(&self, ctx: &Context) -> Result<Snapshot> {
-        self.open(ctx)?.export(ctx)
+        self.open(ctx)?.export(ctx).map_err(backup::explain_lock)
     }
     /// Like [`Service::snapshot`], but changes nothing in the data directory.
     fn read_only(&self, ctx: &Context) -> Result<Snapshot> {
@@ -436,6 +436,7 @@ fn not_initialized() -> anyhow::Error {
 }
 
 fn invalid(error: anyhow::Error) -> anyhow::Error {
+    let error = backup::explain_lock(error);
     if describe(&error).code != "internal" {
         error
     } else {

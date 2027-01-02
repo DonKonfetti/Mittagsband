@@ -1121,3 +1121,54 @@ fn looking_for_changes_neither_creates_nor_hides_anything() {
     let found = app.changed_since(&ctx, Some(&shown)).unwrap();
     assert_eq!(found, Some(Snapshot::default()));
 }
+
+/// A lock is no mistake of the user.
+#[test]
+fn a_lock_during_the_preview_does_not_make_the_change_invalid() {
+    let busy = rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(5), None);
+    assert_eq!(describe(&invalid(busy.into())).code, "database_in_use");
+    assert_eq!(describe(&invalid(anyhow::anyhow!("x"))).code, "invalid");
+}
+
+/// Another program may hold the plan before we open it, and a reader only stops the last step.
+#[test]
+fn a_locked_plan_is_reported_and_stays_as_it_is() {
+    type Change = fn(&Service, &Snapshot) -> Result<Snapshot>;
+    let changes: [(&str, Change); 3] = [
+        ("commit", |app, old| {
+            let mut input = old.input.clone();
+            input.courses[0].name = "Neu".into();
+            let review = app.prepare_change(&Context::background(), old, input)?;
+            app.commit(&Context::background(), &review)
+        }),
+        ("restore", |app, old| {
+            app.restore(&Context::background(), old, &Snapshot::default())
+        }),
+        ("allocate", |app, old| {
+            app.allocate_with_backend(&Context::background(), old, "p1", 60, &Exact)
+        }),
+    ];
+    let locks = [
+        "BEGIN EXCLUSIVE",
+        "BEGIN IMMEDIATE",
+        "BEGIN; SELECT count(*) FROM students",
+    ];
+    // Every attempt waits for several seconds.
+    std::thread::scope(|scope| {
+        for (name, change) in changes {
+            for lock in locks {
+                scope.spawn(move || {
+                    let (_dir, app, old) = setup();
+                    let other = rusqlite::Connection::open(&app.db_path).unwrap();
+                    other.execute_batch(lock).unwrap();
+                    let code = error_code(change(&app, &old));
+                    assert_eq!(code, "database_in_use", "{name}: {lock}");
+                    other.execute_batch("ROLLBACK").unwrap();
+                    let stored = app.snapshot(&Context::background()).unwrap();
+                    assert_eq!(stored, old, "{name}: {lock}");
+                    change(&app, &old).unwrap_or_else(|e| panic!("{name}: {e:#}"));
+                });
+            }
+        }
+    });
+}

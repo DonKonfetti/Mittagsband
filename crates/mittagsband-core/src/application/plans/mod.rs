@@ -3,7 +3,7 @@
 //! nothing in the data directory. Before anything gets lost, a backup is written.
 use super::{
     Current, Error, Extent, Operation, Review, Service,
-    backup::{explain, explain_reading, is_damaged},
+    backup::{explain, explain_lock, explain_reading, is_damaged},
     describe, invalid, new_id,
     operations::review_operations,
     reports::{Page, paginate, read_cursor},
@@ -421,7 +421,7 @@ impl Service {
     ) -> Result<Snapshot> {
         match saved {
             Err(cause) if store::is_open(&cause) => self.settle(cause, expected, next, None),
-            saved => saved,
+            saved => saved.map_err(explain_lock),
         }
     }
 

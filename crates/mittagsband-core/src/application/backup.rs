@@ -93,8 +93,7 @@ impl Service {
     ) -> Result<Snapshot> {
         let _lock = self.lock_for_restore()?;
         let saved = self.restore_locked(ctx, expected, backup);
-        // Only now, because an unclear outcome is recognized by the original error.
-        self.outcome(saved, expected, backup).map_err(explain_lock)
+        self.outcome(saved, expected, backup)
     }
 
     pub(super) fn lock_for_restore(&self) -> Result<File> {
@@ -303,7 +302,7 @@ pub(super) fn explain(cause: anyhow::Error) -> anyhow::Error {
 }
 
 /// Like [`explain`] for changes, where only a lock is certain to be the reason.
-fn explain_lock(cause: anyhow::Error) -> anyhow::Error {
+pub(super) fn explain_lock(cause: anyhow::Error) -> anyhow::Error {
     if describe(&cause).code != "internal" || !is_locked(&cause) {
         return cause;
     }
